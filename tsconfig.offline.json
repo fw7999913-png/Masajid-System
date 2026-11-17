@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["src", "offline", "vite.offline.config.ts", "playwright.offline.config.ts"]
+}

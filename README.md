@@ -4,6 +4,8 @@
 
 ## تشغيل سريع
 
+**للمراجعة دون تثبيت أو إنترنت:** نزّل [Masajid-Preview.html](Masajid-Preview.html) وافتحه مباشرة في Edge أو Chrome على Windows. هذا الملف وحده يحتوي الواجهة وCSS وJavaScript والبيانات التجريبية؛ لا يحتاج خادمًا أو ملفات بجانبه. [طريقة التنزيل وحدود الاختبار](docs/OFFLINE-PREVIEW.md).
+
 المتطلبات: Node.js 24 (الإصدار المختبر `24.22.1` ومثبت في `.nvmrc`) وnpm.
 
 ```sh
@@ -14,7 +16,7 @@ npm run dev
 
 استخدم عنوان التطوير المحلي الذي يطبعه Vite. لا يحتاج المشروع ملف `.env` أو مفاتيح سرية. إن لم تستعمل nvm، ثبت Node.js 24 قبل تشغيل أوامر npm.
 
-**معاينة Codex Cloud:** اترك `npm run dev` يعمل على `0.0.0.0:5173` وافتح معاينة ذلك الخادم. لا تفتح ملف `index.html` من Downloads بواسطة `file://`؛ التطبيق يحتاج خادم Vite وملفات JavaScript. يشرح [دليل المعاينة](docs/DEVELOPMENT.md#صفحة-بيضاء-عند-فتح-indexhtml) الفرق وخطوات التشخيص.
+**معاينة Codex Cloud:** اترك `npm run dev` يعمل على `0.0.0.0:5173` وافتح معاينة ذلك الخادم. ملف `index.html` العادي لا يعمل وحده من Downloads؛ نسخة الملف الواحد المخصصة لذلك هي `Masajid-Preview.html`. يشرح [دليل المعاينة](docs/DEVELOPMENT.md#صفحة-بيضاء-عند-فتح-indexhtml) الفرق وخطوات التشخيص.
 
 ```sh
 npm run check       # ESLint + الاختبارات + فحص TypeScript + البناء

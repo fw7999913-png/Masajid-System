@@ -14,6 +14,8 @@ npm run dev
 
 استخدم عنوان التطوير المحلي الذي يطبعه Vite. لا يحتاج المشروع ملف `.env` أو مفاتيح سرية. إن لم تستعمل nvm، ثبت Node.js 24 قبل تشغيل أوامر npm.
 
+**معاينة Codex Cloud:** اترك `npm run dev` يعمل على `0.0.0.0:5173` وافتح معاينة ذلك الخادم. لا تفتح ملف `index.html` من Downloads بواسطة `file://`؛ التطبيق يحتاج خادم Vite وملفات JavaScript. يشرح [دليل المعاينة](docs/DEVELOPMENT.md#صفحة-بيضاء-عند-فتح-indexhtml) الفرق وخطوات التشخيص.
+
 ```sh
 npm run check       # ESLint + الاختبارات + فحص TypeScript + البناء
 npm run preview     # فحص ناتج البناء محليًا بعد npm run build

@@ -66,6 +66,12 @@ export class ProjectService {
     if (data.convertToShared !== undefined && typeof data.convertToShared !== 'boolean') throw new ValidationError('Invalid conversion flag')
     await withActor(this.pool,session,async (db) => { await permission(db,'admin'); await db.query('SELECT app.transfer_project($1,$2,$3,$4,$5)',[project,target,reason,targetMosque,data.convertToShared ?? false]) })
   }
+  async addCoSupervisor(session: TrustedSession, input: unknown): Promise<void> {
+    const data = inputObject(input,['projectId','targetId','targetMosqueId','convertToShared'])
+    const project = uuid(data.projectId,'projectId'), target = uuid(data.targetId,'targetId'), mosque = uuid(data.targetMosqueId,'targetMosqueId')
+    if (data.convertToShared !== undefined && typeof data.convertToShared !== 'boolean') throw new ValidationError('Invalid conversion flag')
+    await withActor(this.pool,session,async (db) => { await permission(db,'manage',project); await db.query('SELECT app.add_co_supervisor($1,$2,$3,$4)',[project,target,mosque,data.convertToShared ?? false]) })
+  }
   async approveLesson(session: TrustedSession, versionId: string): Promise<void> {
     const id = uuid(versionId,'versionId')
     await withActor(this.pool,session,async (db) => { await permission(db,'approve'); await db.query('SELECT app.approve_lesson($1)',[id]) })

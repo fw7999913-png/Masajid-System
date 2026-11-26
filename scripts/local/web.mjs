@@ -1,0 +1,32 @@
+import { createServer as httpServer } from 'node:http'
+import { once } from 'node:events'
+import pg from 'pg'
+import { createServer, preview } from 'vite'
+import { createApi } from '../../server/http/api.ts'
+import { assertRuntimeRole } from '../../server/data/session.ts'
+
+export async function localWeb(runtimeURL, built, port) {
+  const host = '127.0.0.1'
+  const pool = new pg.Pool({ connectionString: runtimeURL })
+  const origin = 'http://' + host + ':' + port
+  // Fail before accepting HTTP requests if given an owner or BYPASSRLS login.
+  await assertRuntimeRole(pool).catch(async error => { await pool.end(); throw error })
+  const api = httpServer(createApi(pool, origin))
+  api.requestTimeout = 15000
+  api.listen(0, host)
+  await once(api, 'listening')
+  const proxy = { '/api': { target: 'http://' + host + ':' + api.address().port, changeOrigin: false } }
+  const config = { host, port, strictPort: true, proxy }
+  let web
+  const close = async () => {
+    if (web) await web.close()
+    api.closeAllConnections()
+    await new Promise(resolve => api.close(resolve))
+    await pool.end()
+  }
+  try {
+    web = built ? await preview({ preview: config }) : await createServer({ server: config })
+    if (!built) await web.listen()
+    return { origin, close }
+  } catch (error) { await close(); throw error }
+}

@@ -15,7 +15,7 @@ export function selectProjects(
 ): readonly Project[] {
   const normalizedQuery = normalizeSearch(query)
   return projects.filter((project) => {
-    const participates = isProjectSupervisor(project, supervisorId)
+    const participates = project.assigned ?? isProjectSupervisor(project, supervisorId)
     const matchesView = view === 'all' || (participates && (view === 'mine' || project.type === 'shared'))
     const searchableText = [project.name, project.mosqueName, project.area,
       ...project.supervisors.map((supervisor) => supervisor.name)].join(' ')

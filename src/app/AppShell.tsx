@@ -2,7 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
 import { Icon } from '../shared/components/Icon'
 
-export function AppShell({ children }: { children: ReactNode }) {
+export function AppShell({ children, actions, connected }: { children: ReactNode; actions?: ReactNode; connected?: boolean }) {
   const { pathname } = useLocation()
   const mainRef = useRef<HTMLElement>(null)
   const previousPath = useRef(pathname)
@@ -24,7 +24,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span className="brand-mark"><Icon name="mosque" /></span>
             <span><strong>مساجد</strong><span className="brand-subtitle">إدارة المشاريع الميدانية</span></span>
           </Link>
-          <span className="demo-badge"><span className="demo-dot" />نسخة تجريبية</span>
+          {actions ?? <span className="demo-badge"><span className="demo-dot" />نسخة تجريبية</span>}
         </div>
       </header>
       <main className="container main-content" id="main-content" tabIndex={-1} ref={mainRef}>
@@ -32,7 +32,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </main>
       <footer className="container site-footer">
         <span>مساجد <span aria-hidden="true">/</span> عنايةٌ بالمكان، ووضوحٌ في العمل.</span>
-        <span>بيانات افتراضية فقط · لا تُحفظ أي تغييرات</span>
+        <span>{connected ? 'بيئة تطوير محلية · بيانات تجريبية' : 'بيانات افتراضية فقط · لا تُحفظ أي تغييرات'}</span>
       </footer>
     </>
   )

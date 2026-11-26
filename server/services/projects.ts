@@ -3,6 +3,9 @@ import { ids, inputObject, text, uuid, ValidationError } from '../contracts/vali
 import { requirePermission } from '../domain/authorization.ts'
 import { withActor, type TrustedSession } from '../data/session.ts'
 
+import { projectRecords } from '../data/projectRecords.ts'
+import type { FileChoice } from '../../shared/projects.ts'
+
 async function permission(client: PoolClient, kind: 'read' | 'member' | 'manage' | 'admin' | 'edit' | 'approve', id?: string): Promise<void> {
   const queries = {
     read: 'SELECT internal.can_read($1) AS allowed', member: 'SELECT internal.member_of($1) AS allowed',
@@ -14,10 +17,39 @@ async function permission(client: PoolClient, kind: 'read' | 'member' | 'manage'
 }
 
 export class ProjectService {
-  constructor(private readonly pool: Pool) {}
+  private readonly pool: Pool
+  constructor(pool: Pool) { this.pool = pool }
+
   async list(session: TrustedSession) {
-    return withActor(this.pool, session, async (db) => (await db.query('SELECT id,name,kind,primary_supervisor_id FROM app.projects ORDER BY name,id')).rows)
+    return withActor(this.pool, session, db => projectRecords(db, null))
   }
+
+  async find(session: TrustedSession, projectId: string) {
+    const id = uuid(projectId, 'projectId')
+    return withActor(this.pool, session, async db => (await projectRecords(db, id))[0])
+  }
+
+  async fileChoices(session: TrustedSession) {
+    return withActor(this.pool, session, async db => {
+      requirePermission((await db.query("SELECT internal.has_role('supervisor') AS allowed")).rows[0].allowed)
+      return (await db.query<FileChoice>('SELECT * FROM app.project_file_choices()')).rows
+    })
+  }
+
+  async updateBasics(session: TrustedSession, projectId: string, input: unknown) {
+    const id = uuid(projectId, 'projectId')
+    const data = inputObject(input, ['name', 'status'])
+    const name = text(data.name, 'name', 200)
+    if (typeof data.status !== 'string' || !['planned', 'active', 'completed', 'archived'].includes(data.status)) {
+      throw new ValidationError('Invalid status')
+    }
+    await withActor(this.pool, session, async db => {
+      await permission(db, 'manage', id)
+      const result = await db.query('UPDATE app.projects SET name=$2,status=$3 WHERE id=$1', [id, name, data.status])
+      requirePermission(result.rowCount === 1)
+    })
+  }
+
   async create(session: TrustedSession, input: unknown): Promise<string> {
     const data = inputObject(input, ['name','kind','mosqueIds','managerIds'])
     const name = text(data.name, 'name', 200)

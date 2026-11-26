@@ -1,25 +1,31 @@
-import { useEffect } from 'react'
-import { Link, useLocation, useParams } from 'react-router'
-import type { Supervisor } from '../domain/project'
-import type { ProjectRepository } from '../domain/projectRepository'
+import { useEffect, type ReactNode } from 'react'
+import { Link, useLocation } from 'react-router'
+import type { Project, Supervisor } from '../domain/project'
+import { statusLabels } from '../domain/status'
 import { isProjectSupervisor } from '../domain/projectMembership'
 import { ProjectTypeBadge } from '../components/ProjectTypeBadge'
 import { Icon } from '../../../shared/components/Icon'
 import { NotFoundPage } from '../../../shared/components/NotFoundPage'
 
-export function ProjectPage({ repository, supervisor }: {
-  repository: ProjectRepository
+export function ProjectPage({ project, supervisor, children }: {
+  project: Project | undefined
+  children?: ReactNode
   supervisor: Supervisor
 }) {
-  const { projectId } = useParams()
   const { search } = useLocation()
-  const project = repository.findById(projectId ?? '')
 
   useEffect(() => {
     if (project) document.title = `${project.name} | مساجد`
   }, [project])
 
   if (!project) return <NotFoundPage project />
+
+  let accessLabel = 'للقراءة فقط · لست مكلّفًا بهذا المشروع'
+  if (project.canManage) accessLabel = 'يمكنك إدارة هذا المشروع'
+  else if (project.assigned) accessLabel = 'للقراءة فقط · عضو مكلّف بالمشروع'
+  else if (project.canManage === undefined && isProjectSupervisor(project, supervisor.id)) {
+    accessLabel = 'أنت مشارك في الإشراف · تصفّح تجريبي فقط'
+  }
 
   return (
     <>
@@ -32,11 +38,12 @@ export function ProjectPage({ repository, supervisor }: {
       <div className="project-detail-grid">
         <section className="detail-panel" aria-labelledby="project-about-title">
           <p className="eyebrow">نظرة عامة</p><h2 id="project-about-title">عن المشروع</h2>
-          <p className="project-description">{project.description}</p>
+          {project.description && <p className="project-description">{project.description}</p>}
           <dl className="project-facts">
             <div><dt>المسجد</dt><dd>{project.mosqueName}</dd></div>
             <div><dt>نوع المشروع</dt><dd>{project.type === 'shared' ? 'مشترك · سجل واحد لجميع المشرفين' : 'مستقل · بإشراف مشرف واحد'}</dd></div>
-            <div><dt>وضع الاستعراض</dt><dd>{isProjectSupervisor(project, supervisor.id) ? 'أنت مشارك في الإشراف · تصفّح تجريبي فقط' : 'للقراءة فقط · لست مكلّفًا بهذا المشروع'}</dd></div>
+            {project.status && <div><dt>حالة المشروع</dt><dd>{statusLabels[project.status]}</dd></div>}
+            <div><dt>وضع الاستعراض</dt><dd>{accessLabel}</dd></div>
           </dl>
         </section>
         <section className="detail-panel supervisors-panel" aria-labelledby="supervisors-title">
@@ -47,7 +54,8 @@ export function ProjectPage({ repository, supervisor }: {
           {project.type === 'shared' && <p className="shared-explanation">مشروع واحد يظهر للمشرفين المشاركين دون تكرار سجله.</p>}
         </section>
       </div>
-      <aside className="demo-note"><Icon name="info" /><p><strong>صفحة مشروع تجريبية.</strong> الزيارات والملاحظات والمهام ليست ضمن هذه المرحلة.</p></aside>
+      {children}
+      {!project.status && <aside className="demo-note"><Icon name="info" /><p><strong>صفحة مشروع تجريبية.</strong> الزيارات والملاحظات والمهام ليست ضمن هذه المرحلة.</p></aside>}
     </>
   )
 }

@@ -1,12 +1,13 @@
 import { networkInterfaces } from 'node:os'
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { authenticated as test } from './session'
 
 test('serves HTML and modules through the network interface and renders the app', async ({ page, baseURL }) => {
   const address = Object.values(networkInterfaces()).flat()
     .find((entry) => entry?.family === 'IPv4' && !entry.internal)?.address
   // Fail explicitly rather than silently reducing this regression check to localhost.
   expect(address, 'A network interface is required to validate cloud forwarding').toBeTruthy()
-  const url = new URL(baseURL!)
+  const url = new URL(process.env.E2E_ASSETS!)
   url.hostname = address!
   // Chromium's managed egress proxy denies private IP navigation. Check the
   // listener using Node HTTP, then validate rendering at the local browser URL.

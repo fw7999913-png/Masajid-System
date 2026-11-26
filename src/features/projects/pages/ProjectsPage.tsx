@@ -1,7 +1,6 @@
 import { useEffect } from 'react'
-import { useSearchParams } from 'react-router'
-import type { ProjectView, Supervisor } from '../domain/project'
-import type { ProjectRepository } from '../domain/projectRepository'
+import { Link, useSearchParams } from 'react-router'
+import type { Project, ProjectView, Supervisor } from '../domain/project'
 import { selectProjects } from '../domain/selectProjects'
 import { ProjectCard } from '../components/ProjectCard'
 import { ProjectsTabs } from '../components/ProjectsTabs'
@@ -10,15 +9,15 @@ import { Icon } from '../../../shared/components/Icon'
 import { EmptyState } from '../../../shared/components/EmptyState'
 import { formatNumber } from '../../../shared/lib/formatNumber'
 
-export function ProjectsPage({ repository, supervisor }: {
-  repository: ProjectRepository
+export function ProjectsPage({ projects, supervisor, connected }: {
+  projects: readonly Project[]
+  connected?: boolean
   supervisor: Supervisor
 }) {
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedView = searchParams.get('view')
   const view: ProjectView = requestedView === 'all' || requestedView === 'shared' ? requestedView : 'mine'
   const query = searchParams.get('q') ?? ''
-  const projects = repository.list()
   const counts = {
     all: projects.length,
     mine: selectProjects(projects, 'mine', supervisor.id).length,
@@ -50,7 +49,7 @@ export function ProjectsPage({ repository, supervisor }: {
           <p className="page-intro">تصفّح مشاريع الصيانة والترميم، واطّلع على فريق كل مشروع من مكان واحد.</p>
         </div>
         <div className="persona"><span className="persona-icon"><Icon name="user" /></span>
-          <span><span className="field-label">تستعرض بصفتك</span><strong>{supervisor.name} <small>· تجريبي</small></strong></span>
+          <span><span className="field-label">تستعرض بصفتك</span><strong>{supervisor.name} {!connected && <small>· تجريبي</small>}</strong></span>
         </div>
       </section>
 
@@ -58,7 +57,7 @@ export function ProjectsPage({ repository, supervisor }: {
 
       <section className="projects-section" aria-labelledby="projects-title">
         <div className="section-heading"><div><p className="eyebrow">المشاريع</p><h2 id="projects-title">المشاريع الميدانية</h2></div>
-          <span className="section-caption">سجل واحد لكل مشروع مشترك</span>
+          {connected ? <Link className="button-link" to="/projects/new">إنشاء مشروع</Link> : <span className="section-caption">سجل واحد لكل مشروع مشترك</span>}
         </div>
         <div className="projects-toolbar">
           <ProjectsTabs value={view} counts={counts} onChange={updateView} />
@@ -87,7 +86,7 @@ export function ProjectsPage({ repository, supervisor }: {
           )}
         </div>
       </section>
-      <aside className="demo-note"><Icon name="info" /><p><strong>مساحة للتجربة.</strong> الأسماء والمشاريع افتراضية. تتيح هذه المرحلة التصفّح فقط.</p></aside>
+      {!connected && <aside className="demo-note"><Icon name="info" /><p><strong>مساحة للتجربة.</strong> الأسماء والمشاريع افتراضية. تتيح هذه المرحلة التصفّح فقط.</p></aside>}
     </>
   )
 }

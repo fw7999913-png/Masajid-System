@@ -1,7 +1,5 @@
-export interface Supervisor {
-  readonly id: string
-  readonly name: string
-}
+import type { Person, ProjectStatus } from '../../../../shared/projects'
+export type Supervisor = Person
 
 export interface Project {
   readonly id: string
@@ -10,7 +8,10 @@ export interface Project {
   readonly area: string
   readonly type: 'independent' | 'shared'
   readonly supervisors: readonly Supervisor[]
-  readonly description: string
+  readonly description?: string
+  readonly status?: ProjectStatus
+  readonly assigned?: boolean
+  readonly canManage?: boolean
 }
 
 export type ProjectView = 'mine' | 'shared' | 'all'

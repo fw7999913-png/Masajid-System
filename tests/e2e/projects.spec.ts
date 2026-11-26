@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { authenticated as test } from './session'
 
 test('Arabic RTL projects, tab filtering, detail navigation and browser history', async ({ page }) => {
   const errors: string[] = []
@@ -53,7 +54,7 @@ test('empty search, direct read-only details and missing project recover', async
   await expect(page.getByRole('heading', { name: 'لا توجد مشاريع تطابق بحثك' })).toBeVisible()
   await page.getByRole('button', { name: 'مسح البحث' }).click()
   await expect(page.getByRole('article')).toHaveCount(4)
-  await page.goto('/projects/demo-project-05')
+  await page.goto('/projects/' + process.env.E2E_READONLY_PROJECT)
   await expect(page.getByText('للقراءة فقط · لست مكلّفًا بهذا المشروع')).toBeVisible()
   await page.goto('/projects/not-present')
   await expect(page.getByRole('heading', { name: 'المشروع غير موجود' })).toBeVisible()

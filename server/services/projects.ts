@@ -72,6 +72,19 @@ export class ProjectService {
     if (data.convertToShared !== undefined && typeof data.convertToShared !== 'boolean') throw new ValidationError('Invalid conversion flag')
     await withActor(this.pool,session,async (db) => { await permission(db,'manage',project); await db.query('SELECT app.add_co_supervisor($1,$2,$3,$4)',[project,target,mosque,data.convertToShared ?? false]) })
   }
+  async grantManagement(session: TrustedSession, input: unknown): Promise<string> {
+    const data = inputObject(input,['projectId','targetId','reason'])
+    const project = uuid(data.projectId,'projectId'), target = uuid(data.targetId,'targetId'), reason = text(data.reason,'reason',1000)
+    return withActor(this.pool,session,async (db) => {
+      await permission(db,'admin')
+      return (await db.query<{id:string}>('SELECT app.grant_project_management($1,$2,$3) AS id',[project,target,reason])).rows[0]!.id
+    })
+  }
+  async revokeManagement(session: TrustedSession, input: unknown): Promise<void> {
+    const data = inputObject(input,['assignmentId','reason'])
+    const id = uuid(data.assignmentId,'assignmentId'), reason = text(data.reason,'reason',1000)
+    await withActor(this.pool,session,async (db) => { await permission(db,'admin'); await db.query('SELECT app.revoke_project_management($1,$2)',[id,reason]) })
+  }
   async approveLesson(session: TrustedSession, versionId: string): Promise<void> {
     const id = uuid(versionId,'versionId')
     await withActor(this.pool,session,async (db) => { await permission(db,'approve'); await db.query('SELECT app.approve_lesson($1)',[id]) })

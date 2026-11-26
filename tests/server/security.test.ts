@@ -72,6 +72,18 @@ describe('PostgreSQL and service authorization', () => {
     expect((await owner.query('SELECT from_user_id,to_user_id FROM app.project_transfers WHERE project_id=$1',[independent])).rows).toEqual([{from_user_id:sup1,to_user_id:sup2}])
     await service.editObservation(person(sup1),observation,{description:'ما زلت مسؤول المشروع المشترك الآخر'})
   })
+  it('keeps an independently granted management assignment after transfer until revoked', async () => {
+    const p = await service.create(person(sup1),{name:'تكليف مستقل',kind:'independent',mosqueIds:[mosque1],managerIds:[sup1]})
+    await expect(service.grantManagement(person(sup1),{projectId:p,targetId:sup1,reason:'غير مخول'})).rejects.toBeInstanceOf(ForbiddenError)
+    const grant = await service.grantManagement(person(admin),{projectId:p,targetId:sup1,reason:'تكليف منفصل'})
+    await service.transfer(person(admin),{projectId:p,targetId:sup2,targetMosqueId:mosque2,reason:'نقل'})
+    expect((await as(sup1,db=>db.query("UPDATE app.projects SET name='إدارة بتكليف مستقل' WHERE id=$1",[p]))).rowCount).toBe(1)
+    await expect(as(sup1,db=>db.query('UPDATE app.project_management_assignments SET revoked_at=now() WHERE id=$1',[grant]))).rejects.toMatchObject({code:'42501'})
+    await service.revokeManagement(person(admin),{assignmentId:grant,reason:'انتهاء التكليف'})
+    expect((await as(sup1,db=>db.query("UPDATE app.projects SET name='مرفوض' WHERE id=$1",[p]))).rowCount).toBe(0)
+    expect((await as(sup1,db=>db.query('SELECT id FROM app.projects WHERE id=$1',[p]))).rowCount).toBe(1)
+    expect((await owner.query("SELECT operation FROM app.audit_events WHERE table_name='project_management_assignments' AND record_id=$1 ORDER BY id",[grant])).rows.map(r=>r.operation)).toEqual(['INSERT','UPDATE'])
+  })
   it('preserves historical names and rejects spoofed or modified snapshots', async () => {
     const before = await owner.query('SELECT created_by,created_by_name,created_at FROM app.observations WHERE id=$1',[observation])
     const oldVisit = await owner.query('SELECT created_by,created_by_name,created_at FROM app.visits WHERE id=$1',[visit])

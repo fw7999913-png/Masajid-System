@@ -1,0 +1,93 @@
+import { useEffect } from 'react'
+import { useSearchParams } from 'react-router'
+import type { ProjectView, Supervisor } from '../domain/project'
+import type { ProjectRepository } from '../domain/projectRepository'
+import { selectProjects } from '../domain/selectProjects'
+import { ProjectCard } from '../components/ProjectCard'
+import { ProjectsTabs } from '../components/ProjectsTabs'
+import { ProjectsSummary } from '../components/ProjectsSummary'
+import { Icon } from '../../../shared/components/Icon'
+import { EmptyState } from '../../../shared/components/EmptyState'
+import { formatNumber } from '../../../shared/lib/formatNumber'
+
+export function ProjectsPage({ repository, supervisor }: {
+  repository: ProjectRepository
+  supervisor: Supervisor
+}) {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const requestedView = searchParams.get('view')
+  const view: ProjectView = requestedView === 'all' || requestedView === 'shared' ? requestedView : 'mine'
+  const query = searchParams.get('q') ?? ''
+  const projects = repository.list()
+  const counts = {
+    all: projects.length,
+    mine: selectProjects(projects, 'mine', supervisor.id).length,
+    shared: selectProjects(projects, 'shared', supervisor.id).length,
+  }
+  const visibleProjects = selectProjects(projects, view, supervisor.id, query)
+
+  useEffect(() => { document.title = 'المشاريع | مساجد' }, [])
+
+  function updateQuery(value: string) {
+    const next = new URLSearchParams(searchParams)
+    if (value) next.set('q', value)
+    else next.delete('q')
+    setSearchParams(next, { replace: true })
+  }
+
+  function updateView(value: ProjectView) {
+    const next = new URLSearchParams(searchParams)
+    next.set('view', value)
+    setSearchParams(next)
+  }
+
+  return (
+    <>
+      <section className="page-heading" aria-labelledby="page-title">
+        <div>
+          <p className="eyebrow"><span />مساحة العمل الميدانية</p>
+          <h1 id="page-title">كل مشروع، <span>خطوة نحو العناية.</span></h1>
+          <p className="page-intro">تصفّح مشاريع الصيانة والترميم، واطّلع على فريق كل مشروع من مكان واحد.</p>
+        </div>
+        <div className="persona"><span className="persona-icon"><Icon name="user" /></span>
+          <span><span className="field-label">تستعرض بصفتك</span><strong>{supervisor.name} <small>· تجريبي</small></strong></span>
+        </div>
+      </section>
+
+      <ProjectsSummary counts={counts} />
+
+      <section className="projects-section" aria-labelledby="projects-title">
+        <div className="section-heading"><div><p className="eyebrow">المشاريع</p><h2 id="projects-title">المشاريع الميدانية</h2></div>
+          <span className="section-caption">سجل واحد لكل مشروع مشترك</span>
+        </div>
+        <div className="projects-toolbar">
+          <ProjectsTabs value={view} counts={counts} onChange={updateView} />
+          <div className="project-search">
+            <label htmlFor="project-search">البحث في المشاريع</label>
+            <div className="search-input"><Icon name="search" />
+              <input id="project-search" type="search" placeholder="اسم المسجد، المشروع أو المشرف…"
+                value={query} onChange={(event) => updateQuery(event.target.value)} />
+            </div>
+          </div>
+        </div>
+        <p className="view-description">
+          {view === 'mine' && 'المشاريع المستقلة والمشتركة التي تشارك في الإشراف عليها.'}
+          {view === 'shared' && 'المشاريع التي تشرف عليها مع مشرفين آخرين.'}
+          {view === 'all' && 'جميع المشاريع؛ مشاريع المشرفين الآخرين متاحة للاطلاع فقط.'}
+        </p>
+        <div role="tabpanel" id="projects-panel" aria-labelledby={`tab-${view}`} tabIndex={0}>
+          <p className="results-count" role="status">عدد المشاريع المعروضة: {formatNumber(visibleProjects.length)}</p>
+          {visibleProjects.length > 0 ? (
+            <div className="projects-grid">{visibleProjects.map((project) => <ProjectCard key={project.id} project={project} />)}</div>
+          ) : (
+            <EmptyState title={query.trim() ? 'لا توجد مشاريع تطابق بحثك' : 'لا توجد مشاريع في هذا العرض'}>
+              <p>{query.trim() ? 'جرّب اسم مسجد أو مشروع أو مشرف آخر.' : 'يمكنك الاطلاع على المشاريع في تبويب جميع المشاريع.'}</p>
+              {query && <button className="button-link" type="button" onClick={() => updateQuery('')}>مسح البحث</button>}
+            </EmptyState>
+          )}
+        </div>
+      </section>
+      <aside className="demo-note"><Icon name="info" /><p><strong>مساحة للتجربة.</strong> الأسماء والمشاريع افتراضية. تتيح هذه المرحلة التصفّح فقط.</p></aside>
+    </>
+  )
+}

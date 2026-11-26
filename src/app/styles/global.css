@@ -1,0 +1,74 @@
+@import './projects.css';
+
+:root {
+  font-family: Tahoma, Arial, sans-serif;
+  color: #1c302a;
+  background: #f7f8f3;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  --color-primary: #123f36;
+  --color-primary-hover: #0a3028;
+  --color-muted: #52635b;
+  --color-border: #d3dcd3;
+  --color-surface: #fff;
+  --color-soft: #eaf0e9;
+  --radius: 16px;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; font-size: 1rem; line-height: 1.8; }
+button, input { font: inherit; }
+button, a, input { -webkit-tap-highlight-color: transparent; }
+button, a { touch-action: manipulation; }
+button { cursor: pointer; }
+a { color: inherit; text-decoration: none; }
+button, input, a { scroll-margin-block: 24px; }
+h1, h2, h3, p { margin: 0; }
+h1, h2, h3 { color: var(--color-primary); line-height: 1.5; }
+h1 { font-size: clamp(1.75rem, 4vw, 2.6rem); }
+h2 { font-size: 1.35rem; }
+svg { flex-shrink: 0; vertical-align: middle; }
+:focus-visible { outline: 3px solid #945000; outline-offset: 4px; }
+main:focus { outline: none; }
+.container { width: min(1200px, calc(100% - 32px)); margin-inline: auto; }
+.site-header { background: var(--color-surface); border-block-end: 1px solid var(--color-border); }
+.header-content { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 96px; }
+.brand { display: inline-flex; gap: 12px; align-items: center; min-height: 48px; }
+.brand-mark { display: grid; place-items: center; inline-size: 48px; block-size: 48px; background: var(--color-primary); color: #fff; border-radius: 14px 14px 4px 14px; }
+.brand-mark svg { width: 30px; height: 30px; }
+.brand strong { display: block; font-size: 1.5rem; color: var(--color-primary); line-height: 1.4; }
+.brand-subtitle { font-size: .75rem; color: var(--color-muted); }
+.demo-badge { display: inline-flex; gap: 7px; align-items: center; font-size: .75rem; border: 1px solid #b5c5b5; background: #f5f8f2; color: #33503f; padding: 5px 10px; border-radius: 30px; white-space: nowrap; }
+.demo-dot { width: 6px; height: 6px; background: #476a3d; border-radius: 50%; }
+.main-content { min-height: calc(100dvh - 220px); padding-block: 28px 36px; }
+.skip-link { position: fixed; inset-block-start: 8px; inset-inline-start: 16px; transform: translateY(-160%); z-index: 10; background: var(--color-primary); color: #fff; padding: 12px 20px; border-radius: 8px; }
+.skip-link:focus { transform: none; }
+.eyebrow { font-size: .85rem; color: var(--color-muted); margin-block-end: 5px; }
+.field-label { color: var(--color-muted); display: block; font-size: .85rem; }
+.site-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; padding-block: 24px; border-block-start: 1px solid var(--color-border); color: var(--color-muted); font-size: .8rem; }
+.site-footer span span { color: #829187; margin-inline: 8px; }
+.empty-state { background: #fff; border: 1px dashed #aab9ac; border-radius: var(--radius); text-align: center; padding: 48px 20px; }
+.empty-icon { display: inline-block; color: #53745d; margin-block-end: 12px; }
+.empty-icon svg { width: 40px; height: 40px; }
+.empty-state p { margin-block: 12px; color: var(--color-muted); }
+.button-link { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 8px 20px; border: 0; border-radius: 8px; background: var(--color-primary); color: #fff; font-weight: bold; }
+.button-link:hover { background: var(--color-primary-hover); }
+.demo-note { display: flex; align-items: flex-start; gap: 12px; margin-block-start: 28px; border-inline-start: 3px solid #b6c5a6; background: #edf1e7; padding: 16px; border-radius: 4px 10px 10px 4px; color: #43533c; font-size: .85rem; }
+.demo-note > svg { margin-block-start: 3px; width: 20px; height: 20px; }
+
+@media (min-width: 640px) {
+  .container { width: min(1200px, calc(100% - 64px)); }
+  .main-content { padding-block: 44px 48px; }
+  .brand-subtitle { font-size: .85rem; }
+  .demo-badge { font-size: .85rem; padding-inline: 14px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  a, button { transition: background-color .15s, border-color .15s, box-shadow .15s; }
+}
+
+@media (forced-colors: active) {
+  .projects-tabs [aria-selected='true'] { border: 2px solid Highlight; }
+  .type-badge { border: 1px solid CanvasText; }
+}

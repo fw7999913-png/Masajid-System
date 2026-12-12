@@ -14,7 +14,7 @@ import { AppShell } from './AppShell'
 function ConnectedDetail({ user }: { user: Person }) {
   const { projectId } = useParams()
   const [revision, setRevision] = useState(0)
-  return <RemoteData<ProjectRecord> key={projectId + ':' + revision} path={'projects/' + encodeURIComponent(projectId ?? '')} missing={<NotFoundPage project />}>
+  return <RemoteData<ProjectRecord> key={projectId + ':' + revision} path={'projects/' + encodeURIComponent(projectId ?? '')} missing={<NotFoundPage project connected />}>
     {project => <ProjectPage project={project} supervisor={user}>
       {project.canManage && <EditProject project={project} saved={() => setRevision(revision + 1)} />}
     </ProjectPage>}
@@ -40,7 +40,9 @@ export function ConnectedApp() {
     catch (err) { if (!(err instanceof ApiError && err.status === 401)) setError(errorMessage(err)) }
   }
   return <AppShell connected actions={user && <button className="button-link" onClick={logout}>تسجيل الخروج</button>}>
-    {error && <p role="alert">{error} <button onClick={() => { setError(''); setAttempt(attempt + 1) }}>إعادة المحاولة</button></p>}
+    {error && <section className="error-banner" role="alert"><p>{error}</p>
+      <button className="button-link" type="button" onClick={() => { setError(''); setAttempt(attempt + 1) }}>إعادة المحاولة</button>
+    </section>}
     {user === undefined && !error && <p role="status">جارٍ التحقق من الجلسة…</p>}
     {user === null && <Login onLogin={setUser} />}
     {user && <Routes key={user.id}>
@@ -49,7 +51,7 @@ export function ConnectedApp() {
       <Route path="/projects/new" element={<RemoteData<FileChoice[]> path="project-files">{files =>
         <CreateProject user={user} files={files} />}</RemoteData>} />
       <Route path="/projects/:projectId" element={<ConnectedDetail user={user} />} />
-      <Route path="*" element={<NotFoundPage />} />
+      <Route path="*" element={<NotFoundPage connected />} />
     </Routes>}
   </AppShell>
 }

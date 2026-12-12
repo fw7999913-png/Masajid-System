@@ -3,6 +3,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { expect, test } from '@playwright/test'
 
 const artifact = fileURLToPath(new URL('../../Masajid-Preview.html', import.meta.url))
+const artifactURL = pathToFileURL(artifact).href
 const documentURL = 'https://masajid-preview.invalid/Masajid-Preview.html'
 
 test.beforeEach(async ({ page, context }, testInfo) => {
@@ -12,15 +13,19 @@ test.beforeEach(async ({ page, context }, testInfo) => {
   // Every network request is blocked. Only the single document is supplied from
   // disk; no real HTTPS site, server, or external dependency exists in this test.
   await context.route('**/*', async (route) => {
-    if (route.request().isNavigationRequest() && route.request().url() === documentURL) {
+    const requestUrl = route.request().url()
+    const baseUrl = requestUrl.split('#')[0]
+    if (testInfo.project.name === 'local-file' && route.request().isNavigationRequest() && baseUrl === artifactURL) {
+      await route.continue()
+    } else if (route.request().isNavigationRequest() && baseUrl === documentURL) {
       await route.fulfill({ contentType: 'text/html', body: await readFile(artifact, 'utf8') })
     } else {
-      networkRequests.push(route.request().url())
+      networkRequests.push(requestUrl)
       await route.abort()
     }
   })
   if (testInfo.project.name === 'local-file') {
-    try { await page.goto(pathToFileURL(artifact).href) }
+    try { await page.goto(artifactURL) }
     catch (error) {
       if (String(error).includes('ERR_BLOCKED_BY_ADMINISTRATOR')) {
         test.skip(true, 'Managed Chromium blocks file://; direct Windows opening must be verified by the reviewer.')

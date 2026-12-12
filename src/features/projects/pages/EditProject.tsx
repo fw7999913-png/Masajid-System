@@ -24,7 +24,9 @@ export function EditProject({ project, saved }: { project: ProjectRecord; saved:
       {Object.entries(statusLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
     </select></label>
     {error && <p role="alert">{error}</p>}
-    <button className="button-link" disabled={saving}>حفظ التعديلات</button>
-    <button type="button" disabled={saving} onClick={() => setOpen(false)}>إلغاء</button>
+    <div className="form-actions">
+      <button className="button-link" disabled={saving}>حفظ التعديلات</button>
+      <button className="button-secondary" type="button" disabled={saving} onClick={() => setOpen(false)}>إلغاء</button>
+    </div>
   </form>
 }

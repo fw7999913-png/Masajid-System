@@ -1,3 +1,4 @@
+import '../local/check-node.mjs'
 import { spawnSync } from 'node:child_process'
 import { localDatabase } from '../local/database.mjs'
 

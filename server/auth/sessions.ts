@@ -7,7 +7,15 @@ export class InvalidLogin extends Error {}
 export class RateLimited extends Error {}
 export const validLogin = /^[a-z0-9][a-z0-9._-]{2,63}$/
 const digest = (value: string) => createHash('sha256').update(value).digest()
-const dummyHash = hashPassword(randomBytes(32).toString('hex'))
+let cachedDummyHash: Promise<string> | undefined
+function getDummyHash(): Promise<string> {
+  if (!cachedDummyHash) {
+    const pending = hashPassword(randomBytes(32).toString('hex'))
+    pending.catch(() => { cachedDummyHash = undefined })
+    cachedDummyHash = pending
+  }
+  return cachedDummyHash
+}
 
 export class Sessions {
   private readonly pool: Pool
@@ -29,7 +37,7 @@ export class Sessions {
     const bucket = 'account:' + digest(name).toString('hex')
     await this.attempt(bucket, 12)
     const credential = (await this.pool.query('SELECT * FROM internal.login_credential($1)', [name])).rows[0]
-    const matches = await verifyPassword(password, credential?.password_hash ?? await dummyHash)
+    const matches = await verifyPassword(password, credential?.password_hash ?? await getDummyHash())
     if (!matches || !credential) throw new InvalidLogin()
     const token = randomBytes(32).toString('base64url')
     const issued = await this.pool.query('SELECT internal.open_session($1,$2,$3,$4) AS ok',

@@ -32,7 +32,7 @@ export function ProjectPage({ project, supervisor, children }: {
       <Link className="back-link" to={{ pathname: '/', search }}><Icon name="arrow" />العودة إلى المشاريع</Link>
       <header className="project-heading">
         <span className="detail-mosque-icon"><Icon name="mosque" /></span>
-        <div><p className="eyebrow">{project.mosqueName}</p><h1>{project.name}</h1><p className="project-area"><Icon name="pin" />{project.area}</p></div>
+        <div><p className="eyebrow">{project.mosqueName}</p><h1>{project.name}</h1>{project.area.trim() && <p className="project-area"><Icon name="pin" />{project.area}</p>}</div>
         <ProjectTypeBadge type={project.type} />
       </header>
       <div className="project-detail-grid">

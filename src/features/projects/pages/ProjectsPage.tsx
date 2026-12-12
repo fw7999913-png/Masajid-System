@@ -53,7 +53,7 @@ export function ProjectsPage({ projects, supervisor, connected }: {
         </div>
       </section>
 
-      <ProjectsSummary counts={counts} />
+      <ProjectsSummary counts={counts} connected={connected} />
 
       <section className="projects-section" aria-labelledby="projects-title">
         <div className="section-heading"><div><p className="eyebrow">المشاريع</p><h2 id="projects-title">المشاريع الميدانية</h2></div>

@@ -247,6 +247,50 @@ export function ReportsPage({
         </div>
       </section>
 
+      {/* 4. Contractor Defects Report (PDF — strictly zero financial data) */}
+      <section className="detail-panel field-stack" aria-labelledby="rep-defects-title">
+        <div>
+          <h2 id="rep-defects-title">تقرير العيوب والملاحظات للمقاول (قبل / بعد)</h2>
+          <p className="view-description">
+            تقرير مخصص لإرساله للمقاول يعرض العيوب ومواقعها وصور «قبل / بعد» فقط دون أي تكاليف أو أسعار داخلية.
+          </p>
+        </div>
+        <div className="form-actions">
+          <button
+            type="button"
+            className="button-link"
+            disabled={busyKey !== null}
+            onClick={() =>
+              void triggerDownload(
+                'defects-open-pdf',
+                `projects/${pid}/reports/defects?onlyOpen=true`,
+                `contractor-defects-open-${project.id.slice(0, 8)}.pdf`,
+                'تقرير العيوب المفتوحة للمقاول (PDF)',
+              )
+            }
+          >
+            <Icon name="download" />
+            {busyKey === 'defects-open-pdf' ? 'جارٍ إعداد PDF…' : 'تنزيل PDF — العيوب المفتوحة للمقاول'}
+          </button>
+          <button
+            type="button"
+            className="button-secondary"
+            disabled={busyKey !== null}
+            onClick={() =>
+              void triggerDownload(
+                'defects-all-pdf',
+                `projects/${pid}/reports/defects`,
+                `contractor-defects-all-${project.id.slice(0, 8)}.pdf`,
+                'تقرير العيوب الشامل مع قبل/بعد (PDF)',
+              )
+            }
+          >
+            <Icon name="download" />
+            {busyKey === 'defects-all-pdf' ? 'جارٍ إعداد PDF…' : 'تنزيل PDF — الشامل (قبل / بعد)'}
+          </button>
+        </div>
+      </section>
+
       {/* 4. Individual Engineering Forms Reports */}
       <section className="detail-panel field-stack" aria-labelledby="rep-forms-title">
         <div>

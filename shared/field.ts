@@ -1,6 +1,7 @@
 // Wire contracts for Phase 4 field visits, daily follow-up items, observations, and attachments.
 export type ObservationStatus = 'open' | 'in_progress' | 'resolved'
 export type AttachmentScope = 'observation' | 'visit' | 'form_field' | 'form_submission'
+export type PhotoRole = 'general' | 'before' | 'after'
 export type AllowedImageMediaType = 'image/jpeg' | 'image/png' | 'image/webp'
 
 export interface ObservationCategory {
@@ -17,6 +18,7 @@ export interface AttachmentRecord {
   formFieldKey?: string | null
   formContextKey?: string | null
   scopeType: AttachmentScope
+  photoRole?: PhotoRole
   mediaType: AllowedImageMediaType
   byteSize: number
   originalFilename: string | null

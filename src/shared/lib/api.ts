@@ -29,6 +29,8 @@ export function errorMessage(error: unknown) {
   return error instanceof ApiError ? error.message : 'تعذّر الاتصال بالخادم. تحقق من الاتصال وحاول مجددًا.'
 }
 
+import type { PhotoRole } from '../../../shared/field'
+
 export interface UploadAttachmentOptions {
   projectId: string
   visitId?: string
@@ -36,10 +38,13 @@ export interface UploadAttachmentOptions {
   formSubmissionId?: string
   formFieldKey?: string
   formContextKey?: string
+  photoRole?: PhotoRole
+  watermark?: boolean
   replaceAttachmentId?: string
   clientRequestId: string
   caption?: string
-  file: File
+  file: File | Blob
+  filename?: string
   onProgress?: (percent: number) => void
 }
 
@@ -50,17 +55,20 @@ export function uploadAttachmentFile<T>(options: UploadAttachmentOptions): Promi
   if (options.formSubmissionId) params.set('formSubmissionId', options.formSubmissionId)
   if (options.formFieldKey) params.set('formFieldKey', options.formFieldKey)
   if (options.formContextKey) params.set('formContextKey', options.formContextKey)
+  if (options.photoRole) params.set('photoRole', options.photoRole)
+  if (options.watermark === false) params.set('watermark', 'false')
   if (options.replaceAttachmentId) params.set('replaceAttachmentId', options.replaceAttachmentId)
   params.set('clientRequestId', options.clientRequestId)
 
   const url = `/api/projects/${encodeURIComponent(options.projectId)}/attachments?${params.toString()}`
+  const resolvedName = options.filename ?? (options.file instanceof File ? options.file.name : 'photo.png')
 
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
     xhr.open('POST', url, true)
     xhr.setRequestHeader('X-Masajid-Upload', '1')
-    xhr.setRequestHeader('Content-Type', options.file.type || 'application/octet-stream')
-    if (options.file.name) xhr.setRequestHeader('X-Filename', encodeURIComponent(options.file.name))
+    xhr.setRequestHeader('Content-Type', options.file.type || 'image/png')
+    if (resolvedName) xhr.setRequestHeader('X-Filename', encodeURIComponent(resolvedName))
     if (options.caption?.trim()) xhr.setRequestHeader('X-Caption', encodeURIComponent(options.caption.trim()))
 
     xhr.upload.onprogress = (event) => {
@@ -89,4 +97,28 @@ export function uploadAttachmentFile<T>(options: UploadAttachmentOptions): Promi
     xhr.onabort = () => reject(new Error('Upload aborted'))
     xhr.send(options.file)
   })
+}
+
+export async function uploadBinaryEndpoint<T>(
+  path: string,
+  file: Blob,
+  headers: Record<string, string> = {},
+): Promise<T> {
+  const response = await fetch('/api/' + path, {
+    method: 'POST',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    headers: {
+      'X-Masajid-Upload': '1',
+      'Content-Type': file.type || 'image/png',
+      ...headers,
+    },
+    body: file,
+  })
+  if (!response.ok) {
+    if (response.status === 401) window.dispatchEvent(new Event('masajid-session-ended'))
+    const err = await response.json().catch(() => null)
+    throw new ApiError(response.status, err?.message ?? 'تعذّر رفع الملف.')
+  }
+  return response.json() as Promise<T>
 }

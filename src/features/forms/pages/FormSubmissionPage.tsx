@@ -19,6 +19,7 @@ import { formatNumber } from '../../../shared/lib/formatNumber'
 import { PhotoAttachments } from '../../field/components/PhotoAttachments'
 import { createRequestId } from '../../field/domain/observationStatus'
 import { downloadReportFile } from '../../reports/lib/downloadReport'
+import { FormSignaturesSection } from '../../signatures/components/FormSignaturesSection'
 import { FormCustomizationPanel } from '../components/FormCustomizationPanel'
 import {
   addContextInstance,
@@ -84,6 +85,7 @@ export function FormSubmissionPage({
   const [showCustomization, setShowCustomization] = useState(false)
   const [showHiddenData, setShowHiddenData] = useState(false)
   const [newContextLabels, setNewContextLabels] = useState<Record<string, string>>({})
+  const [bulkUndoSnapshots, setBulkUndoSnapshots] = useState<Record<string, Record<string, FormFieldValue>>>({})
   const [saving, setSaving] = useState(false)
   const [archiving, setArchiving] = useState(false)
   const [error, setError] = useState('')
@@ -115,6 +117,45 @@ export function FormSubmissionPage({
 
   function handleFieldChange(sectionKey: string, contextKey: string, fieldKey: string, value: FormFieldValue) {
     setPayload((prev) => updateContextFieldValue(prev, sectionKey, contextKey, fieldKey, value))
+    markDirty()
+  }
+
+  function handleMarkAllDone(sectionKey: string, contextKey: string, fields: readonly FormFieldDefinition[]) {
+    const statusFields = fields.filter((f) => f.type === 'status')
+    if (statusFields.length === 0) return
+    const snapKey = `${sectionKey}:${contextKey}`
+    const currentInst = (payload.contexts[sectionKey] ?? []).find((c) => c.contextKey === contextKey)
+    const previousValues: Record<string, FormFieldValue> = {}
+    for (const f of statusFields) {
+      previousValues[f.key] = currentInst?.values[f.key] ?? 'unchecked'
+    }
+    setBulkUndoSnapshots((prev) => ({ ...prev, [snapKey]: previousValues }))
+    setPayload((prev) => {
+      let next = prev
+      for (const f of statusFields) {
+        next = updateContextFieldValue(next, sectionKey, contextKey, f.key, 'done')
+      }
+      return next
+    })
+    markDirty()
+  }
+
+  function handleUndoMarkAllDone(sectionKey: string, contextKey: string) {
+    const snapKey = `${sectionKey}:${contextKey}`
+    const prevVals = bulkUndoSnapshots[snapKey]
+    if (!prevVals) return
+    setPayload((prev) => {
+      let next = prev
+      for (const [fKey, val] of Object.entries(prevVals)) {
+        next = updateContextFieldValue(next, sectionKey, contextKey, fKey, val)
+      }
+      return next
+    })
+    setBulkUndoSnapshots((prev) => {
+      const rest = { ...prev }
+      delete rest[snapKey]
+      return rest
+    })
     markDirty()
   }
 
@@ -397,43 +438,73 @@ export function FormSubmissionPage({
         </div>
 
         <div className="field-stack">
-          {instances.map((inst) => (
-            <article
-              key={`${section.key}:${inst.contextKey}`}
-              className="form-context-card"
-              aria-label={`${section.title} — ${inst.label}`}
-            >
-              {section.repeatable && (
-                <div className="form-context-head">
-                  <label style={{ flex: '1 1 14rem', display: 'grid', gap: '4px', fontWeight: 'bold' }}>
-                    <span className="field-label">{section.contextLabel ?? 'اسم السياق'}</span>
-                    <input
-                      type="text"
-                      maxLength={120}
-                      disabled={!canEdit || readOnlyOverride}
-                      aria-label={`اسم السياق (${inst.label})`}
-                      value={inst.label}
-                      onChange={(e) => handleRenameContext(section.key, inst.contextKey, e.target.value)}
-                    />
-                  </label>
-                  <span className="meta-chip" dir="ltr">{inst.contextKey}</span>
-                </div>
-              )}
-
-              <div className="field-stack project-form inline-edit-form" style={{ maxWidth: '100%' }}>
-                {fieldsToRender.map((field) =>
-                  renderFieldInput(
-                    section.key,
-                    inst.contextKey,
-                    inst.label,
-                    field,
-                    inst.values[field.key],
-                    !canEdit || readOnlyOverride,
-                  ),
+          {instances.map((inst) => {
+            const hasStatusFields = fieldsToRender.some((f) => f.type === 'status')
+            const snapKey = `${section.key}:${inst.contextKey}`
+            const canUndoBulk = Boolean(bulkUndoSnapshots[snapKey])
+            return (
+              <article
+                key={snapKey}
+                className="form-context-card"
+                aria-label={`${section.title} — ${inst.label}`}
+              >
+                {(section.repeatable || (hasStatusFields && canEdit && !readOnlyOverride)) && (
+                  <div className="form-context-head">
+                    {section.repeatable && (
+                      <>
+                        <label style={{ flex: '1 1 14rem', display: 'grid', gap: '4px', fontWeight: 'bold' }}>
+                          <span className="field-label">{section.contextLabel ?? 'اسم السياق'}</span>
+                          <input
+                            type="text"
+                            maxLength={120}
+                            disabled={!canEdit || readOnlyOverride}
+                            aria-label={`اسم السياق (${inst.label})`}
+                            value={inst.label}
+                            onChange={(e) => handleRenameContext(section.key, inst.contextKey, e.target.value)}
+                          />
+                        </label>
+                        <span className="meta-chip" dir="ltr">{inst.contextKey}</span>
+                      </>
+                    )}
+                    {hasStatusFields && canEdit && !readOnlyOverride && (
+                      <div className="bulk-done-controls">
+                        <button
+                          type="button"
+                          className="button-secondary compact-btn"
+                          onClick={() => handleMarkAllDone(section.key, inst.contextKey, fieldsToRender)}
+                        >
+                          <Icon name="check" />
+                          <span>تحديد الكل: مطابق</span>
+                        </button>
+                        {canUndoBulk && (
+                          <button
+                            type="button"
+                            className="button-secondary compact-btn"
+                            onClick={() => handleUndoMarkAllDone(section.key, inst.contextKey)}
+                          >
+                            تراجع
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 )}
-              </div>
-            </article>
-          ))}
+
+                <div className="field-stack project-form inline-edit-form" style={{ maxWidth: '100%' }}>
+                  {fieldsToRender.map((field) =>
+                    renderFieldInput(
+                      section.key,
+                      inst.contextKey,
+                      inst.label,
+                      field,
+                      inst.values[field.key],
+                      !canEdit || readOnlyOverride,
+                    ),
+                  )}
+                </div>
+              </article>
+            )
+          })}
         </div>
 
         {section.repeatable && canEdit && !readOnlyOverride && (
@@ -755,6 +826,15 @@ export function FormSubmissionPage({
           </div>
         )}
       </section>
+
+      {submission && (
+        <FormSignaturesSection
+          projectId={project.id}
+          submissionId={submission.id}
+          userName={user.name}
+          canEdit={canEdit}
+        />
+      )}
     </div>
   )
 }

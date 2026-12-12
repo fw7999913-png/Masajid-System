@@ -2,19 +2,23 @@
 // All reads execute under the authenticated actor via PostgreSQL RLS (internal.can_read(project_id)).
 import type { Pool } from 'pg'
 import type { AttachmentRecord } from '../../../shared/field.ts'
+import { signerRoleLabels } from '../../../shared/signatures.ts'
 import { uuid, ValidationError } from '../../contracts/validation.ts'
 import { withActor, type TrustedSession } from '../../data/session.ts'
 import { ForbiddenError } from '../../domain/authorization.ts'
 import { NotFoundError } from '../../domain/errors.ts'
 import type { StorageAdapter } from '../../storage/storageAdapter.ts'
+import { DefectsService } from '../defects.ts'
 import { FieldService } from '../field.ts'
 import { FormsService } from '../forms.ts'
 import { ProjectService } from '../projects.ts'
 import { QuantitiesService } from '../quantities.ts'
-import { formatSaudiDateOnly, renderHtmlToPdf } from './pdfRenderer.ts'
+import { SignaturesService } from '../signatures.ts'
+import { formatSaudiDateOnly, renderHtmlToPdf, type EmbeddedSignatureBox } from './pdfRenderer.ts'
 import {
   buildCostsReportPdfHtml,
   buildCostsReportXlsxSheets,
+  buildDefectsContractorPdfHtml,
   buildExecutiveSummaryPdfHtml,
   buildExecutiveSummaryXlsxSheets,
   buildFormSubmissionPdfHtml,
@@ -49,6 +53,8 @@ export class ReportsService {
   private readonly field: FieldService
   private readonly quantities: QuantitiesService
   private readonly forms: FormsService
+  private readonly defects: DefectsService
+  private readonly signatures: SignaturesService
 
   constructor(pool: Pool, storage: StorageAdapter) {
     this.pool = pool
@@ -56,6 +62,8 @@ export class ReportsService {
     this.field = new FieldService(pool, storage)
     this.quantities = new QuantitiesService(pool)
     this.forms = new FormsService(pool)
+    this.defects = new DefectsService(pool, storage)
+    this.signatures = new SignaturesService(pool, storage)
   }
 
   private async resolveActorAndProject(session: TrustedSession, projectId: string) {
@@ -109,11 +117,36 @@ export class ReportsService {
     const generatedAtIso = new Date().toISOString()
 
     const photos = format === 'pdf' ? await this.loadEmbeddedPhotos(session, submission.attachments) : new Map<string, EmbeddedPhoto>()
+    let embeddedSignatures: EmbeddedSignatureBox[] | undefined
+    if (format === 'pdf') {
+      const sigRows = await this.signatures.listFormSignatures(session, pid, sid)
+      if (sigRows.length > 0) {
+        embeddedSignatures = []
+        for (const sig of sigRows) {
+          let dataUri: string | null
+          try {
+            const bin = await this.signatures.readFormSignatureContent(session, pid, sid, sig.id)
+            dataUri = `data:${bin.mediaType};base64,${bin.data.toString('base64')}`
+          } catch {
+            dataUri = null
+          }
+          embeddedSignatures.push({
+            signerRoleLabel: signerRoleLabels[sig.signerRole] ?? sig.signerRole,
+            signerName: sig.signerName,
+            signerTitle: sig.signerTitle || undefined,
+            signedAtIso: sig.createdAt,
+            dataUri,
+          })
+        }
+      }
+    }
+
     const input = {
       project,
       submission,
       customization: templateDetail.customization,
       photos,
+      embeddedSignatures,
       generatedByName: actorName,
       generatedAtIso,
     }
@@ -288,6 +321,35 @@ export class ReportsService {
       contentType: XLSX_MIME,
       filename: `التقرير-الشامل-للمشروع-${project.id.slice(0, 8)}.xlsx`,
       asciiFilename: `executive-summary-${project.id.slice(0, 8)}.xlsx`,
+    }
+  }
+
+  async exportContractorDefectsPdf(
+    session: TrustedSession,
+    projectId: string,
+    options: { onlyOpen?: boolean } = {},
+  ): Promise<GeneratedReport> {
+    const { pid, project, actorName } = await this.resolveActorAndProject(session, projectId)
+    const defectsRes = await this.defects.listProjectDefects(session, pid)
+    const targetList = options.onlyOpen ? defectsRes.items.filter((d) => d.status === 'open') : defectsRes.items
+    const allAtts: AttachmentRecord[] = []
+    for (const d of targetList) {
+      allAtts.push(...d.beforePhotos, ...d.afterPhotos)
+    }
+    const photos = await this.loadEmbeddedPhotos(session, allAtts)
+    const html = buildDefectsContractorPdfHtml({
+      project,
+      defects: targetList,
+      photos,
+      onlyOpen: options.onlyOpen,
+      generatedByName: actorName,
+      generatedAtIso: new Date().toISOString(),
+    })
+    return {
+      buffer: await renderHtmlToPdf(html),
+      contentType: PDF_MIME,
+      filename: `تقرير-العيوب-للمقاول-${project.id.slice(0, 8)}.pdf`,
+      asciiFilename: `contractor-defects-${project.id.slice(0, 8)}.pdf`,
     }
   }
 }

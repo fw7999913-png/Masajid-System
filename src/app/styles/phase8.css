@@ -1,0 +1,429 @@
+/* Phase 8: Photo Annotation, Finger/Saved Signatures, Open Defects Before/After, and PC Archive & Sync */
+
+.page-stack {
+  display: grid;
+  gap: 1rem;
+}
+
+.subpage-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.subpage-header h1 {
+  margin: 0.15rem 0 0;
+  font-size: clamp(1.3rem, 3.2vw, 1.75rem);
+  color: var(--color-primary);
+}
+
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.muted-line {
+  margin: 0.35rem 0;
+  color: var(--color-muted);
+  font-size: 0.94rem;
+}
+
+.success-banner {
+  margin: 0.5rem 0;
+  padding: 0.65rem 0.9rem;
+  border-radius: 12px;
+  border: 1px solid #79b892;
+  background: #e6f6f0;
+  color: #0e4a35;
+  font-weight: 700;
+}
+
+.field-error {
+  margin: 0.5rem 0;
+  padding: 0.65rem 0.9rem;
+  border-radius: 12px;
+  border: 1px solid #de9b88;
+  background: #fce8e2;
+  color: #7d2912;
+  font-weight: 700;
+}
+
+.pill-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  background: var(--color-accent-soft);
+  color: var(--color-primary);
+  border: 1px solid var(--color-border);
+}
+
+.checkbox-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.checkbox-inline input[type='checkbox'] {
+  inline-size: 20px;
+  block-size: 20px;
+  accent-color: var(--color-primary);
+  flex-shrink: 0;
+}
+
+.form-grid-two {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 0.75rem;
+}
+
+.field-group {
+  display: grid;
+  gap: 0.35rem;
+  margin-block-end: 0.65rem;
+}
+
+.field-group label {
+  font-weight: 700;
+  font-size: 0.92rem;
+  color: var(--color-primary);
+}
+
+.field-group input,
+.field-group select,
+.field-group textarea {
+  inline-size: 100%;
+  min-block-size: 44px;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+  color: inherit;
+  font: inherit;
+}
+
+/* Thumbnail + compact Annotate chip */
+.photo-thumb-wrap {
+  display: grid;
+  gap: 0.3rem;
+  justify-items: stretch;
+}
+
+.photo-annotate-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  min-block-size: 44px;
+  padding: 0.3rem 0.6rem;
+  border-radius: 10px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-primary);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.photo-annotate-chip svg {
+  inline-size: 16px;
+  block-size: 16px;
+}
+
+.photo-annotate-chip:hover {
+  background: var(--color-accent-soft);
+  border-color: var(--color-accent);
+}
+
+/* Photo Annotator Modal */
+.annotator-card,
+.signature-modal-card {
+  inline-size: min(96vw, 720px);
+  max-block-size: 92vh;
+  overflow-y: auto;
+}
+
+.annotator-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-block: 0.5rem;
+}
+
+.annotator-stage {
+  display: grid;
+  place-items: center;
+  background: #102420;
+  border-radius: 12px;
+  padding: 0.5rem;
+  margin-block: 0.5rem;
+  overflow: hidden;
+}
+
+.annotator-canvas {
+  max-inline-size: 100%;
+  max-block-size: 55vh;
+  block-size: auto;
+  touch-action: none;
+  cursor: crosshair;
+  border-radius: 8px;
+}
+
+.photo-lightbox-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  margin-block-start: 0.75rem;
+}
+
+/* Form Bulk Done Controls */
+.bulk-done-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+/* Signatures */
+.signature-pad-wrap {
+  border: 2px dashed var(--color-accent);
+  border-radius: 12px;
+  background: #ffffff;
+  overflow: hidden;
+  margin-block: 0.5rem;
+}
+
+.signature-pad-canvas {
+  display: block;
+  inline-size: 100%;
+  block-size: 180px;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.signatures-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 0.75rem;
+  margin-block-start: 0.75rem;
+}
+
+.signature-card {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.8rem;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: #fafdfb;
+}
+
+.signature-card-meta,
+.signature-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+}
+
+.signature-thumb {
+  inline-size: 100%;
+  max-block-size: 100px;
+  object-fit: contain;
+  background: #ffffff;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 0.35rem;
+}
+
+.signature-thumb--large {
+  max-inline-size: 320px;
+  max-block-size: 130px;
+}
+
+.saved-sig-preview {
+  display: grid;
+  gap: 0.65rem;
+  margin-block-start: 0.75rem;
+}
+
+/* Defects & Before/After */
+.defects-toolbar-panel {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.defects-toolbar-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.defects-list {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.defect-card {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.defect-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.defect-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.defect-title {
+  margin: 0;
+  font-size: 1.08rem;
+  color: var(--color-primary);
+}
+
+.defect-notes {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-inline-start: 3px solid var(--color-accent);
+  background: var(--color-soft);
+  border-radius: 8px;
+}
+
+.resolution-box {
+  padding: 0.6rem 0.85rem;
+  border-radius: 10px;
+  border: 1px solid #79b892;
+  background: #edf9f3;
+}
+
+.before-after-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.75rem;
+  margin-block-start: 0.35rem;
+}
+
+.ba-pane {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.65rem;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: #fafdfb;
+}
+
+.ba-label {
+  display: inline-flex;
+  justify-self: start;
+  padding: 0.15rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.ba-label--before {
+  background: #fce8e2;
+  color: #7d2912;
+  border: 1px solid #de9b88;
+}
+
+.ba-label--after {
+  background: #dff0e5;
+  color: #134a2d;
+  border: 1px solid #79b892;
+}
+
+.resolve-form {
+  margin-block-start: 0.5rem;
+  padding: 0.85rem;
+  border-radius: 12px;
+  border: 1px solid var(--color-accent);
+  background: #f5fbf9;
+}
+
+/* Archive & PC Sync */
+.archive-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: 0.65rem;
+  margin-block: 0.85rem;
+}
+
+.stat-box {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: 12px;
+  border: 1px solid var(--color-border);
+  border-block-start: 3px solid var(--color-accent);
+  background: #fafdfb;
+}
+
+.stat-box span {
+  font-size: 0.84rem;
+  color: var(--color-muted);
+}
+
+.stat-box strong {
+  font-size: 1.25rem;
+  color: var(--color-primary);
+}
+
+.archive-tree-list {
+  margin: 0.75rem 0 1rem;
+  padding-inline-start: 1.25rem;
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.92rem;
+}
+
+.sync-cmd-box {
+  display: grid;
+  gap: 0.45rem;
+  margin-block-start: 0.75rem;
+  padding: 0.75rem;
+  border-radius: 12px;
+  border: 1px solid var(--color-border);
+  background: #f9fcfb;
+}
+
+.cmd-pre {
+  margin: 0;
+  padding: 0.65rem 0.85rem;
+  border-radius: 10px;
+  background: #0d2b26;
+  color: #e6f6f3;
+  font-size: 0.84rem;
+  overflow-x: auto;
+  max-inline-size: 100%;
+  white-space: pre-wrap;
+  word-break: break-all;
+}

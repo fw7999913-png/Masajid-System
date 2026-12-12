@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import type { AttachmentRecord } from '../../../../shared/field'
+import type { AttachmentRecord, PhotoRole } from '../../../../shared/field'
 import { Icon } from '../../../shared/components/Icon'
 import { api, errorMessage, uploadAttachmentFile } from '../../../shared/lib/api'
 import { formatSaudiDateTime } from '../../../shared/lib/formatDateTime'
 import { createRequestId } from '../domain/observationStatus'
+import { PhotoAnnotatorModal } from './PhotoAnnotatorModal'
 
 interface UploadQueueItem {
   id: string
@@ -22,6 +23,7 @@ export function PhotoAttachments({
   formSubmissionId,
   formFieldKey,
   formContextKey,
+  photoRole,
   attachments,
   canEdit,
   label,
@@ -33,6 +35,7 @@ export function PhotoAttachments({
   formSubmissionId?: string
   formFieldKey?: string
   formContextKey?: string
+  photoRole?: PhotoRole
   attachments: readonly AttachmentRecord[]
   canEdit: boolean
   label: string
@@ -44,6 +47,7 @@ export function PhotoAttachments({
   const replaceRef = useRef<HTMLInputElement>(null)
   const [queue, setQueue] = useState<UploadQueueItem[]>([])
   const [preview, setPreview] = useState<AttachmentRecord | null>(null)
+  const [annotating, setAnnotating] = useState<AttachmentRecord | null>(null)
   const [replaceTargetId, setReplaceTargetId] = useState<string | null>(null)
   const [modalError, setModalError] = useState('')
   const [busyAction, setBusyAction] = useState(false)
@@ -71,6 +75,7 @@ export function PhotoAttachments({
         formSubmissionId,
         formFieldKey,
         formContextKey,
+        photoRole,
         replaceAttachmentId: item.replaceAttachmentId,
         clientRequestId: item.clientRequestId,
         file: item.file,
@@ -88,6 +93,27 @@ export function PhotoAttachments({
         ),
       )
     }
+  }
+
+  async function saveAnnotatedBlob(target: AttachmentRecord, blob: Blob) {
+    await uploadAttachmentFile<AttachmentRecord>({
+      projectId,
+      visitId: target.visitId ?? visitId,
+      observationId: target.observationId ?? observationId,
+      formSubmissionId: target.formSubmissionId ?? formSubmissionId,
+      formFieldKey: target.formFieldKey ?? formFieldKey,
+      formContextKey: target.formContextKey ?? formContextKey,
+      photoRole: target.photoRole ?? photoRole,
+      watermark: false,
+      replaceAttachmentId: target.id,
+      clientRequestId: createRequestId(),
+      caption: target.caption ?? undefined,
+      file: blob,
+      filename: target.originalFilename ?? 'annotated.png',
+    })
+    setAnnotating(null)
+    setPreview(null)
+    onChanged()
   }
 
   function handleSelectedFiles(fileList: FileList | null, replaceAttachmentId?: string) {
@@ -221,22 +247,34 @@ export function PhotoAttachments({
       {attachments.length > 0 && (
         <div className="photo-thumbs">
           {attachments.map((attachment, index) => (
-            <button
-              key={attachment.id}
-              type="button"
-              className="photo-thumb-btn"
-              onClick={() => {
-                setModalError('')
-                setPreview(attachment)
-              }}
-              aria-label={`معاينة الصورة ${index + 1} (${attachment.originalFilename ?? label})`}
-            >
-              <img
-                src={`/api/attachments/${encodeURIComponent(attachment.id)}/content`}
-                alt={attachment.caption || attachment.originalFilename || `صورة ${index + 1}`}
-                loading="lazy"
-              />
-            </button>
+            <div key={attachment.id} className="photo-thumb-wrap">
+              <button
+                type="button"
+                className="photo-thumb-btn"
+                onClick={() => {
+                  setModalError('')
+                  setPreview(attachment)
+                }}
+                aria-label={`معاينة الصورة ${index + 1} (${attachment.originalFilename ?? label})`}
+              >
+                <img
+                  src={`/api/attachments/${encodeURIComponent(attachment.id)}/content`}
+                  alt={attachment.caption || attachment.originalFilename || `صورة ${index + 1}`}
+                  loading="lazy"
+                />
+              </button>
+              {attachment.canEdit && (
+                <button
+                  type="button"
+                  className="photo-annotate-chip"
+                  onClick={() => setAnnotating(attachment)}
+                  aria-label={`تأشير على الصورة ${index + 1}`}
+                >
+                  <Icon name="pen" />
+                  <span>تأشير</span>
+                </button>
+              )}
+            </div>
           ))}
         </div>
       )}
@@ -273,6 +311,19 @@ export function PhotoAttachments({
               <div className="form-actions">
                 <button
                   type="button"
+                  className="button-link compact-btn"
+                  disabled={busyAction}
+                  onClick={() => {
+                    const target = preview
+                    setPreview(null)
+                    setAnnotating(target)
+                  }}
+                >
+                  <Icon name="pen" />
+                  <span>تأشير</span>
+                </button>
+                <button
+                  type="button"
                   className="button-secondary"
                   disabled={busyAction}
                   onClick={() => {
@@ -294,6 +345,15 @@ export function PhotoAttachments({
             )}
           </div>
         </div>
+      )}
+
+      {annotating && (
+        <PhotoAnnotatorModal
+          imageSrc={`/api/attachments/${encodeURIComponent(annotating.id)}/content`}
+          filename={annotating.originalFilename || 'صورة'}
+          onCancel={() => setAnnotating(null)}
+          onSave={(blob) => saveAnnotatedBlob(annotating, blob)}
+        />
       )}
     </div>
   )

@@ -336,6 +336,7 @@ async function selectSubmissionAttachments(db: PoolClient, projectId: string, su
     formFieldKey: string | null
     formContextKey: string | null
     scopeType: AttachmentScope
+    photoRole: AttachmentRecord['photoRole']
     mediaType: AllowedImageMediaType
     byteSize: string | number
     originalFilename: string | null
@@ -347,7 +348,7 @@ async function selectSubmissionAttachments(db: PoolClient, projectId: string, su
   }>(
     `SELECT a.id, a.project_id AS "projectId", a.visit_id AS "visitId", a.observation_id AS "observationId",
       a.form_submission_id AS "formSubmissionId", a.form_field_key AS "formFieldKey", a.form_context_key AS "formContextKey",
-      a.scope_type AS "scopeType", a.media_type AS "mediaType", a.byte_size AS "byteSize",
+      a.scope_type AS "scopeType", a.photo_role AS "photoRole", a.media_type AS "mediaType", a.byte_size AS "byteSize",
       a.original_filename AS "originalFilename", a.caption, a.created_by AS "createdBy",
       a.created_by_name AS "createdByName", a.created_at AS "createdAt",
       internal.edits_form_submission(a.form_submission_id) AS "canEdit"
@@ -365,6 +366,7 @@ async function selectSubmissionAttachments(db: PoolClient, projectId: string, su
     formFieldKey: r.formFieldKey,
     formContextKey: r.formContextKey,
     scopeType: r.scopeType,
+    photoRole: r.photoRole ?? 'general',
     mediaType: r.mediaType,
     byteSize: Number(r.byteSize),
     originalFilename: r.originalFilename,

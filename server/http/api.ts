@@ -1,11 +1,15 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import path from 'node:path'
 import type { Pool } from 'pg'
+import type { PhotoRole } from '../../shared/field.ts'
 import { Sessions, InvalidLogin, RateLimited } from '../auth/sessions.ts'
 import { ProjectService } from '../services/projects.ts'
 import { FieldService } from '../services/field.ts'
 import { QuantitiesService } from '../services/quantities.ts'
 import { FormsService } from '../services/forms.ts'
+import { DefectsService } from '../services/defects.ts'
+import { SignaturesService } from '../services/signatures.ts'
+import { ArchiveService } from '../services/archive/archiveService.ts'
 import { parseReportFormat, ReportsService, type GeneratedReport } from '../services/reports/reportsService.ts'
 import { ForbiddenError } from '../domain/authorization.ts'
 import { NotFoundError } from '../domain/errors.ts'
@@ -111,7 +115,10 @@ export function createApi(
   const field = new FieldService(pool, storage)
   const quantities = new QuantitiesService(pool)
   const forms = new FormsService(pool)
+  const defects = new DefectsService(pool, storage)
+  const signatures = new SignaturesService(pool, storage)
   const reports = new ReportsService(pool, storage)
+  const archive = new ArchiveService(pool, storage)
 
   return async (req: IncomingMessage, res: ServerResponse) => {
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
@@ -215,6 +222,9 @@ export function createApi(
       if (attachProjectId && method === 'POST') {
         const data = await binaryBody(req)
         const params = parsedUrl.searchParams
+        const wmParam = params.get('watermark')
+        const watermark = wmParam === null ? undefined : wmParam !== 'false' && wmParam !== '0'
+        const photoRoleParam = params.get('photoRole') ?? undefined
         const result = await field.uploadAttachment(
           actor,
           attachProjectId,
@@ -224,6 +234,8 @@ export function createApi(
             formSubmissionId: params.get('formSubmissionId') ?? undefined,
             formFieldKey: params.get('formFieldKey') ?? undefined,
             formContextKey: params.get('formContextKey') ?? undefined,
+            photoRole: photoRoleParam as PhotoRole | undefined,
+            watermark,
             replaceAttachmentId: params.get('replaceAttachmentId') ?? undefined,
             clientRequestId: params.get('clientRequestId') ?? undefined,
             caption: decodeHeader(req.headers['x-caption']),
@@ -374,6 +386,104 @@ export function createApi(
       if (reportSummaryProjectId && method === 'GET') {
         const format = parseReportFormat(parsedUrl.searchParams.get('format') ?? 'pdf')
         return sendReport(await reports.exportExecutiveSummary(actor, reportSummaryProjectId, format))
+      }
+
+      // Phase 8: Contractor Defects PDF (zero financial data)
+      const reportDefectsProjectId = reqPath.match(/^\/api\/projects\/([^/]+)\/reports\/defects$/)?.[1]
+      if (reportDefectsProjectId && method === 'GET') {
+        const onlyOpen = parsedUrl.searchParams.get('onlyOpen') === 'true' || parsedUrl.searchParams.get('onlyOpen') === '1'
+        return sendReport(await reports.exportContractorDefectsPdf(actor, reportDefectsProjectId, { onlyOpen }))
+      }
+
+      // Phase 8: Unified Project Defects (observations + 41 forms needs_fix) & resolution
+      const defectsProjectId = reqPath.match(/^\/api\/projects\/([^/]+)\/defects$/)?.[1]
+      if (defectsProjectId && method === 'GET') {
+        return send(200, await defects.listProjectDefects(actor, defectsProjectId))
+      }
+      const defectsResolveProjectId = reqPath.match(/^\/api\/projects\/([^/]+)\/defects\/resolve$/)?.[1]
+      if (defectsResolveProjectId && method === 'POST') {
+        return send(200, await defects.resolveDefect(actor, defectsResolveProjectId, await body(req)))
+      }
+
+      // Phase 8: User preferences (automatic photo watermark toggle) & personal saved signature
+      if (reqPath === '/api/me/preferences') {
+        if (method === 'GET') return send(200, await signatures.getPreferences(actor))
+        if (method === 'PATCH') return send(200, await signatures.updatePreferences(actor, await body(req)))
+      }
+      if (reqPath === '/api/me/signature') {
+        if (method === 'GET') return send(200, { signature: await signatures.getSavedSignature(actor) })
+        if (method === 'POST') {
+          const bytes = await binaryBody(req)
+          const saved = await signatures.uploadSavedSignature(actor, bytes, {
+            declaredMediaType: typeof req.headers['content-type'] === 'string' ? req.headers['content-type'] : undefined,
+            originalFilename: decodeHeader(req.headers['x-filename']),
+          })
+          return send(201, { signature: saved })
+        }
+      }
+      if (reqPath === '/api/me/signature/content' && method === 'GET') {
+        const content = await signatures.readSavedSignatureContent(actor)
+        res.statusCode = 200
+        res.setHeader('Content-Type', content.mediaType)
+        res.setHeader('Content-Length', String(content.byteSize))
+        res.end(content.data)
+        return
+      }
+      if (reqPath === '/api/me/signature/archive' && method === 'POST') {
+        await body(req)
+        await signatures.archiveSavedSignature(actor)
+        return send(204)
+      }
+
+      // Phase 8: Form submission signatures (saved snapshot or drawn touch signature)
+      const formSigsMatch = reqPath.match(/^\/api\/projects\/([^/]+)\/forms\/submissions\/([^/]+)\/signatures$/)
+      if (formSigsMatch?.[1] && formSigsMatch[2] && method === 'GET') {
+        return send(200, await signatures.listFormSignatures(actor, formSigsMatch[1], formSigsMatch[2]))
+      }
+      const formSigSavedMatch = reqPath.match(/^\/api\/projects\/([^/]+)\/forms\/submissions\/([^/]+)\/signatures\/apply-saved$/)
+      if (formSigSavedMatch?.[1] && formSigSavedMatch[2] && method === 'POST') {
+        return send(201, await signatures.applySavedSignatureToForm(actor, formSigSavedMatch[1], formSigSavedMatch[2], await body(req)))
+      }
+      const formSigDrawMatch = reqPath.match(/^\/api\/projects\/([^/]+)\/forms\/submissions\/([^/]+)\/signatures\/draw$/)
+      if (formSigDrawMatch?.[1] && formSigDrawMatch[2] && method === 'POST') {
+        const bytes = await binaryBody(req)
+        const created = await signatures.addDrawnSignatureToForm(actor, formSigDrawMatch[1], formSigDrawMatch[2], bytes, {
+          declaredMediaType: typeof req.headers['content-type'] === 'string' ? req.headers['content-type'] : undefined,
+          signerRole: decodeHeader(req.headers['x-signer-role']),
+          signerName: decodeHeader(req.headers['x-signer-name']),
+          signerTitle: decodeHeader(req.headers['x-signer-title']),
+        })
+        return send(201, created)
+      }
+      const formSigContentMatch = reqPath.match(/^\/api\/projects\/([^/]+)\/forms\/submissions\/([^/]+)\/signatures\/([^/]+)\/content$/)
+      if (formSigContentMatch?.[1] && formSigContentMatch[2] && formSigContentMatch[3] && method === 'GET') {
+        const content = await signatures.readFormSignatureContent(actor, formSigContentMatch[1], formSigContentMatch[2], formSigContentMatch[3])
+        res.statusCode = 200
+        res.setHeader('Content-Type', content.mediaType)
+        res.setHeader('Content-Length', String(content.byteSize))
+        res.end(content.data)
+        return
+      }
+      const formSigArchiveMatch = reqPath.match(/^\/api\/projects\/([^/]+)\/forms\/submissions\/([^/]+)\/signatures\/([^/]+)\/archive$/)
+      if (formSigArchiveMatch?.[1] && formSigArchiveMatch[2] && formSigArchiveMatch[3] && method === 'POST') {
+        await body(req)
+        await signatures.archiveFormSignature(actor, formSigArchiveMatch[1], formSigArchiveMatch[2], formSigArchiveMatch[3])
+        return send(204)
+      }
+
+      // Phase 8: Project ZIP Archive & Incremental PC Sync Manifest
+      const archiveSummaryProjectId = reqPath.match(/^\/api\/projects\/([^/]+)\/archive\/summary$/)?.[1]
+      if (archiveSummaryProjectId && method === 'GET') {
+        return send(200, await archive.getProjectArchiveSummary(actor, archiveSummaryProjectId))
+      }
+      const archiveZipProjectId = reqPath.match(/^\/api\/projects\/([^/]+)\/archive\.zip$/)?.[1]
+      if (archiveZipProjectId && method === 'GET') {
+        return sendReport(await archive.exportProjectArchiveZip(actor, archiveZipProjectId))
+      }
+      if (reqPath === '/api/sync/manifest' && method === 'GET') {
+        const scopeParam = parsedUrl.searchParams.get('scope') === 'all' ? 'all' : 'assigned'
+        const projectIdParam = parsedUrl.searchParams.get('projectId') ?? undefined
+        return send(200, await archive.getSyncManifest(actor, { scope: scopeParam, projectId: projectIdParam }))
       }
 
       throw new HttpError(404, 'المورد غير موجود.')

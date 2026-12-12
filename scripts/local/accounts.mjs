@@ -66,3 +66,20 @@ export async function initializeAccounts(ownerURL, newAccount) {
     return { sample, account }
   } finally { await owner.end() }
 }
+
+export async function provisionWithRole(ownerURL, login, displayName, roles = ['supervisor']) {
+  const owner = new pg.Client({ connectionString: ownerURL })
+  await owner.connect()
+  try {
+    await owner.query('BEGIN')
+    const acc = await provision(owner, login, displayName)
+    for (const role of roles) {
+      await owner.query('INSERT INTO app.user_roles(user_id, role) VALUES($1,$2) ON CONFLICT DO NOTHING', [acc.id, role])
+    }
+    await owner.query('COMMIT')
+    return acc
+  } finally {
+    await owner.end()
+  }
+}
+

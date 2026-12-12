@@ -22,7 +22,10 @@
     "typecheck:server": "tsc --project tsconfig.server.json",
     "db:migrate": "node scripts/db/migrate.mjs",
     "dev:account": "node scripts/local/run.mjs account",
-    "sync:pc": "node scripts/local/sync-pc.mjs"
+    "sync:pc": "node scripts/local/sync-pc.mjs",
+    "start:prod": "node scripts/local/start-prod.mjs",
+    "backup": "node scripts/local/backup.mjs",
+    "restore": "node scripts/local/restore.mjs"
   },
   "dependencies": {
     "pg": "^8.23.1",

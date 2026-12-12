@@ -1,0 +1,58 @@
+# Production Docker Compose stack for Masajid-System (Al-Imarah Association)
+# Configure all required credentials in .env (copy from .env.example — never commit .env).
+
+services:
+  db:
+    image: postgres:17@sha256:0d938e975177bef9f1f61f3f9dbcf2e0aa0a139568f66d3415ed8892eb97f6ac
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-masajid}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - masajid_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-masajid}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${APP_BIND_HOST:-127.0.0.1}:${PORT:-3000}:3000"
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3000
+      APP_ORIGIN: ${APP_ORIGIN:?Set APP_ORIGIN in .env}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      ALLOW_HTTP_LAN: ${ALLOW_HTTP_LAN:-false}
+      DATABASE_URL: postgresql://${RUNTIME_DB_USER:-masajid_app}:${RUNTIME_DB_PASSWORD:?Set RUNTIME_DB_PASSWORD in .env}@db:5432/${POSTGRES_DB:-masajid}
+      STORAGE_DIR: /data/attachments
+      BACKUP_DIR: /data/backups
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+      LOGIN_MAX_ATTEMPTS_ACCOUNT: ${LOGIN_MAX_ATTEMPTS_ACCOUNT:-12}
+      LOGIN_MAX_ATTEMPTS_IP: ${LOGIN_MAX_ATTEMPTS_IP:-60}
+      LOGIN_WINDOW_SECONDS: ${LOGIN_WINDOW_SECONDS:-900}
+    volumes:
+      - masajid_attachments:/data/attachments
+      - masajid_backups:/data/backups
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  masajid_pgdata:
+  masajid_attachments:
+  masajid_backups:

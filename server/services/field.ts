@@ -50,8 +50,11 @@ function observationStatus(value: unknown): ObservationStatus {
 interface AttachmentRow {
   id: string
   projectId: string
-  visitId: string
+  visitId: string | null
   observationId: string | null
+  formSubmissionId?: string | null
+  formFieldKey?: string | null
+  formContextKey?: string | null
   scopeType: AttachmentScope
   mediaType: AllowedImageMediaType
   byteSize: string | number
@@ -69,6 +72,9 @@ function mapAttachment(row: AttachmentRow): AttachmentRecord {
     projectId: row.projectId,
     visitId: row.visitId,
     observationId: row.observationId,
+    ...(row.formSubmissionId !== undefined ? { formSubmissionId: row.formSubmissionId } : {}),
+    ...(row.formFieldKey !== undefined ? { formFieldKey: row.formFieldKey } : {}),
+    ...(row.formContextKey !== undefined ? { formContextKey: row.formContextKey } : {}),
     scopeType: row.scopeType,
     mediaType: row.mediaType,
     byteSize: Number(row.byteSize),
@@ -97,16 +103,23 @@ async function assertProjectMember(db: PoolClient, projectId: string): Promise<v
   requirePermission(result.rows[0]?.allowed === true)
 }
 
+const attachmentCanEditSql = `CASE
+  WHEN a.scope_type='observation' THEN internal.edits_observation(a.observation_id)
+  WHEN a.scope_type IN ('form_field','form_submission') THEN internal.edits_form_submission(a.form_submission_id)
+  ELSE internal.edits_visit(a.visit_id) END`
+
 async function selectAttachments(db: PoolClient, projectId: string, visitId: string | null = null): Promise<AttachmentRecord[]> {
   const rows = await db.query<AttachmentRow>(
     `SELECT a.id, a.project_id AS "projectId", a.visit_id AS "visitId", a.observation_id AS "observationId",
+      a.form_submission_id AS "formSubmissionId", a.form_field_key AS "formFieldKey", a.form_context_key AS "formContextKey",
       a.scope_type AS "scopeType", a.media_type AS "mediaType", a.byte_size AS "byteSize",
       a.original_filename AS "originalFilename", a.caption, a.created_by AS "createdBy",
       a.created_by_name AS "createdByName", a.created_at AS "createdAt",
-      CASE WHEN a.scope_type='observation' THEN internal.edits_observation(a.observation_id)
-           ELSE internal.edits_visit(a.visit_id) END AS "canEdit"
+      ${attachmentCanEditSql} AS "canEdit"
      FROM app.attachments a
-     WHERE a.project_id=$1 AND a.archived_at IS NULL AND ($2::uuid IS NULL OR a.visit_id=$2)
+     WHERE a.project_id=$1 AND a.archived_at IS NULL
+       AND a.scope_type IN ('observation','visit')
+       AND ($2::uuid IS NULL OR a.visit_id=$2)
      ORDER BY a.created_at ASC, a.id ASC`,
     [projectId, visitId],
   )
@@ -193,7 +206,7 @@ async function selectVisits(db: PoolClient, projectId: string, visitId: string |
       const list = attachmentsByObs.get(attachment.observationId) ?? []
       list.push(attachment)
       attachmentsByObs.set(attachment.observationId, list)
-    } else if (attachment.scopeType === 'visit') {
+    } else if (attachment.scopeType === 'visit' && attachment.visitId) {
       const list = attachmentsByVisit.get(attachment.visitId) ?? []
       list.push(attachment)
       attachmentsByVisit.set(attachment.visitId, list)
@@ -247,6 +260,9 @@ async function selectSingleObservation(db: PoolClient, projectId: string, observ
 export interface UploadAttachmentInput {
   visitId?: string
   observationId?: string
+  formSubmissionId?: string
+  formFieldKey?: string
+  formContextKey?: string
   replaceAttachmentId?: string
   clientRequestId?: string
   caption?: string
@@ -517,10 +533,34 @@ export class FieldService {
     const pid = uuid(projectId, 'projectId')
     const observationId = input.observationId ? uuid(input.observationId, 'observationId') : null
     const requestedVisitId = input.visitId ? uuid(input.visitId, 'visitId') : null
-    if (!observationId && !requestedVisitId) {
-      throw new ValidationError('Either observationId or visitId is required')
+    const formSubmissionId = input.formSubmissionId ? uuid(input.formSubmissionId, 'formSubmissionId') : null
+    const formFieldKey = input.formFieldKey?.trim() || null
+    const formContextKey = input.formContextKey?.trim() || null
+
+    if (formFieldKey && !/^[a-z][a-z0-9_]{0,63}$/.test(formFieldKey)) {
+      throw new ValidationError('formFieldKey: invalid key')
     }
-    const scopeType: AttachmentScope = observationId ? 'observation' : 'visit'
+    if (formContextKey && !/^[a-zA-Z0-9_-]{1,64}$/.test(formContextKey)) {
+      throw new ValidationError('formContextKey: invalid key')
+    }
+
+    let scopeType: AttachmentScope
+    if (formSubmissionId) {
+      if (observationId) throw new ValidationError('Cannot combine formSubmissionId with observationId')
+      if ((formFieldKey && !formContextKey) || (!formFieldKey && formContextKey)) {
+        throw new ValidationError('Both formFieldKey and formContextKey are required for field attachments')
+      }
+      scopeType = formFieldKey ? 'form_field' : 'form_submission'
+    } else if (observationId) {
+      if (formFieldKey || formContextKey) throw new ValidationError('Form keys require formSubmissionId')
+      scopeType = 'observation'
+    } else if (requestedVisitId) {
+      if (formFieldKey || formContextKey) throw new ValidationError('Form keys require formSubmissionId')
+      scopeType = 'visit'
+    } else {
+      throw new ValidationError('A visit, observation, or form submission target is required')
+    }
+
     const replaceId = input.replaceAttachmentId ? uuid(input.replaceAttachmentId, 'replaceAttachmentId') : null
     const clientRequestId = input.clientRequestId ? uuid(input.clientRequestId, 'clientRequestId') : null
     const caption = nullableText(input.caption, 'caption', 300)
@@ -532,11 +572,11 @@ export class FieldService {
       if (clientRequestId) {
         const existing = await db.query<AttachmentRow>(
           `SELECT a.id, a.project_id AS "projectId", a.visit_id AS "visitId", a.observation_id AS "observationId",
+            a.form_submission_id AS "formSubmissionId", a.form_field_key AS "formFieldKey", a.form_context_key AS "formContextKey",
             a.scope_type AS "scopeType", a.media_type AS "mediaType", a.byte_size AS "byteSize",
             a.original_filename AS "originalFilename", a.caption, a.created_by AS "createdBy",
             a.created_by_name AS "createdByName", a.created_at AS "createdAt",
-            CASE WHEN a.scope_type='observation' THEN internal.edits_observation(a.observation_id)
-                 ELSE internal.edits_visit(a.visit_id) END AS "canEdit"
+            ${attachmentCanEditSql} AS "canEdit"
            FROM app.attachments a
            WHERE a.project_id=$1 AND a.created_by=internal.actor() AND a.client_request_id=$2`,
           [pid, clientRequestId],
@@ -546,7 +586,7 @@ export class FieldService {
         }
       }
 
-      let resolvedVisitId: string
+      let resolvedVisitId: string | null
       if (scopeType === 'observation') {
         const target = await db.query<{ visitId: string; allowed: boolean }>(
           'SELECT visit_id AS "visitId", internal.edits_observation(id) AS allowed FROM app.observations WHERE project_id=$1 AND id=$2 AND archived_at IS NULL',
@@ -558,7 +598,7 @@ export class FieldService {
           throw new ValidationError('visitId does not match observation visit')
         }
         resolvedVisitId = target.rows[0].visitId
-      } else {
+      } else if (scopeType === 'visit') {
         const target = await db.query<{ allowed: boolean }>(
           'SELECT internal.edits_visit(id) AS allowed FROM app.visits WHERE project_id=$1 AND id=$2',
           [pid, requestedVisitId],
@@ -566,15 +606,43 @@ export class FieldService {
         if (!target.rows[0]) throw new NotFoundError('Visit not found')
         requirePermission(target.rows[0].allowed === true)
         resolvedVisitId = requestedVisitId!
+      } else {
+        const target = await db.query<{ visitId: string | null; allowed: boolean }>(
+          'SELECT visit_id AS "visitId", internal.edits_form_submission(id) AS allowed FROM app.engineering_form_submissions WHERE project_id=$1 AND id=$2 AND archived_at IS NULL',
+          [pid, formSubmissionId],
+        )
+        if (!target.rows[0]) throw new NotFoundError('Form submission not found')
+        requirePermission(target.rows[0].allowed === true)
+        if (requestedVisitId && target.rows[0].visitId && requestedVisitId !== target.rows[0].visitId) {
+          throw new ValidationError('visitId does not match form submission visit')
+        }
+        resolvedVisitId = requestedVisitId ?? target.rows[0].visitId
       }
 
       if (replaceId) {
-        const prev = await db.query<{ scopeType: AttachmentScope; visitId: string; observationId: string | null }>(
-          'SELECT scope_type AS "scopeType", visit_id AS "visitId", observation_id AS "observationId" FROM app.attachments WHERE project_id=$1 AND id=$2 AND archived_at IS NULL',
+        const prev = await db.query<{
+          scopeType: AttachmentScope
+          visitId: string | null
+          observationId: string | null
+          formSubmissionId: string | null
+          formFieldKey: string | null
+          formContextKey: string | null
+        }>(
+          `SELECT scope_type AS "scopeType", visit_id AS "visitId", observation_id AS "observationId",
+            form_submission_id AS "formSubmissionId", form_field_key AS "formFieldKey", form_context_key AS "formContextKey"
+           FROM app.attachments WHERE project_id=$1 AND id=$2 AND archived_at IS NULL`,
           [pid, replaceId],
         )
         const old = prev.rows[0]
-        if (!old || old.scopeType !== scopeType || old.visitId !== resolvedVisitId || old.observationId !== observationId) {
+        if (
+          !old
+          || old.scopeType !== scopeType
+          || old.visitId !== resolvedVisitId
+          || old.observationId !== observationId
+          || old.formSubmissionId !== formSubmissionId
+          || old.formFieldKey !== formFieldKey
+          || old.formContextKey !== formContextKey
+        ) {
           throw new NotFoundError('Attachment to replace not found')
         }
       }
@@ -593,20 +661,25 @@ export class FieldService {
       const attachment = await withActor(this.pool, session, async (db) => {
         const inserted = await db.query<AttachmentRow>(
           `INSERT INTO app.attachments(
-            project_id, visit_id, observation_id, scope_type, storage_key,
-            media_type, byte_size, original_filename, caption, client_request_id
+            project_id, visit_id, observation_id, form_submission_id, form_field_key, form_context_key,
+            scope_type, storage_key, media_type, byte_size, original_filename, caption, client_request_id
            )
-           VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+           VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
            RETURNING id, project_id AS "projectId", visit_id AS "visitId", observation_id AS "observationId",
+             form_submission_id AS "formSubmissionId", form_field_key AS "formFieldKey", form_context_key AS "formContextKey",
              scope_type AS "scopeType", media_type AS "mediaType", byte_size AS "byteSize",
              original_filename AS "originalFilename", caption, created_by AS "createdBy",
              created_by_name AS "createdByName", created_at AS "createdAt",
              CASE WHEN scope_type='observation' THEN internal.edits_observation(observation_id)
+                  WHEN scope_type IN ('form_field','form_submission') THEN internal.edits_form_submission(form_submission_id)
                   ELSE internal.edits_visit(visit_id) END AS "canEdit"`,
           [
             pid,
             precheck.resolvedVisitId,
             observationId,
+            formSubmissionId,
+            formFieldKey,
+            formContextKey,
             scopeType,
             storageKey,
             verified.mediaType,
@@ -633,11 +706,11 @@ export class FieldService {
         const existing = await withActor(this.pool, session, async (db) => {
           const hit = await db.query<AttachmentRow>(
             `SELECT a.id, a.project_id AS "projectId", a.visit_id AS "visitId", a.observation_id AS "observationId",
+              a.form_submission_id AS "formSubmissionId", a.form_field_key AS "formFieldKey", a.form_context_key AS "formContextKey",
               a.scope_type AS "scopeType", a.media_type AS "mediaType", a.byte_size AS "byteSize",
               a.original_filename AS "originalFilename", a.caption, a.created_by AS "createdBy",
               a.created_by_name AS "createdByName", a.created_at AS "createdAt",
-              CASE WHEN a.scope_type='observation' THEN internal.edits_observation(a.observation_id)
-                   ELSE internal.edits_visit(a.visit_id) END AS "canEdit"
+              ${attachmentCanEditSql} AS "canEdit"
              FROM app.attachments a
              WHERE a.project_id=$1 AND a.created_by=internal.actor() AND a.client_request_id=$2`,
             [pid, clientRequestId],
@@ -687,6 +760,7 @@ export class FieldService {
     await withActor(this.pool, session, async (db) => {
       const check = await db.query<{ allowed: boolean }>(
         `SELECT CASE WHEN scope_type='observation' THEN internal.edits_observation(observation_id)
+                     WHEN scope_type IN ('form_field','form_submission') THEN internal.edits_form_submission(form_submission_id)
                      ELSE internal.edits_visit(visit_id) END AS allowed
          FROM app.attachments
          WHERE project_id=$1 AND id=$2 AND archived_at IS NULL`,

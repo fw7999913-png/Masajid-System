@@ -2,12 +2,15 @@ import { useEffect, useState } from 'react'
 import { Link, Route, Routes, useParams } from 'react-router'
 import type { ObservationCategory, ObservationRecord, VisitRecord } from '../../shared/field'
 import type { ProjectRecord, FileChoice, Person } from '../../shared/projects'
+import type { FormSubmissionRecord, FormTemplateDetail, ProjectFormsCatalogResponse } from '../../shared/forms'
 import type { MeasurementRecord, ProjectCostsResponse, QuantityItemRecord } from '../../shared/quantities'
 import { Login } from '../features/auth/Login'
 import { FieldShortcuts } from '../features/field/components/FieldShortcuts'
 import { DailyFollowUpPage } from '../features/field/pages/DailyFollowUpPage'
 import { ObservationsPage } from '../features/field/pages/ObservationsPage'
 import { VisitsPage } from '../features/field/pages/VisitsPage'
+import { FormsCatalogPage } from '../features/forms/pages/FormsCatalogPage'
+import { FormSubmissionPage } from '../features/forms/pages/FormSubmissionPage'
 import { CalculatorPage } from '../features/quantities/pages/CalculatorPage'
 import { CostsPage } from '../features/quantities/pages/CostsPage'
 import { QuantitiesPage } from '../features/quantities/pages/QuantitiesPage'
@@ -163,6 +166,102 @@ function ConnectedCosts() {
   )
 }
 
+function ConnectedFormsCatalog() {
+  const { projectId } = useParams()
+  const [revision, setRevision] = useState(0)
+  const encodedId = encodeURIComponent(projectId ?? '')
+  return (
+    <RemoteData<ProjectRecord> key={`proj:${projectId}`} path={`projects/${encodedId}`} missing={<NotFoundPage project connected />}>
+      {(project) => (
+        <RemoteData<ProjectFormsCatalogResponse> key={`forms:${projectId}:${revision}`} path={`projects/${encodedId}/forms`}>
+          {(catalog) => (
+            <FormsCatalogPage
+              project={project}
+              catalog={catalog}
+              onRefresh={() => setRevision((r) => r + 1)}
+            />
+          )}
+        </RemoteData>
+      )}
+    </RemoteData>
+  )
+}
+
+function ConnectedNewFormSubmission({ user }: { user: Person }) {
+  const { projectId, templateId } = useParams()
+  const [revision, setRevision] = useState(0)
+  const encodedId = encodeURIComponent(projectId ?? '')
+  const encodedTid = encodeURIComponent(templateId ?? '')
+  return (
+    <RemoteData<ProjectRecord> key={`proj:${projectId}`} path={`projects/${encodedId}`} missing={<NotFoundPage project connected />}>
+      {(project) => (
+        <RemoteData<FormTemplateDetail>
+          key={`tmpl:${projectId}:${templateId}:${revision}`}
+          path={`projects/${encodedId}/forms/templates/${encodedTid}`}
+          missing={<NotFoundPage connected />}
+        >
+          {(templateDetail) => (
+            <RemoteData<VisitRecord[]> key={`visits:${projectId}`} path={`projects/${encodedId}/visits`}>
+              {(visits) => (
+                <FormSubmissionPage
+                  key={`new:${templateDetail.id}:${revision}`}
+                  project={project}
+                  user={user}
+                  templateDetail={templateDetail}
+                  submission={null}
+                  visits={visits}
+                  onRefresh={() => setRevision((r) => r + 1)}
+                />
+              )}
+            </RemoteData>
+          )}
+        </RemoteData>
+      )}
+    </RemoteData>
+  )
+}
+
+function ConnectedEditFormSubmission({ user }: { user: Person }) {
+  const { projectId, submissionId } = useParams()
+  const [revision, setRevision] = useState(0)
+  const encodedId = encodeURIComponent(projectId ?? '')
+  const encodedSid = encodeURIComponent(submissionId ?? '')
+  return (
+    <RemoteData<ProjectRecord> key={`proj:${projectId}`} path={`projects/${encodedId}`} missing={<NotFoundPage project connected />}>
+      {(project) => (
+        <RemoteData<FormSubmissionRecord>
+          key={`sub:${projectId}:${submissionId}:${revision}`}
+          path={`projects/${encodedId}/forms/submissions/${encodedSid}`}
+          missing={<NotFoundPage connected />}
+        >
+          {(submission) => (
+            <RemoteData<FormTemplateDetail>
+              key={`tmpl:${projectId}:${submission.templateId}:${revision}`}
+              path={`projects/${encodedId}/forms/templates/${encodeURIComponent(submission.templateId)}`}
+            >
+              {(templateDetail) => (
+                <RemoteData<VisitRecord[]> key={`visits:${projectId}`} path={`projects/${encodedId}/visits`}>
+                  {(visits) => (
+                    <FormSubmissionPage
+                      key={`sub:${submission.id}:${revision}`}
+                      project={project}
+                      user={user}
+                      templateDetail={templateDetail}
+                      submission={submission}
+                      visits={visits}
+                      onRefresh={() => setRevision((r) => r + 1)}
+                    />
+                  )}
+                </RemoteData>
+              )}
+            </RemoteData>
+          )}
+        </RemoteData>
+      )}
+    </RemoteData>
+  )
+}
+
 export function ConnectedApp() {
   const [user, setUser] = useState<Person | null>()
   const [error, setError] = useState('')
@@ -204,6 +303,9 @@ export function ConnectedApp() {
       <Route path="/projects/:projectId/daily-followup/:visitId" element={<ConnectedDailyFollowUp user={user} />} />
       <Route path="/projects/:projectId/visits" element={<ConnectedVisits />} />
       <Route path="/projects/:projectId/observations" element={<ConnectedObservations user={user} />} />
+      <Route path="/projects/:projectId/forms" element={<ConnectedFormsCatalog />} />
+      <Route path="/projects/:projectId/forms/templates/:templateId/new" element={<ConnectedNewFormSubmission user={user} />} />
+      <Route path="/projects/:projectId/forms/submissions/:submissionId" element={<ConnectedEditFormSubmission user={user} />} />
       <Route path="/projects/:projectId/quantities" element={<ConnectedQuantities />} />
       <Route path="/projects/:projectId/costs" element={<ConnectedCosts />} />
       <Route path="*" element={<NotFoundPage connected />} />

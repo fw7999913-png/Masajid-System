@@ -1,0 +1,1047 @@
+import type { Pool, PoolClient } from 'pg'
+import type { AllowedImageMediaType, AttachmentRecord, AttachmentScope } from '../../shared/field.ts'
+import type {
+  EngineeringFormCategoryCode,
+  FormFieldDefinition,
+  FormFieldType,
+  FormSchemaSnapshot,
+  FormSubmissionPayload,
+  FormSubmissionRecord,
+  FormSubmissionStatus,
+  FormTemplateDetail,
+  FormTemplateSummary,
+  ProjectCustomFieldDefinition,
+  ProjectFormCustomization,
+  ProjectFormsCatalogResponse,
+} from '../../shared/forms.ts'
+import { inputObject, text, uuid, ValidationError } from '../contracts/validation.ts'
+import { withActor, type TrustedSession } from '../data/session.ts'
+import { ForbiddenError, requirePermission } from '../domain/authorization.ts'
+import { NotFoundError } from '../domain/errors.ts'
+
+const validFieldTypes: readonly FormFieldType[] = ['status', 'text', 'textarea', 'number', 'boolean', 'select', 'date']
+const validStatuses: readonly FormSubmissionStatus[] = ['draft', 'completed']
+const validInspectionStatuses = new Set(['unchecked', 'done', 'needs_fix', 'not_applicable'])
+const keyPattern = /^[a-z][a-z0-9_]{0,63}$/
+const contextKeyPattern = /^[a-zA-Z0-9_-]{1,64}$/
+const datePattern = /^\d{4}-\d{2}-\d{2}$/
+
+function optionalText(value: unknown, field: string, max: number): string {
+  if (value === undefined || value === null) return ''
+  if (typeof value !== 'string' || value.trim().length > max) throw new ValidationError(`${field}: invalid text`)
+  return value.trim()
+}
+
+function optionalDate(value: unknown, field: string): string | null {
+  if (value === undefined || value === null || value === '') return null
+  if (typeof value !== 'string' || !datePattern.test(value.trim())) throw new ValidationError(`${field}: expected YYYY-MM-DD`)
+  return value.trim()
+}
+
+function toIso(value: Date | string): string {
+  return value instanceof Date ? value.toISOString() : value
+}
+
+function toDateStr(value: Date | string | null): string | null {
+  if (!value) return null
+  if (value instanceof Date) return value.toISOString().slice(0, 10)
+  return value.slice(0, 10)
+}
+
+function validateSchemaSnapshot(raw: unknown): FormSchemaSnapshot {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new ValidationError('schema: expected object')
+  const obj = raw as Record<string, unknown>
+  if (!Array.isArray(obj.sections) || obj.sections.length === 0) {
+    throw new ValidationError('schema.sections: at least one section is required')
+  }
+  const seenSectionKeys = new Set<string>()
+  const sections = obj.sections.map((rawSec, idx) => {
+    if (!rawSec || typeof rawSec !== 'object' || Array.isArray(rawSec)) {
+      throw new ValidationError(`schema.sections[${idx}]: invalid section`)
+    }
+    const s = rawSec as Record<string, unknown>
+    const key = typeof s.key === 'string' ? s.key.trim() : ''
+    if (!keyPattern.test(key) || seenSectionKeys.has(key)) {
+      throw new ValidationError(`schema.sections[${idx}].key: invalid or duplicate key`)
+    }
+    seenSectionKeys.add(key)
+    const title = text(s.title, `schema.sections[${idx}].title`, 200)
+    const description = optionalText(s.description, `schema.sections[${idx}].description`, 600)
+    if (typeof s.repeatable !== 'boolean') {
+      throw new ValidationError(`schema.sections[${idx}].repeatable: expected boolean`)
+    }
+    const contextLabel = optionalText(s.contextLabel, `schema.sections[${idx}].contextLabel`, 100)
+    let defaultContexts: Array<{ contextKey: string; label: string }> | undefined
+    if (s.defaultContexts !== undefined) {
+      if (!Array.isArray(s.defaultContexts)) throw new ValidationError(`schema.sections[${idx}].defaultContexts: expected array`)
+      defaultContexts = s.defaultContexts.map((c, ci) => {
+        if (!c || typeof c !== 'object' || Array.isArray(c)) throw new ValidationError(`defaultContexts[${ci}]: invalid`)
+        const co = c as Record<string, unknown>
+        const ck = typeof co.contextKey === 'string' ? co.contextKey.trim() : ''
+        if (!contextKeyPattern.test(ck)) throw new ValidationError(`defaultContexts[${ci}].contextKey: invalid`)
+        return { contextKey: ck, label: text(co.label, `defaultContexts[${ci}].label`, 120) }
+      })
+    }
+    if (!Array.isArray(s.fields) || s.fields.length === 0) {
+      throw new ValidationError(`schema.sections[${idx}].fields: at least one field is required`)
+    }
+    const seenFieldKeys = new Set<string>()
+    const fields: FormFieldDefinition[] = s.fields.map((rawF, fi) => {
+      if (!rawF || typeof rawF !== 'object' || Array.isArray(rawF)) {
+        throw new ValidationError(`schema.sections[${idx}].fields[${fi}]: invalid`)
+      }
+      const f = rawF as Record<string, unknown>
+      const fk = typeof f.key === 'string' ? f.key.trim() : ''
+      if (!keyPattern.test(fk) || seenFieldKeys.has(fk)) {
+        throw new ValidationError(`fields[${fi}].key: invalid or duplicate key`)
+      }
+      seenFieldKeys.add(fk)
+      const label = text(f.label, `fields[${fi}].label`, 200)
+      if (typeof f.type !== 'string' || !validFieldTypes.includes(f.type as FormFieldType)) {
+        throw new ValidationError(`fields[${fi}].type: invalid field type`)
+      }
+      const unit = optionalText(f.unit, `fields[${fi}].unit`, 40)
+      const placeholder = optionalText(f.placeholder, `fields[${fi}].placeholder`, 200)
+      let options: string[] | undefined
+      if (f.options !== undefined) {
+        if (!Array.isArray(f.options) || f.options.some((o) => typeof o !== 'string' || !o.trim())) {
+          throw new ValidationError(`fields[${fi}].options: invalid options`)
+        }
+        options = f.options.map((o) => o.trim())
+      }
+      return {
+        key: fk,
+        label,
+        type: f.type as FormFieldType,
+        ...(unit ? { unit } : {}),
+        ...(placeholder ? { placeholder } : {}),
+        ...(options ? { options } : {}),
+        ...(f.hidden === true ? { hidden: true } : {}),
+      }
+    })
+    return {
+      key,
+      title,
+      ...(description ? { description } : {}),
+      repeatable: s.repeatable,
+      ...(contextLabel ? { contextLabel } : {}),
+      ...(defaultContexts ? { defaultContexts } : {}),
+      fields,
+    }
+  })
+  return { sections }
+}
+
+function validatePayload(raw: unknown, schema: FormSchemaSnapshot): FormSubmissionPayload {
+  if (raw === undefined || raw === null) return { contexts: {} }
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw new ValidationError('payload: expected object')
+  const obj = raw as Record<string, unknown>
+  if (!obj.contexts || typeof obj.contexts !== 'object' || Array.isArray(obj.contexts)) {
+    throw new ValidationError('payload.contexts: expected object')
+  }
+
+  const fieldTypes = new Map<string, FormFieldType>()
+  for (const sec of schema.sections) {
+    for (const f of sec.fields) fieldTypes.set(`${sec.key}.${f.key}`, f.type)
+  }
+
+  const contexts: FormSubmissionPayload['contexts'] = {}
+  for (const [secKey, list] of Object.entries(obj.contexts as Record<string, unknown>)) {
+    if (!keyPattern.test(secKey)) throw new ValidationError(`payload.contexts.${secKey}: invalid section key`)
+    if (!Array.isArray(list)) throw new ValidationError(`payload.contexts.${secKey}: expected array`)
+    const seenKeys = new Set<string>()
+    contexts[secKey] = list.map((item, idx) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) {
+        throw new ValidationError(`payload.contexts.${secKey}[${idx}]: invalid instance`)
+      }
+      const inst = item as Record<string, unknown>
+      const contextKey = typeof inst.contextKey === 'string' ? inst.contextKey.trim() : ''
+      if (!contextKeyPattern.test(contextKey) || seenKeys.has(contextKey)) {
+        throw new ValidationError(`payload.contexts.${secKey}[${idx}].contextKey: invalid or duplicate`)
+      }
+      seenKeys.add(contextKey)
+      const label = text(inst.label, `payload.contexts.${secKey}[${idx}].label`, 120)
+      if (!inst.values || typeof inst.values !== 'object' || Array.isArray(inst.values)) {
+        throw new ValidationError(`payload.contexts.${secKey}[${idx}].values: expected object`)
+      }
+      const cleanValues: Record<string, string | number | boolean | null> = {}
+      for (const [fk, val] of Object.entries(inst.values as Record<string, unknown>)) {
+        if (!keyPattern.test(fk)) throw new ValidationError(`payload field key ${fk}: invalid`)
+        if (val === null || val === undefined || val === '') {
+          cleanValues[fk] = null
+          continue
+        }
+        const declared = fieldTypes.get(`${secKey}.${fk}`)
+        if (declared === 'status') {
+          if (typeof val !== 'string' || !validInspectionStatuses.has(val)) {
+            throw new ValidationError(`payload.${secKey}.${fk}: invalid status value`)
+          }
+          cleanValues[fk] = val
+        } else if (declared === 'number') {
+          if (typeof val === 'number') {
+            if (!Number.isFinite(val)) throw new ValidationError(`payload.${secKey}.${fk}: non-finite number`)
+            cleanValues[fk] = val
+          } else if (typeof val === 'string') {
+            const parsed = Number(val.trim())
+            if (!Number.isFinite(parsed)) throw new ValidationError(`payload.${secKey}.${fk}: invalid number`)
+            cleanValues[fk] = parsed
+          } else {
+            throw new ValidationError(`payload.${secKey}.${fk}: invalid number`)
+          }
+        } else if (declared === 'boolean') {
+          if (typeof val !== 'boolean') throw new ValidationError(`payload.${secKey}.${fk}: expected boolean`)
+          cleanValues[fk] = val
+        } else {
+          if (typeof val === 'string') {
+            if (val.length > 5000) throw new ValidationError(`payload.${secKey}.${fk}: text too long`)
+            cleanValues[fk] = val
+          } else if (typeof val === 'number') {
+            if (!Number.isFinite(val)) throw new ValidationError(`payload.${secKey}.${fk}: non-finite number`)
+            cleanValues[fk] = val
+          } else if (typeof val === 'boolean') {
+            cleanValues[fk] = val
+          } else {
+            throw new ValidationError(`payload.${secKey}.${fk}: unsupported value type`)
+          }
+        }
+      }
+      return { contextKey, label, values: cleanValues }
+    })
+  }
+
+  return { contexts }
+}
+
+function validateCustomizationInput(raw: unknown): {
+  hidden: boolean
+  hiddenSectionKeys: string[]
+  sectionOrder: string[]
+  hiddenFieldKeys: string[]
+  fieldLabelOverrides: Record<string, string>
+  customFields: ProjectCustomFieldDefinition[]
+} {
+  const data = inputObject(raw, [
+    'hidden',
+    'hiddenSectionKeys',
+    'sectionOrder',
+    'hiddenFieldKeys',
+    'fieldLabelOverrides',
+    'customFields',
+  ])
+  const hidden = data.hidden === undefined ? false : data.hidden
+  if (typeof hidden !== 'boolean') throw new ValidationError('hidden: expected boolean')
+
+  const parseKeyArray = (val: unknown, name: string): string[] => {
+    if (val === undefined) return []
+    if (!Array.isArray(val)) throw new ValidationError(`${name}: expected array`)
+    const out: string[] = []
+    for (const item of val) {
+      if (typeof item !== 'string' || !keyPattern.test(item.trim())) {
+        throw new ValidationError(`${name}: invalid key`)
+      }
+      const k = item.trim()
+      if (!out.includes(k)) out.push(k)
+    }
+    return out
+  }
+
+  const hiddenSectionKeys = parseKeyArray(data.hiddenSectionKeys, 'hiddenSectionKeys')
+  const sectionOrder = parseKeyArray(data.sectionOrder, 'sectionOrder')
+  const hiddenFieldKeys = parseKeyArray(data.hiddenFieldKeys, 'hiddenFieldKeys')
+
+  const fieldLabelOverrides: Record<string, string> = {}
+  if (data.fieldLabelOverrides !== undefined) {
+    if (!data.fieldLabelOverrides || typeof data.fieldLabelOverrides !== 'object' || Array.isArray(data.fieldLabelOverrides)) {
+      throw new ValidationError('fieldLabelOverrides: expected object')
+    }
+    for (const [k, v] of Object.entries(data.fieldLabelOverrides as Record<string, unknown>)) {
+      if (!keyPattern.test(k)) throw new ValidationError(`fieldLabelOverrides.${k}: invalid key`)
+      if (typeof v === 'string' && v.trim()) {
+        if (v.trim().length > 200) throw new ValidationError(`fieldLabelOverrides.${k}: label too long`)
+        fieldLabelOverrides[k] = v.trim()
+      }
+    }
+  }
+
+  const customFields: ProjectCustomFieldDefinition[] = []
+  if (data.customFields !== undefined) {
+    if (!Array.isArray(data.customFields)) throw new ValidationError('customFields: expected array')
+    const seenCustom = new Set<string>()
+    for (const item of data.customFields) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) throw new ValidationError('customFields: invalid item')
+      const cf = item as Record<string, unknown>
+      const sectionKey = typeof cf.sectionKey === 'string' ? cf.sectionKey.trim() : ''
+      const key = typeof cf.key === 'string' ? cf.key.trim() : ''
+      if (!keyPattern.test(sectionKey) || !keyPattern.test(key) || seenCustom.has(`${sectionKey}.${key}`)) {
+        throw new ValidationError('customFields: invalid or duplicate key')
+      }
+      seenCustom.add(`${sectionKey}.${key}`)
+      const label = text(cf.label, 'customFields.label', 200)
+      if (typeof cf.type !== 'string' || !validFieldTypes.includes(cf.type as FormFieldType)) {
+        throw new ValidationError('customFields.type: invalid field type')
+      }
+      const unit = optionalText(cf.unit, 'customFields.unit', 40)
+      const placeholder = optionalText(cf.placeholder, 'customFields.placeholder', 200)
+      let options: string[] | undefined
+      if (cf.options !== undefined) {
+        if (!Array.isArray(cf.options) || cf.options.some((o) => typeof o !== 'string' || !o.trim())) {
+          throw new ValidationError('customFields.options: invalid')
+        }
+        options = cf.options.map((o) => o.trim())
+      }
+      customFields.push({
+        sectionKey,
+        key,
+        label,
+        type: cf.type as FormFieldType,
+        ...(unit ? { unit } : {}),
+        ...(placeholder ? { placeholder } : {}),
+        ...(options ? { options } : {}),
+      })
+    }
+  }
+
+  return { hidden, hiddenSectionKeys, sectionOrder, hiddenFieldKeys, fieldLabelOverrides, customFields }
+}
+
+async function assertCanReadProject(db: PoolClient, projectId: string): Promise<void> {
+  const res = await db.query<{ exists: boolean; allowed: boolean }>(
+    'SELECT EXISTS(SELECT 1 FROM app.projects WHERE id=$1) AS exists, internal.can_read($1) AS allowed',
+    [projectId],
+  )
+  if (!res.rows[0]?.allowed) {
+    if (res.rows[0]?.exists) throw new ForbiddenError('Permission denied')
+    throw new NotFoundError('Project not found')
+  }
+}
+
+async function selectSubmissionAttachments(db: PoolClient, projectId: string, submissionId: string): Promise<AttachmentRecord[]> {
+  const rows = await db.query<{
+    id: string
+    projectId: string
+    visitId: string | null
+    observationId: string | null
+    formSubmissionId: string | null
+    formFieldKey: string | null
+    formContextKey: string | null
+    scopeType: AttachmentScope
+    mediaType: AllowedImageMediaType
+    byteSize: string | number
+    originalFilename: string | null
+    caption: string | null
+    createdBy: string
+    createdByName: string
+    createdAt: Date | string
+    canEdit: boolean
+  }>(
+    `SELECT a.id, a.project_id AS "projectId", a.visit_id AS "visitId", a.observation_id AS "observationId",
+      a.form_submission_id AS "formSubmissionId", a.form_field_key AS "formFieldKey", a.form_context_key AS "formContextKey",
+      a.scope_type AS "scopeType", a.media_type AS "mediaType", a.byte_size AS "byteSize",
+      a.original_filename AS "originalFilename", a.caption, a.created_by AS "createdBy",
+      a.created_by_name AS "createdByName", a.created_at AS "createdAt",
+      internal.edits_form_submission(a.form_submission_id) AS "canEdit"
+     FROM app.attachments a
+     WHERE a.project_id=$1 AND a.form_submission_id=$2 AND a.archived_at IS NULL
+     ORDER BY a.created_at ASC, a.id ASC`,
+    [projectId, submissionId],
+  )
+  return rows.rows.map((r) => ({
+    id: r.id,
+    projectId: r.projectId,
+    visitId: r.visitId,
+    observationId: r.observationId,
+    formSubmissionId: r.formSubmissionId,
+    formFieldKey: r.formFieldKey,
+    formContextKey: r.formContextKey,
+    scopeType: r.scopeType,
+    mediaType: r.mediaType,
+    byteSize: Number(r.byteSize),
+    originalFilename: r.originalFilename,
+    caption: r.caption,
+    createdBy: r.createdBy,
+    createdByName: r.createdByName,
+    createdAt: toIso(r.createdAt),
+    canEdit: r.canEdit,
+  }))
+}
+
+async function selectSingleSubmission(db: PoolClient, projectId: string, submissionId: string): Promise<FormSubmissionRecord | undefined> {
+  const res = await db.query<{
+    id: string
+    projectId: string
+    templateId: string
+    templateCode: string
+    templateTitle: string
+    categoryCode: EngineeringFormCategoryCode
+    categoryLabel: string
+    templateVersionId: string
+    templateVersion: number
+    schemaSnapshot: FormSchemaSnapshot
+    visitId: string | null
+    title: string
+    stageName: string
+    stageStartDate: Date | string | null
+    stageEndDate: Date | string | null
+    status: FormSubmissionStatus
+    payload: FormSubmissionPayload
+    generalNotes: string
+    createdBy: string
+    createdByName: string
+    createdAt: Date | string
+    updatedAt: Date | string
+    canEdit: boolean
+  }>(
+    `SELECT s.id, s.project_id AS "projectId", s.template_id AS "templateId", s.template_code AS "templateCode",
+      t.title AS "templateTitle", t.category_code AS "categoryCode", t.category_label AS "categoryLabel",
+      s.template_version_id AS "templateVersionId", s.template_version AS "templateVersion",
+      v.schema_snapshot AS "schemaSnapshot", s.visit_id AS "visitId", s.title, s.stage_name AS "stageName",
+      s.stage_start_date AS "stageStartDate", s.stage_end_date AS "stageEndDate", s.status,
+      s.payload, s.general_notes AS "generalNotes", s.created_by AS "createdBy",
+      s.created_by_name AS "createdByName", s.created_at AS "createdAt", s.updated_at AS "updatedAt",
+      internal.edits_form_submission(s.id) AS "canEdit"
+     FROM app.engineering_form_submissions s
+     JOIN app.engineering_form_templates t ON t.id = s.template_id
+     JOIN app.engineering_form_template_versions v ON v.id = s.template_version_id
+     WHERE s.project_id=$1 AND s.id=$2 AND s.archived_at IS NULL`,
+    [projectId, submissionId],
+  )
+  const row = res.rows[0]
+  if (!row) return undefined
+  const attachments = await selectSubmissionAttachments(db, projectId, submissionId)
+  return {
+    id: row.id,
+    projectId: row.projectId,
+    templateId: row.templateId,
+    templateCode: row.templateCode,
+    templateTitle: row.templateTitle,
+    categoryCode: row.categoryCode,
+    categoryLabel: row.categoryLabel,
+    templateVersionId: row.templateVersionId,
+    templateVersion: row.templateVersion,
+    schemaSnapshot: row.schemaSnapshot,
+    visitId: row.visitId,
+    title: row.title,
+    stageName: row.stageName,
+    stageStartDate: toDateStr(row.stageStartDate),
+    stageEndDate: toDateStr(row.stageEndDate),
+    status: row.status,
+    payload: row.payload,
+    generalNotes: row.generalNotes,
+    createdBy: row.createdBy,
+    createdByName: row.createdByName,
+    createdAt: toIso(row.createdAt),
+    updatedAt: toIso(row.updatedAt),
+    canEdit: row.canEdit,
+    attachments,
+  }
+}
+
+export class FormsService {
+  private readonly pool: Pool
+
+  constructor(pool: Pool) {
+    this.pool = pool
+  }
+
+  async listProjectCatalog(session: TrustedSession, projectId: string): Promise<ProjectFormsCatalogResponse> {
+    const pid = uuid(projectId, 'projectId')
+    return withActor(this.pool, session, async (db) => {
+      await assertCanReadProject(db, pid)
+      const perms = await db.query<{ canManage: boolean; isAdmin: boolean }>(
+        "SELECT internal.manages($1) AS \"canManage\", internal.has_role('system_admin') AS \"isAdmin\"",
+        [pid],
+      )
+
+      const templateRows = await db.query<{
+        id: string
+        code: string
+        formNumber: number
+        title: string
+        categoryCode: EngineeringFormCategoryCode
+        categoryLabel: string
+        description: string
+        projectId: string | null
+        activeVersion: number
+        activeVersionId: string
+        schemaSnapshot: FormSchemaSnapshot
+        submissionCount: string | number
+        latestSubmissionAt: Date | string | null
+        hiddenInProject: boolean
+        hasCustomization: boolean
+      }>(
+        `SELECT t.id, t.code, t.form_number AS "formNumber", t.title, t.category_code AS "categoryCode",
+          t.category_label AS "categoryLabel", t.description, t.project_id AS "projectId",
+          t.active_version AS "activeVersion", v.id AS "activeVersionId", v.schema_snapshot AS "schemaSnapshot",
+          COALESCE(sub.cnt, 0) AS "submissionCount", sub.latest_at AS "latestSubmissionAt",
+          COALESCE(c.hidden, false) AS "hiddenInProject",
+          (c.id IS NOT NULL) AS "hasCustomization"
+         FROM app.engineering_form_templates t
+         JOIN app.engineering_form_template_versions v ON v.template_id = t.id AND v.version = t.active_version
+         LEFT JOIN app.project_form_customizations c ON c.project_id = $1 AND c.template_id = t.id
+         LEFT JOIN (
+           SELECT template_id, count(*) AS cnt, max(updated_at) AS latest_at
+           FROM app.engineering_form_submissions
+           WHERE project_id = $1 AND archived_at IS NULL
+           GROUP BY template_id
+         ) sub ON sub.template_id = t.id
+         WHERE t.archived_at IS NULL AND (t.project_id IS NULL OR t.project_id = $1)
+         ORDER BY t.form_number ASC, t.code ASC`,
+        [pid],
+      )
+
+      const templates: FormTemplateSummary[] = templateRows.rows.map((r) => {
+        const sections = r.schemaSnapshot?.sections ?? []
+        const fieldCount = sections.reduce((sum, sec) => sum + (sec.fields?.length ?? 0), 0)
+        return {
+          id: r.id,
+          code: r.code,
+          formNumber: r.formNumber,
+          title: r.title,
+          categoryCode: r.categoryCode,
+          categoryLabel: r.categoryLabel,
+          description: r.description,
+          projectId: r.projectId,
+          activeVersion: r.activeVersion,
+          activeVersionId: r.activeVersionId,
+          sectionCount: sections.length,
+          fieldCount,
+          hasRepeatableSections: sections.some((s) => s.repeatable),
+          submissionCount: Number(r.submissionCount),
+          latestSubmissionAt: r.latestSubmissionAt ? toIso(r.latestSubmissionAt) : null,
+          hiddenInProject: r.hiddenInProject,
+          hasCustomization: r.hasCustomization,
+        }
+      })
+
+      const subRows = await db.query<{
+        id: string
+        templateId: string
+        templateCode: string
+        templateTitle: string
+        templateVersion: number
+        title: string
+        stageName: string
+        status: FormSubmissionStatus
+        visitId: string | null
+        createdByName: string
+        createdAt: Date | string
+        updatedAt: Date | string
+        attachmentCount: string | number
+        canEdit: boolean
+      }>(
+        `SELECT s.id, s.template_id AS "templateId", s.template_code AS "templateCode", t.title AS "templateTitle",
+          s.template_version AS "templateVersion", s.title, s.stage_name AS "stageName", s.status,
+          s.visit_id AS "visitId", s.created_by_name AS "createdByName",
+          s.created_at AS "createdAt", s.updated_at AS "updatedAt",
+          COALESCE(att.cnt, 0) AS "attachmentCount",
+          internal.edits_form_submission(s.id) AS "canEdit"
+         FROM app.engineering_form_submissions s
+         JOIN app.engineering_form_templates t ON t.id = s.template_id
+         LEFT JOIN (
+           SELECT form_submission_id, count(*) AS cnt
+           FROM app.attachments
+           WHERE project_id = $1 AND archived_at IS NULL AND form_submission_id IS NOT NULL
+           GROUP BY form_submission_id
+         ) att ON att.form_submission_id = s.id
+         WHERE s.project_id = $1 AND s.archived_at IS NULL
+         ORDER BY s.updated_at DESC, s.created_at DESC`,
+        [pid],
+      )
+
+      return {
+        templates,
+        submissions: subRows.rows.map((r) => ({
+          id: r.id,
+          templateId: r.templateId,
+          templateCode: r.templateCode,
+          templateTitle: r.templateTitle,
+          templateVersion: r.templateVersion,
+          title: r.title,
+          stageName: r.stageName,
+          status: r.status,
+          visitId: r.visitId,
+          createdByName: r.createdByName,
+          createdAt: toIso(r.createdAt),
+          updatedAt: toIso(r.updatedAt),
+          attachmentCount: Number(r.attachmentCount),
+          canEdit: r.canEdit,
+        })),
+        canManageCustomization: perms.rows[0]?.canManage === true,
+        isSystemAdmin: perms.rows[0]?.isAdmin === true,
+      }
+    })
+  }
+
+  async getTemplateDetail(session: TrustedSession, projectId: string, templateId: string): Promise<FormTemplateDetail> {
+    const pid = uuid(projectId, 'projectId')
+    const tid = uuid(templateId, 'templateId')
+    return withActor(this.pool, session, async (db) => {
+      await assertCanReadProject(db, pid)
+      const res = await db.query<{
+        id: string
+        code: string
+        formNumber: number
+        title: string
+        categoryCode: EngineeringFormCategoryCode
+        categoryLabel: string
+        description: string
+        projectId: string | null
+        activeVersion: number
+        activeVersionId: string
+        schemaSnapshot: FormSchemaSnapshot
+        submissionCount: string | number
+        latestSubmissionAt: Date | string | null
+      }>(
+        `SELECT t.id, t.code, t.form_number AS "formNumber", t.title, t.category_code AS "categoryCode",
+          t.category_label AS "categoryLabel", t.description, t.project_id AS "projectId",
+          t.active_version AS "activeVersion", v.id AS "activeVersionId", v.schema_snapshot AS "schemaSnapshot",
+          (SELECT count(*) FROM app.engineering_form_submissions s WHERE s.project_id=$1 AND s.template_id=t.id AND s.archived_at IS NULL) AS "submissionCount",
+          (SELECT max(updated_at) FROM app.engineering_form_submissions s WHERE s.project_id=$1 AND s.template_id=t.id AND s.archived_at IS NULL) AS "latestSubmissionAt"
+         FROM app.engineering_form_templates t
+         JOIN app.engineering_form_template_versions v ON v.template_id = t.id AND v.version = t.active_version
+         WHERE t.id = $2 AND t.archived_at IS NULL AND (t.project_id IS NULL OR t.project_id = $1)`,
+        [pid, tid],
+      )
+      const row = res.rows[0]
+      if (!row) throw new NotFoundError('Form template not found')
+
+      const custRes = await db.query<{
+        hidden: boolean
+        hiddenSectionKeys: string[]
+        sectionOrder: string[]
+        hiddenFieldKeys: string[]
+        fieldLabelOverrides: Record<string, string>
+        customFields: ProjectCustomFieldDefinition[]
+        updatedByName: string
+        updatedAt: Date | string
+      }>(
+        `SELECT hidden, hidden_section_keys AS "hiddenSectionKeys", section_order AS "sectionOrder",
+          hidden_field_keys AS "hiddenFieldKeys", field_label_overrides AS "fieldLabelOverrides",
+          custom_fields AS "customFields", updated_by_name AS "updatedByName", updated_at AS "updatedAt"
+         FROM app.project_form_customizations
+         WHERE project_id=$1 AND template_id=$2`,
+        [pid, tid],
+      )
+      const custRow = custRes.rows[0]
+      const customization: ProjectFormCustomization | null = custRow
+        ? {
+            projectId: pid,
+            templateId: tid,
+            hidden: custRow.hidden,
+            hiddenSectionKeys: custRow.hiddenSectionKeys,
+            sectionOrder: custRow.sectionOrder,
+            hiddenFieldKeys: custRow.hiddenFieldKeys,
+            fieldLabelOverrides: custRow.fieldLabelOverrides,
+            customFields: custRow.customFields,
+            updatedByName: custRow.updatedByName,
+            updatedAt: toIso(custRow.updatedAt),
+          }
+        : null
+
+      const versionsRes = await db.query<{
+        id: string
+        version: number
+        changeNote: string
+        createdByName: string
+        createdAt: Date | string
+      }>(
+        `SELECT id, version, change_note AS "changeNote", created_by_name AS "createdByName", created_at AS "createdAt"
+         FROM app.engineering_form_template_versions
+         WHERE template_id=$1
+         ORDER BY version DESC`,
+        [tid],
+      )
+
+      const sections = row.schemaSnapshot?.sections ?? []
+      return {
+        id: row.id,
+        code: row.code,
+        formNumber: row.formNumber,
+        title: row.title,
+        categoryCode: row.categoryCode,
+        categoryLabel: row.categoryLabel,
+        description: row.description,
+        projectId: row.projectId,
+        activeVersion: row.activeVersion,
+        activeVersionId: row.activeVersionId,
+        sectionCount: sections.length,
+        fieldCount: sections.reduce((sum, s) => sum + s.fields.length, 0),
+        hasRepeatableSections: sections.some((s) => s.repeatable),
+        submissionCount: Number(row.submissionCount),
+        latestSubmissionAt: row.latestSubmissionAt ? toIso(row.latestSubmissionAt) : null,
+        hiddenInProject: customization?.hidden ?? false,
+        hasCustomization: customization !== null,
+        schema: row.schemaSnapshot,
+        customization,
+        versions: versionsRes.rows.map((v) => ({
+          id: v.id,
+          version: v.version,
+          changeNote: v.changeNote,
+          createdByName: v.createdByName,
+          createdAt: toIso(v.createdAt),
+        })),
+      }
+    })
+  }
+
+  async updateProjectCustomization(
+    session: TrustedSession,
+    projectId: string,
+    templateId: string,
+    input: unknown,
+  ): Promise<ProjectFormCustomization> {
+    const pid = uuid(projectId, 'projectId')
+    const tid = uuid(templateId, 'templateId')
+    const clean = validateCustomizationInput(input)
+
+    return withActor(this.pool, session, async (db) => {
+      const check = await db.query<{ exists: boolean; canManage: boolean }>(
+        'SELECT EXISTS(SELECT 1 FROM app.projects WHERE id=$1) AS exists, internal.manages($1) AS "canManage"',
+        [pid],
+      )
+      if (!check.rows[0]?.exists) throw new NotFoundError('Project not found')
+      requirePermission(check.rows[0]?.canManage === true)
+
+      const tmpl = await db.query<{ id: string }>(
+        'SELECT id FROM app.engineering_form_templates WHERE id=$1 AND archived_at IS NULL AND (project_id IS NULL OR project_id=$2)',
+        [tid, pid],
+      )
+      if (!tmpl.rows[0]) throw new NotFoundError('Form template not found')
+
+      const upserted = await db.query<{
+        hidden: boolean
+        hiddenSectionKeys: string[]
+        sectionOrder: string[]
+        hiddenFieldKeys: string[]
+        fieldLabelOverrides: Record<string, string>
+        customFields: ProjectCustomFieldDefinition[]
+        updatedByName: string
+        updatedAt: Date | string
+      }>(
+        `INSERT INTO app.project_form_customizations(
+          project_id, template_id, hidden, hidden_section_keys, section_order,
+          hidden_field_keys, field_label_overrides, custom_fields, updated_by
+         )
+         VALUES($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, internal.actor())
+         ON CONFLICT (project_id, template_id) DO UPDATE SET
+          hidden = EXCLUDED.hidden,
+          hidden_section_keys = EXCLUDED.hidden_section_keys,
+          section_order = EXCLUDED.section_order,
+          hidden_field_keys = EXCLUDED.hidden_field_keys,
+          field_label_overrides = EXCLUDED.field_label_overrides,
+          custom_fields = EXCLUDED.custom_fields,
+          updated_by = internal.actor()
+         RETURNING hidden, hidden_section_keys AS "hiddenSectionKeys", section_order AS "sectionOrder",
+          hidden_field_keys AS "hiddenFieldKeys", field_label_overrides AS "fieldLabelOverrides",
+          custom_fields AS "customFields", updated_by_name AS "updatedByName", updated_at AS "updatedAt"`,
+        [
+          pid,
+          tid,
+          clean.hidden,
+          JSON.stringify(clean.hiddenSectionKeys),
+          JSON.stringify(clean.sectionOrder),
+          JSON.stringify(clean.hiddenFieldKeys),
+          JSON.stringify(clean.fieldLabelOverrides),
+          JSON.stringify(clean.customFields),
+        ],
+      )
+      const r = upserted.rows[0]!
+      return {
+        projectId: pid,
+        templateId: tid,
+        hidden: r.hidden,
+        hiddenSectionKeys: r.hiddenSectionKeys,
+        sectionOrder: r.sectionOrder,
+        hiddenFieldKeys: r.hiddenFieldKeys,
+        fieldLabelOverrides: r.fieldLabelOverrides,
+        customFields: r.customFields,
+        updatedByName: r.updatedByName,
+        updatedAt: toIso(r.updatedAt),
+      }
+    })
+  }
+
+  async createTemplateVersion(
+    session: TrustedSession,
+    templateId: string,
+    input: unknown,
+  ): Promise<{ id: string; templateId: string; version: number; changeNote: string; schema: FormSchemaSnapshot }> {
+    const tid = uuid(templateId, 'templateId')
+    const data = inputObject(input, ['schema', 'changeNote', 'title', 'description'])
+    const schema = validateSchemaSnapshot(data.schema)
+    const changeNote = optionalText(data.changeNote, 'changeNote', 500)
+    const newTitle = data.title !== undefined ? text(data.title, 'title', 200) : undefined
+    const newDesc = data.description !== undefined ? optionalText(data.description, 'description', 1000) : undefined
+
+    return withActor(this.pool, session, async (db) => {
+      const tmpl = await db.query<{
+        id: string
+        projectId: string | null
+        canEditGlobal: boolean
+        canEditProject: boolean
+      }>(
+        `SELECT id, project_id AS "projectId",
+          internal.has_role('system_admin') AS "canEditGlobal",
+          CASE WHEN project_id IS NOT NULL THEN internal.manages(project_id) ELSE false END AS "canEditProject"
+         FROM app.engineering_form_templates
+         WHERE id=$1 AND archived_at IS NULL`,
+        [tid],
+      )
+      const row = tmpl.rows[0]
+      if (!row) throw new NotFoundError('Form template not found')
+      const allowed = row.projectId === null ? row.canEditGlobal : row.canEditProject
+      requirePermission(allowed)
+
+      const locked = await db.query<{ activeVersion: number }>(
+        'SELECT active_version AS "activeVersion" FROM app.engineering_form_templates WHERE id=$1 FOR UPDATE',
+        [tid],
+      )
+      const nextVersion = locked.rows[0]!.activeVersion + 1
+      const inserted = await db.query<{ id: string }>(
+        `INSERT INTO app.engineering_form_template_versions(template_id, version, schema_snapshot, change_note, created_by)
+         VALUES($1, $2, $3::jsonb, $4, internal.actor())
+         RETURNING id`,
+        [tid, nextVersion, JSON.stringify(schema), changeNote],
+      )
+      await db.query(
+        `UPDATE app.engineering_form_templates
+         SET active_version=$2,
+             title=COALESCE($3, title),
+             description=COALESCE($4, description)
+         WHERE id=$1`,
+        [tid, nextVersion, newTitle ?? null, newDesc ?? null],
+      )
+      return {
+        id: inserted.rows[0]!.id,
+        templateId: tid,
+        version: nextVersion,
+        changeNote,
+        schema,
+      }
+    })
+  }
+
+  async createSubmission(
+    session: TrustedSession,
+    projectId: string,
+    input: unknown,
+  ): Promise<{ submission: FormSubmissionRecord; deduplicated: boolean }> {
+    const pid = uuid(projectId, 'projectId')
+    const data = inputObject(input, [
+      'templateId',
+      'visitId',
+      'title',
+      'stageName',
+      'stageStartDate',
+      'stageEndDate',
+      'status',
+      'payload',
+      'generalNotes',
+      'clientRequestId',
+    ])
+    const templateId = uuid(data.templateId, 'templateId')
+    const visitId = data.visitId === undefined || data.visitId === null || data.visitId === '' ? null : uuid(data.visitId, 'visitId')
+    const title = optionalText(data.title, 'title', 200)
+    const stageName = optionalText(data.stageName, 'stageName', 200)
+    const stageStartDate = optionalDate(data.stageStartDate, 'stageStartDate')
+    const stageEndDate = optionalDate(data.stageEndDate, 'stageEndDate')
+    const status: FormSubmissionStatus =
+      data.status === undefined
+        ? 'draft'
+        : typeof data.status === 'string' && validStatuses.includes(data.status as FormSubmissionStatus)
+          ? (data.status as FormSubmissionStatus)
+          : (() => {
+              throw new ValidationError('status: invalid submission status')
+            })()
+    const generalNotes = optionalText(data.generalNotes, 'generalNotes', 10000)
+    const clientRequestId =
+      data.clientRequestId === undefined || data.clientRequestId === null || data.clientRequestId === ''
+        ? null
+        : uuid(data.clientRequestId, 'clientRequestId')
+
+    return withActor(this.pool, session, async (db) => {
+      const mem = await db.query<{ allowed: boolean }>('SELECT internal.member_of($1) AS allowed', [pid])
+      requirePermission(mem.rows[0]?.allowed === true)
+
+      if (clientRequestId) {
+        const hit = await db.query<{ id: string }>(
+          'SELECT id FROM app.engineering_form_submissions WHERE project_id=$1 AND created_by=internal.actor() AND client_request_id=$2',
+          [pid, clientRequestId],
+        )
+        if (hit.rows[0]) {
+          const existing = await selectSingleSubmission(db, pid, hit.rows[0].id)
+          if (existing) return { submission: existing, deduplicated: true }
+        }
+      }
+
+      const tmplRes = await db.query<{
+        id: string
+        code: string
+        activeVersion: number
+        versionId: string
+        schemaSnapshot: FormSchemaSnapshot
+      }>(
+        `SELECT t.id, t.code, t.active_version AS "activeVersion", v.id AS "versionId", v.schema_snapshot AS "schemaSnapshot"
+         FROM app.engineering_form_templates t
+         JOIN app.engineering_form_template_versions v ON v.template_id = t.id AND v.version = t.active_version
+         WHERE t.id=$1 AND t.archived_at IS NULL AND (t.project_id IS NULL OR t.project_id=$2)`,
+        [templateId, pid],
+      )
+      const tmpl = tmplRes.rows[0]
+      if (!tmpl) throw new NotFoundError('Form template not found')
+
+      if (visitId) {
+        const vCheck = await db.query('SELECT 1 FROM app.visits WHERE project_id=$1 AND id=$2', [pid, visitId])
+        if (vCheck.rowCount !== 1) throw new ValidationError('visitId: visit does not belong to project')
+      }
+
+      const cleanPayload = validatePayload(data.payload, tmpl.schemaSnapshot)
+
+      const inserted = await db.query<{ id: string }>(
+        `INSERT INTO app.engineering_form_submissions(
+          project_id, template_id, template_code, template_version_id, template_version,
+          visit_id, title, stage_name, stage_start_date, stage_end_date,
+          status, payload, general_notes, client_request_id
+         )
+         VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14)
+         RETURNING id`,
+        [
+          pid,
+          tmpl.id,
+          tmpl.code,
+          tmpl.versionId,
+          tmpl.activeVersion,
+          visitId,
+          title,
+          stageName,
+          stageStartDate,
+          stageEndDate,
+          status,
+          JSON.stringify(cleanPayload),
+          generalNotes,
+          clientRequestId,
+        ],
+      )
+      const submission = (await selectSingleSubmission(db, pid, inserted.rows[0]!.id))!
+      return { submission, deduplicated: false }
+    })
+  }
+
+  async getSubmission(session: TrustedSession, projectId: string, submissionId: string): Promise<FormSubmissionRecord> {
+    const pid = uuid(projectId, 'projectId')
+    const sid = uuid(submissionId, 'submissionId')
+    return withActor(this.pool, session, async (db) => {
+      await assertCanReadProject(db, pid)
+      const submission = await selectSingleSubmission(db, pid, sid)
+      if (!submission) throw new NotFoundError('Form submission not found')
+      return submission
+    })
+  }
+
+  async updateSubmission(
+    session: TrustedSession,
+    projectId: string,
+    submissionId: string,
+    input: unknown,
+  ): Promise<FormSubmissionRecord> {
+    const pid = uuid(projectId, 'projectId')
+    const sid = uuid(submissionId, 'submissionId')
+    const data = inputObject(input, [
+      'visitId',
+      'title',
+      'stageName',
+      'stageStartDate',
+      'stageEndDate',
+      'status',
+      'payload',
+      'generalNotes',
+    ])
+    if (Object.keys(data).length === 0) throw new ValidationError('At least one field is required')
+
+    const hasVisit = Object.prototype.hasOwnProperty.call(data, 'visitId')
+    const visitId = hasVisit
+      ? data.visitId === null || data.visitId === ''
+        ? null
+        : uuid(data.visitId, 'visitId')
+      : undefined
+    const title = data.title !== undefined ? optionalText(data.title, 'title', 200) : undefined
+    const stageName = data.stageName !== undefined ? optionalText(data.stageName, 'stageName', 200) : undefined
+    const hasStart = Object.prototype.hasOwnProperty.call(data, 'stageStartDate')
+    const stageStartDate = hasStart ? optionalDate(data.stageStartDate, 'stageStartDate') : undefined
+    const hasEnd = Object.prototype.hasOwnProperty.call(data, 'stageEndDate')
+    const stageEndDate = hasEnd ? optionalDate(data.stageEndDate, 'stageEndDate') : undefined
+    const status =
+      data.status === undefined
+        ? undefined
+        : typeof data.status === 'string' && validStatuses.includes(data.status as FormSubmissionStatus)
+          ? (data.status as FormSubmissionStatus)
+          : (() => {
+              throw new ValidationError('status: invalid submission status')
+            })()
+    const generalNotes = data.generalNotes !== undefined ? optionalText(data.generalNotes, 'generalNotes', 10000) : undefined
+
+    return withActor(this.pool, session, async (db) => {
+      const check = await db.query<{
+        exists: boolean
+        allowed: boolean
+        schemaSnapshot: FormSchemaSnapshot
+      }>(
+        `SELECT true AS exists, internal.edits_form_submission(s.id) AS allowed, v.schema_snapshot AS "schemaSnapshot"
+         FROM app.engineering_form_submissions s
+         JOIN app.engineering_form_template_versions v ON v.id = s.template_version_id
+         WHERE s.project_id=$1 AND s.id=$2 AND s.archived_at IS NULL`,
+        [pid, sid],
+      )
+      if (!check.rows[0]) throw new NotFoundError('Form submission not found')
+      requirePermission(check.rows[0].allowed === true)
+
+      if (hasVisit && visitId) {
+        const vCheck = await db.query('SELECT 1 FROM app.visits WHERE project_id=$1 AND id=$2', [pid, visitId])
+        if (vCheck.rowCount !== 1) throw new ValidationError('visitId: visit does not belong to project')
+      }
+
+      const sets: string[] = []
+      const params: unknown[] = [pid, sid]
+      const add = (col: string, val: unknown, cast = '') => {
+        params.push(val)
+        sets.push(`${col}=$${params.length}${cast}`)
+      }
+      if (hasVisit) add('visit_id', visitId ?? null)
+      if (title !== undefined) add('title', title)
+      if (stageName !== undefined) add('stage_name', stageName)
+      if (hasStart) add('stage_start_date', stageStartDate ?? null)
+      if (hasEnd) add('stage_end_date', stageEndDate ?? null)
+      if (status !== undefined) add('status', status)
+      if (data.payload !== undefined) {
+        const cleanPayload = validatePayload(data.payload, check.rows[0].schemaSnapshot)
+        add('payload', JSON.stringify(cleanPayload), '::jsonb')
+      }
+      if (generalNotes !== undefined) add('general_notes', generalNotes)
+
+      const updated = await db.query(
+        `UPDATE app.engineering_form_submissions SET ${sets.join(', ')} WHERE project_id=$1 AND id=$2 AND archived_at IS NULL`,
+        params,
+      )
+      if (updated.rowCount !== 1) throw new NotFoundError('Form submission not found')
+      return (await selectSingleSubmission(db, pid, sid))!
+    })
+  }
+
+  async archiveSubmission(session: TrustedSession, projectId: string, submissionId: string): Promise<void> {
+    const pid = uuid(projectId, 'projectId')
+    const sid = uuid(submissionId, 'submissionId')
+    await withActor(this.pool, session, async (db) => {
+      const check = await db.query<{ allowed: boolean }>(
+        'SELECT internal.edits_form_submission(id) AS allowed FROM app.engineering_form_submissions WHERE project_id=$1 AND id=$2 AND archived_at IS NULL',
+        [pid, sid],
+      )
+      if (!check.rows[0]) throw new NotFoundError('Form submission not found')
+      requirePermission(check.rows[0].allowed === true)
+      const res = await db.query(
+        'UPDATE app.engineering_form_submissions SET archived_at=clock_timestamp() WHERE project_id=$1 AND id=$2 AND archived_at IS NULL',
+        [pid, sid],
+      )
+      if (res.rowCount !== 1) throw new NotFoundError('Form submission not found')
+    })
+  }
+}

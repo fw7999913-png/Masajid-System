@@ -5,6 +5,7 @@ import { Sessions, InvalidLogin, RateLimited } from '../auth/sessions.ts'
 import { ProjectService } from '../services/projects.ts'
 import { FieldService } from '../services/field.ts'
 import { QuantitiesService } from '../services/quantities.ts'
+import { FormsService } from '../services/forms.ts'
 import { ForbiddenError } from '../domain/authorization.ts'
 import { NotFoundError } from '../domain/errors.ts'
 import { ValidationError } from '../contracts/validation.ts'
@@ -17,7 +18,7 @@ class HttpError extends Error {
   constructor(status: number, message: string) { super(message); this.status = status }
 }
 
-async function body(req: IncomingMessage): Promise<unknown> {
+async function body(req: IncomingMessage, maxBytes = 65536): Promise<unknown> {
   if (req.headers['content-type']?.split(';')[0]?.trim() !== 'application/json') {
     throw new HttpError(415, 'يلزم إرسال بيانات JSON.')
   }
@@ -25,7 +26,7 @@ async function body(req: IncomingMessage): Promise<unknown> {
   let size = 0
   for await (const chunk of req) {
     size += chunk.length
-    if (size > 65536) throw new HttpError(413, 'حجم الطلب أكبر من المسموح.')
+    if (size > maxBytes) throw new HttpError(413, 'حجم الطلب أكبر من المسموح.')
     chunks.push(chunk)
   }
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')) }
@@ -68,7 +69,7 @@ function publicError(error: unknown, method?: string, reqPath?: string): [number
       if (error instanceof ValidationError && error.message.startsWith('projectId:')) return [400, 'معرّف المشروع غير صالح.']
       if (method === 'PATCH') return [400, 'تحقق من صحة اسم المشروع وحالته.']
     }
-    if (reqPath?.includes('/attachments')) return [400, 'تحقق من الصورة والارتباط الصحيح بالزيارة أو البند.']
+    if (reqPath?.includes('/attachments')) return [400, 'تحقق من الصورة والارتباط الصحيح بالزيارة أو البند أو الاستمارة.']
     if (reqPath?.includes('/visits')) return [400, 'تحقق من تاريخ الزيارة وبيانات المتابعة المدخلة.']
     if (reqPath?.includes('/observations')) return [400, 'تحقق من وصف البند أو الملاحظة وحالتها.']
     if (reqPath?.includes('/measurements')) return [400, 'تحقق من أبعاد المقاس وطريقة الحساب والفتحات المطروحة.']
@@ -79,6 +80,10 @@ function publicError(error: unknown, method?: string, reqPath?: string): [number
     if (reqPath?.includes('/costs')) {
       if (String(code) === '23505') return [409, 'يوجد بالفعل بند تكلفة نشط من نفس النوع والعملة لبند الحصر المحدد.']
       return [400, 'تحقق من بند التكلفة وسعر الوحدة أو المبلغ المباشر والعملة.']
+    }
+    if (reqPath?.includes('/forms')) {
+      if (String(code) === '23505') return [409, 'تعارض في رمز الاستمارة أو رقم الإصدار. أعد المحاولة.']
+      return [400, 'تحقق من بيانات الاستمارة الهندسية والأقسام والسياقات المدخلة.']
     }
     return [400, 'البيانات المرسلة غير صالحة. تحقق من الحقول وحاول مجددًا.']
   }
@@ -101,6 +106,7 @@ export function createApi(
   const projects = new ProjectService(pool)
   const field = new FieldService(pool, storage)
   const quantities = new QuantitiesService(pool)
+  const forms = new FormsService(pool)
 
   return async (req: IncomingMessage, res: ServerResponse) => {
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
@@ -199,6 +205,9 @@ export function createApi(
           {
             visitId: params.get('visitId') ?? undefined,
             observationId: params.get('observationId') ?? undefined,
+            formSubmissionId: params.get('formSubmissionId') ?? undefined,
+            formFieldKey: params.get('formFieldKey') ?? undefined,
+            formContextKey: params.get('formContextKey') ?? undefined,
             replaceAttachmentId: params.get('replaceAttachmentId') ?? undefined,
             clientRequestId: params.get('clientRequestId') ?? undefined,
             caption: decodeHeader(req.headers['x-caption']),
@@ -271,6 +280,50 @@ export function createApi(
       if (costArchiveMatch?.[1] && costArchiveMatch[2] && method === 'POST') {
         await body(req)
         await quantities.archiveCost(actor, costArchiveMatch[1], costArchiveMatch[2])
+        return send(204)
+      }
+
+      // Phase 6: Versioned Engineering Forms Engine (41 forms) & Project Customization.
+      const formsProjectId = reqPath.match(/^\/api\/projects\/([^/]+)\/forms$/)?.[1]
+      if (formsProjectId && method === 'GET') {
+        return send(200, await forms.listProjectCatalog(actor, formsProjectId))
+      }
+
+      const formTemplateMatch = reqPath.match(/^\/api\/projects\/([^/]+)\/forms\/templates\/([^/]+)$/)
+      if (formTemplateMatch?.[1] && formTemplateMatch[2] && method === 'GET') {
+        return send(200, await forms.getTemplateDetail(actor, formTemplateMatch[1], formTemplateMatch[2]))
+      }
+
+      const formCustMatch = reqPath.match(/^\/api\/projects\/([^/]+)\/forms\/templates\/([^/]+)\/customization$/)
+      if (formCustMatch?.[1] && formCustMatch[2] && method === 'PUT') {
+        return send(200, await forms.updateProjectCustomization(actor, formCustMatch[1], formCustMatch[2], await body(req, 196608)))
+      }
+
+      const formVersionMatch = reqPath.match(/^\/api\/forms\/templates\/([^/]+)\/versions$/)
+      if (formVersionMatch?.[1] && method === 'POST') {
+        return send(201, await forms.createTemplateVersion(actor, formVersionMatch[1], await body(req, 196608)))
+      }
+
+      const formSubsProjectId = reqPath.match(/^\/api\/projects\/([^/]+)\/forms\/submissions$/)?.[1]
+      if (formSubsProjectId && method === 'POST') {
+        const result = await forms.createSubmission(actor, formSubsProjectId, await body(req, 196608))
+        return send(result.deduplicated ? 200 : 201, result.submission)
+      }
+
+      const formSubMatch = reqPath.match(/^\/api\/projects\/([^/]+)\/forms\/submissions\/([^/]+)$/)
+      if (formSubMatch?.[1] && formSubMatch[2]) {
+        if (method === 'GET') {
+          return send(200, await forms.getSubmission(actor, formSubMatch[1], formSubMatch[2]))
+        }
+        if (method === 'PATCH') {
+          return send(200, await forms.updateSubmission(actor, formSubMatch[1], formSubMatch[2], await body(req, 196608)))
+        }
+      }
+
+      const formSubArchiveMatch = reqPath.match(/^\/api\/projects\/([^/]+)\/forms\/submissions\/([^/]+)\/archive$/)
+      if (formSubArchiveMatch?.[1] && formSubArchiveMatch[2] && method === 'POST') {
+        await body(req)
+        await forms.archiveSubmission(actor, formSubArchiveMatch[1], formSubArchiveMatch[2])
         return send(204)
       }
 

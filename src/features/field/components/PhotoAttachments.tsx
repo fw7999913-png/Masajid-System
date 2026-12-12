@@ -19,14 +19,20 @@ export function PhotoAttachments({
   projectId,
   visitId,
   observationId,
+  formSubmissionId,
+  formFieldKey,
+  formContextKey,
   attachments,
   canEdit,
   label,
   onChanged,
 }: {
   projectId: string
-  visitId: string
+  visitId?: string
   observationId?: string
+  formSubmissionId?: string
+  formFieldKey?: string
+  formContextKey?: string
   attachments: readonly AttachmentRecord[]
   canEdit: boolean
   label: string
@@ -62,6 +68,9 @@ export function PhotoAttachments({
         projectId,
         visitId,
         observationId,
+        formSubmissionId,
+        formFieldKey,
+        formContextKey,
         replaceAttachmentId: item.replaceAttachmentId,
         clientRequestId: item.clientRequestId,
         file: item.file,

@@ -53,6 +53,15 @@ export function FieldShortcuts({ project }: { project: ProjectRecord }) {
           <Icon name="arrow" />
         </Link>
 
+        <Link className="shortcut-card" to={`${base}/forms`}>
+          <span className="shortcut-icon"><Icon name="layers" /></span>
+          <span className="shortcut-body">
+            <strong>الاستمارات الهندسية</strong>
+            <span>الـ 41 استمارة مع التكرار بالسياق والتصوير والتخصيص</span>
+          </span>
+          <Icon name="arrow" />
+        </Link>
+
         <Link className="shortcut-card" to={`${base}/quantities`}>
           <span className="shortcut-icon"><Icon name="ruler" /></span>
           <span className="shortcut-body">
@@ -84,7 +93,7 @@ export function FieldShortcuts({ project }: { project: ProjectRecord }) {
       <p className="upcoming-note">
         <Icon name="info" />
         <span>
-          <strong>أقسام قادمة (غير متاحة في هذه المرحلة):</strong> الاستمارات الهندسية الـ 41، المهام المتقدمة، التقارير، والدروس المستفادة.
+          <strong>أقسام قادمة (غير متاحة في هذه المرحلة):</strong> المهام المتقدمة، تقارير Excel وPDF، الأرشفة والمزامنة، والدروس المستفادة.
         </span>
       </p>
     </section>

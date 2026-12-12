@@ -33,6 +33,9 @@ export interface UploadAttachmentOptions {
   projectId: string
   visitId?: string
   observationId?: string
+  formSubmissionId?: string
+  formFieldKey?: string
+  formContextKey?: string
   replaceAttachmentId?: string
   clientRequestId: string
   caption?: string
@@ -44,6 +47,9 @@ export function uploadAttachmentFile<T>(options: UploadAttachmentOptions): Promi
   const params = new URLSearchParams()
   if (options.visitId) params.set('visitId', options.visitId)
   if (options.observationId) params.set('observationId', options.observationId)
+  if (options.formSubmissionId) params.set('formSubmissionId', options.formSubmissionId)
+  if (options.formFieldKey) params.set('formFieldKey', options.formFieldKey)
+  if (options.formContextKey) params.set('formContextKey', options.formContextKey)
   if (options.replaceAttachmentId) params.set('replaceAttachmentId', options.replaceAttachmentId)
   params.set('clientRequestId', options.clientRequestId)
 

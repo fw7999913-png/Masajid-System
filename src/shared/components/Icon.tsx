@@ -22,6 +22,8 @@ const paths = {
   ruler: 'M3 7h18v10H3zM7 7v4m4-4v3m4-3v4m4-4v3',
   calculator: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm3 4h8v3H8V7zm0 6h2m3 0h2m-7 4h2m3 0h2',
   coins: 'M12 6c4.42 0 8-1.34 8-3s-3.58-3-8-3-8 1.34-8 3 3.58 3 8 3zm8 4c0 1.66-3.58 3-8 3s-8-1.34-8-3m16 5c0 1.66-3.58 3-8 3s-8-1.34-8-3M4 3v12m16-12v12',
+  sliders: 'M4 21v-7m0-4V3m8 18v-9m0-4V3m8 18v-5m0-4V3M1 14h6m2-6h6m2 8h6',
+  layers: 'M12 2 2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5',
 } as const
 
 export function Icon({ name, className, style }: {

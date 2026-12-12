@@ -7,10 +7,12 @@ const ROLES: readonly SignerRole[] = ['supervisor', 'contractor', 'imam', 'proje
 
 export function SignaturePadModal({
   defaultName,
+  personalMode = false,
   onCancel,
   onSave,
 }: {
   defaultName: string
+  personalMode?: boolean
   onCancel: () => void
   onSave: (payload: { blob: Blob; signerRole: SignerRole; signerName: string; signerTitle: string }) => Promise<void>
 }) {
@@ -90,7 +92,7 @@ export function SignaturePadModal({
       if (!hasInk) setError('ارسم التوقيع أولًا داخل اللوحة.')
       return
     }
-    const cleanName = signerName.trim()
+    const cleanName = personalMode ? defaultName : signerName.trim()
     if (!cleanName) {
       setError('أدخل اسم الموقّع.')
       return
@@ -100,7 +102,7 @@ export function SignaturePadModal({
     try {
       const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
       if (!blob) throw new Error('Failed to encode signature')
-      await onSave({ blob, signerRole, signerName: cleanName, signerTitle: signerTitle.trim() })
+      await onSave({ blob, signerRole, signerName: cleanName, signerTitle: personalMode ? '' : signerTitle.trim() })
     } catch {
       setError('تعذّر حفظ التوقيع. حاول مجددًا.')
       setSaving(false)
@@ -108,54 +110,58 @@ export function SignaturePadModal({
   }
 
   return (
-    <div className="photo-lightbox" role="dialog" aria-modal="true" aria-label="لوحة التوقيع بالإصبع">
+    <div className="photo-lightbox" role="dialog" aria-modal="true" aria-label={personalMode ? 'رسم التوقيع الشخصي' : 'لوحة التوقيع بالإصبع'}>
       <div className="photo-lightbox-backdrop" onClick={() => !saving && onCancel()} />
       <div className="photo-lightbox-card signature-modal-card">
         <div className="photo-lightbox-header">
-          <strong>التوقيع بالإصبع / الفأرة</strong>
+          <strong>{personalMode ? 'رسم توقيعي الشخصي بالإصبع' : 'التوقيع بالإصبع / الفأرة'}</strong>
           <button type="button" className="button-secondary compact-btn" onClick={onCancel} disabled={saving}>
             <Icon name="close" />
             <span>إلغاء</span>
           </button>
         </div>
 
-        <div className="form-grid-two">
-          <div className="field-group">
-            <label htmlFor="sig-role">صفة الموقّع</label>
-            <select
-              id="sig-role"
-              value={signerRole}
-              onChange={(e) => setSignerRole(e.target.value as SignerRole)}
-            >
-              {ROLES.map((r) => (
-                <option key={r} value={r}>{signerRoleLabels[r]}</option>
-              ))}
-            </select>
-          </div>
-          <div className="field-group">
-            <label htmlFor="sig-name">اسم الموقّع</label>
-            <input
-              id="sig-name"
-              type="text"
-              value={signerName}
-              onChange={(e) => setSignerName(e.target.value)}
-              placeholder="الاسم الكامل"
-              maxLength={120}
-            />
-          </div>
-        </div>
+        {!personalMode && (
+          <>
+            <div className="form-grid-two">
+              <div className="field-group">
+                <label htmlFor="sig-role">صفة الموقّع</label>
+                <select
+                  id="sig-role"
+                  value={signerRole}
+                  onChange={(e) => setSignerRole(e.target.value as SignerRole)}
+                >
+                  {ROLES.map((r) => (
+                    <option key={r} value={r}>{signerRoleLabels[r]}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="field-group">
+                <label htmlFor="sig-name">اسم الموقّع</label>
+                <input
+                  id="sig-name"
+                  type="text"
+                  value={signerName}
+                  onChange={(e) => setSignerName(e.target.value)}
+                  placeholder="الاسم الكامل"
+                  maxLength={120}
+                />
+              </div>
+            </div>
 
-        <div className="field-group">
-          <label htmlFor="sig-title">وصف / مسمى إضافي (اختياري)</label>
-          <input
-            id="sig-title"
-            type="text"
-            value={signerTitle}
-            onChange={(e) => setSignerTitle(e.target.value)}
-            placeholder="مثال: مقاول السباكة أو إمام المسجد"
-            maxLength={120}
-          />
-        </div>
+            <div className="field-group">
+              <label htmlFor="sig-title">وصف / مسمى إضافي (اختياري)</label>
+              <input
+                id="sig-title"
+                type="text"
+                value={signerTitle}
+                onChange={(e) => setSignerTitle(e.target.value)}
+                placeholder="مثال: مقاول السباكة أو إمام المسجد"
+                maxLength={120}
+              />
+            </div>
+          </>
+        )}
 
         <div className="signature-pad-wrap">
           <canvas
@@ -179,7 +185,7 @@ export function SignaturePadModal({
           </button>
           <button type="button" className="button-link" onClick={() => void handleSave()} disabled={saving}>
             <Icon name="check" />
-            <span>{saving ? 'جارٍ اعتماد التوقيع…' : 'اعتماد وحفظ التوقيع'}</span>
+            <span>{saving ? 'جارٍ حفظ التوقيع…' : personalMode ? 'حفظ توقيعي الشخصي' : 'اعتماد وحفظ التوقيع'}</span>
           </button>
         </div>
       </div>

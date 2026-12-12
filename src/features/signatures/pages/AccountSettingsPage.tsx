@@ -1,20 +1,31 @@
-// Account settings page: manage personal saved signature image + toggle automatic field-photo watermark.
-import { useEffect, useRef, useState } from 'react'
+// Account settings page: manage personal saved signature (upload image OR draw by finger),
+// change current password safely, and toggle automatic field-photo watermark.
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import type { SavedSignatureRecord, UserPreferencesRecord } from '../../../../shared/signatures'
 import { Icon } from '../../../shared/components/Icon'
 import { api, errorMessage, uploadBinaryEndpoint } from '../../../shared/lib/api'
 import { formatSaudiDateTime } from '../../../shared/lib/formatDateTime'
+import { SignaturePadModal } from '../components/SignaturePadModal'
 
 export function AccountSettingsPage({ userName }: { userName: string }) {
   const fileRef = useRef<HTMLInputElement>(null)
   const [signature, setSignature] = useState<SavedSignatureRecord | null>(null)
   const [sigCacheBust, setSigCacheBust] = useState(0)
+  const [showDrawPad, setShowDrawPad] = useState(false)
   const [prefs, setPrefs] = useState<UserPreferencesRecord>({ watermarkEnabled: true, updatedAt: null })
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
+
+  // Password change state
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [pwBusy, setPwBusy] = useState(false)
+  const [pwNotice, setPwNotice] = useState('')
+  const [pwError, setPwError] = useState('')
 
   useEffect(() => {
     document.title = 'إعداداتي وتوقيعي | مساجد'
@@ -37,20 +48,22 @@ export function AccountSettingsPage({ userName }: { userName: string }) {
     return () => { active = false }
   }, [])
 
-  async function handleUploadSignature(file: File | undefined) {
+  async function handleUploadSignature(file: File | Blob | undefined, filename?: string) {
     if (!file) return
     setBusy(true)
     setError('')
     setNotice('')
     try {
+      const targetName = filename ?? (file instanceof File ? file.name : 'drawn-signature.png')
       const res = await uploadBinaryEndpoint<{ signature: SavedSignatureRecord }>('me/signature', file, {
-        'X-Filename': encodeURIComponent(file.name),
+        'X-Filename': encodeURIComponent(targetName),
       })
       setSignature(res.signature)
       setSigCacheBust((n) => n + 1)
       setNotice('تم حفظ توقيعك بنجاح ويمكنك استخدامه بضغطة واحدة داخل الاستمارات الهندسية.')
     } catch (err) {
       setError(errorMessage(err))
+      throw err
     } finally {
       setBusy(false)
     }
@@ -86,12 +99,38 @@ export function AccountSettingsPage({ userName }: { userName: string }) {
     }
   }
 
+  async function handleChangePassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setPwError('')
+    setPwNotice('')
+    if (newPassword.length < 10) {
+      setPwError('يجب أن تتكون كلمة المرور الجديدة من 10 أحرف على الأقل.')
+      return
+    }
+    if (newPassword !== confirmPassword) {
+      setPwError('كلمتا المرور الجديدتان غير متطابقتين.')
+      return
+    }
+    setPwBusy(true)
+    try {
+      await api('me/password', 'POST', { currentPassword, newPassword })
+      setCurrentPassword('')
+      setNewPassword('')
+      setConfirmPassword('')
+      setPwNotice('تم تغيير كلمة المرور بنجاح وإغلاق الجلسات الأخرى المفتوحة بحسابك تلقائيًا.')
+    } catch (err) {
+      setPwError(errorMessage(err))
+    } finally {
+      setPwBusy(false)
+    }
+  }
+
   return (
     <div className="page-stack">
       <div className="subpage-header">
         <div>
           <p className="eyebrow">إعدادات المشرف — {userName}</p>
-          <h1>توقيعي المحفوظ وإعدادات الصور</h1>
+          <h1>توقيعي المحفوظ وإعدادات الأمان والصور</h1>
         </div>
         <Link className="button-secondary compact-btn" to="/">
           العودة للمشاريع
@@ -108,7 +147,7 @@ export function AccountSettingsPage({ userName }: { userName: string }) {
           <section className="detail-panel" aria-labelledby="saved-sig-title">
             <h2 id="saved-sig-title">توقيعي المحفوظ</h2>
             <p className="muted-line">
-              ارفع صورة توقيعك مرة واحدة (PNG أو JPEG أو WebP بخلفية بيضاء أو شفافة، حتى 2 ميجابايت) ليُدرج تلقائيًا في تقارير PDF عند اختيار «اعتماد بتوقيعي المحفوظ».
+              يمكنك <strong>رسم توقيعك بالإصبع مباشرة</strong> أو <strong>رفع صورة توقيع جاهزة</strong> (PNG أو JPEG أو WebP حتى 2 ميجابايت) ليُدرج بضغطة واحدة في تقارير PDF الرسمية.
             </p>
 
             <input
@@ -117,8 +156,9 @@ export function AccountSettingsPage({ userName }: { userName: string }) {
               accept="image/png,image/jpeg,image/webp"
               className="visually-hidden"
               onChange={(e) => {
-                void handleUploadSignature(e.target.files?.[0])
+                const file = e.target.files?.[0]
                 e.target.value = ''
+                if (file) void handleUploadSignature(file).catch(() => {})
               }}
             />
 
@@ -137,9 +177,18 @@ export function AccountSettingsPage({ userName }: { userName: string }) {
                     type="button"
                     className="button-link"
                     disabled={busy}
+                    onClick={() => setShowDrawPad(true)}
+                  >
+                    <Icon name="pen" />
+                    <span>رسم التوقيع بالإصبع وحفظه</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="button-secondary"
+                    disabled={busy}
                     onClick={() => fileRef.current?.click()}
                   >
-                    استبدال صورة التوقيع
+                    استبدال بصورة جاهزة
                   </button>
                   <button
                     type="button"
@@ -157,13 +206,77 @@ export function AccountSettingsPage({ userName }: { userName: string }) {
                   type="button"
                   className="button-link"
                   disabled={busy}
-                  onClick={() => fileRef.current?.click()}
+                  onClick={() => setShowDrawPad(true)}
                 >
                   <Icon name="pen" />
-                  <span>رفع صورة توقيعي</span>
+                  <span>رسم التوقيع بالإصبع وحفظه</span>
+                </button>
+                <button
+                  type="button"
+                  className="button-secondary"
+                  disabled={busy}
+                  onClick={() => fileRef.current?.click()}
+                >
+                  <span>رفع صورة توقيع جاهزة</span>
                 </button>
               </div>
             )}
+          </section>
+
+          <section className="detail-panel" aria-labelledby="pw-change-title">
+            <h2 id="pw-change-title">تغيير كلمة المرور</h2>
+            <p className="muted-line">
+              اختر كلمة مرور قوية من 10 أحرف على الأقل تتضمن حروفًا وأرقامًا. عند التغيير تبقى جلستك الحالية فعالة وتُغلق أي جلسات أخرى على أجهزة ثانية.
+            </p>
+            {pwNotice && <p className="success-banner" role="status">{pwNotice}</p>}
+            {pwError && <p className="field-error" role="alert">{pwError}</p>}
+            <form className="project-form" onSubmit={(e) => void handleChangePassword(e)}>
+              <div className="field-group">
+                <label htmlFor="cur-pw">كلمة المرور الحالية</label>
+                <input
+                  id="cur-pw"
+                  type="password"
+                  dir="ltr"
+                  autoComplete="current-password"
+                  required
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                />
+              </div>
+              <div className="form-grid-two">
+                <div className="field-group">
+                  <label htmlFor="new-pw">كلمة المرور الجديدة</label>
+                  <input
+                    id="new-pw"
+                    type="password"
+                    dir="ltr"
+                    autoComplete="new-password"
+                    required
+                    minLength={10}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                  />
+                </div>
+                <div className="field-group">
+                  <label htmlFor="confirm-pw">تأكيد كلمة المرور الجديدة</label>
+                  <input
+                    id="confirm-pw"
+                    type="password"
+                    dir="ltr"
+                    autoComplete="new-password"
+                    required
+                    minLength={10}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div className="button-row">
+                <button type="submit" className="button-link" disabled={pwBusy}>
+                  {pwBusy ? 'جارٍ التحديث…' : 'تحديث كلمة المرور'}
+                </button>
+              </div>
+            </form>
           </section>
 
           <section className="detail-panel" aria-labelledby="wm-pref-title">
@@ -184,6 +297,18 @@ export function AccountSettingsPage({ userName }: { userName: string }) {
             </label>
           </section>
         </>
+      )}
+
+      {showDrawPad && (
+        <SignaturePadModal
+          defaultName={userName}
+          personalMode
+          onCancel={() => setShowDrawPad(false)}
+          onSave={async ({ blob }) => {
+            await handleUploadSignature(blob, 'personal-drawn-signature.png')
+            setShowDrawPad(false)
+          }}
+        />
       )}
     </div>
   )

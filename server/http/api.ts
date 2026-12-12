@@ -2,7 +2,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import path from 'node:path'
 import type { Pool } from 'pg'
 import type { PhotoRole } from '../../shared/field.ts'
-import { Sessions, InvalidLogin, RateLimited } from '../auth/sessions.ts'
+import { Sessions, InvalidLogin, RateLimited, type SessionOptions } from '../auth/sessions.ts'
+import { AdminService } from '../services/admin.ts'
 import { ProjectService } from '../services/projects.ts'
 import { FieldService } from '../services/field.ts'
 import { QuantitiesService } from '../services/quantities.ts'
@@ -17,6 +18,29 @@ import { ValidationError } from '../contracts/validation.ts'
 import { MAX_IMAGE_BYTES, PayloadTooLargeError, UnsupportedMediaError } from '../storage/imageValidation.ts'
 import { LocalDiskStorageAdapter } from '../storage/localStorage.ts'
 import type { StorageAdapter } from '../storage/storageAdapter.ts'
+
+export const SECURITY_CSP =
+  "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+
+export function applySecurityHeaders(res: ServerResponse, isSecure = false): void {
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('X-Frame-Options', 'DENY')
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()')
+  res.setHeader('Content-Security-Policy', SECURITY_CSP)
+  if (isSecure) {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+  }
+}
+
+export interface ApiOptions {
+  cookieSecure?: boolean
+  storageDir?: string
+  backupDir?: string
+  allowHttpLan?: boolean
+  sessionOptions?: SessionOptions
+}
 
 class HttpError extends Error {
   readonly status: number
@@ -63,13 +87,34 @@ function publicError(error: unknown, method?: string, reqPath?: string): [number
   if (error instanceof NotFoundError) return [404, 'المورد غير موجود.']
   if (error instanceof PayloadTooLargeError) return [413, 'حجم الصورة يتجاوز الحد المسموح (10 ميجابايت).']
   if (error instanceof UnsupportedMediaError) return [415, 'صيغة الملف غير مدعومة. يُسمح فقط بصور JPEG أو PNG أو WebP.']
-  if (error instanceof RateLimited) return [429, 'محاولات كثيرة. أعد المحاولة بعد ١٥ دقيقة.']
-  if (error instanceof InvalidLogin) return [401, 'اسم الدخول أو كلمة المرور غير صحيحة.']
+  if (error instanceof RateLimited) {
+    const mins = Math.max(1, Math.ceil(error.retryAfterSeconds / 60))
+    return [429, `محاولات تسجيل دخول فاشلة كثيرة. أعد المحاولة بعد ${mins} دقيقة.`]
+  }
+  if (error instanceof InvalidLogin) {
+    if (reqPath === '/api/me/password') return [401, 'كلمة المرور الحالية غير صحيحة.']
+    return [401, 'اسم الدخول أو كلمة المرور غير صحيحة.']
+  }
   const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined
   if (error instanceof ForbiddenError || code === '42501') return [403, 'ليست لديك صلاحية لهذه العملية.']
   if (error instanceof ValidationError || ['23505','23514','23503','22P02'].includes(String(code))) {
+    if (error instanceof ValidationError && error.message.startsWith('passwordStrength:')) {
+      return [400, error.message.slice('passwordStrength:'.length)]
+    }
+    if (error instanceof ValidationError && error.message === 'New password must differ from current password') {
+      return [400, 'يجب أن تختلف كلمة المرور الجديدة عن كلمة المرور الحالية.']
+    }
     if (reqPath === '/api/projects' && method === 'POST') return [400, 'تحقق من الحقول وارتباط ملف المسجد بكل مشرف محدد.']
-    if (reqPath === '/api/login' && method === 'POST') return [400, 'تحقق من صيغة اسم الدخول وكلمة المرور.']
+    if ((reqPath === '/api/login' || reqPath === '/api/auth/login') && method === 'POST') return [400, 'تحقق من صيغة اسم الدخول وكلمة المرور.']
+    if (reqPath === '/api/me/password' && method === 'POST') return [400, 'تحقق من كلمة المرور الحالية والجديدة.']
+    if (reqPath?.startsWith('/api/admin/users')) {
+      if (String(code) === '23505') return [409, 'اسم الدخول مستخدم مسبقًا. اختر اسم دخول آخر.']
+      if (error && typeof error === 'object' && 'message' in error && String(error.message).includes('deactivate own account')) {
+        return [400, 'لا يمكنك تعطيل حسابك الشخصي أثناء تسجيل الدخول.']
+      }
+      return [400, 'تحقق من بيانات الحساب (اسم الدخول بالأحرف الإنجليزية والأرقام وكلمة مرور من 10 أحرف فأكثر).']
+    }
+    if (reqPath?.startsWith('/api/admin/audit-logs')) return [400, 'تحقق من معايير تصفية سجل التدقيق.']
     if (reqPath?.match(/^\/api\/projects\/[^/]+$/)) {
       if (error instanceof ValidationError && error.message.startsWith('projectId:')) return [400, 'معرّف المشروع غير صالح.']
       if (method === 'PATCH') return [400, 'تحقق من صحة اسم المشروع وحالته.']
@@ -102,15 +147,21 @@ export function createApi(
   pool: Pool,
   origin: string,
   storage: StorageAdapter = new LocalDiskStorageAdapter(path.resolve('.local-data/attachments')),
+  options: ApiOptions = {},
 ) {
   const site = new URL(origin)
-  const secure = site.protocol === 'https:'
-  if (site.origin !== origin || (!secure && (site.protocol !== 'http:' || !['127.0.0.1','localhost','[::1]'].includes(site.hostname)))) {
+  const isLoopback = ['127.0.0.1', 'localhost', '[::1]'].includes(site.hostname)
+  const secure = site.protocol === 'https:' || options.cookieSecure === true
+  const allowHttp = isLoopback || options.allowHttpLan === true
+  if (site.origin !== origin || (site.protocol !== 'https:' && !(site.protocol === 'http:' && allowHttp))) {
     throw new Error('Expected an HTTPS origin or local loopback HTTP origin')
   }
   const cookieName = secure ? '__Host-masajid' : 'masajid_local'
   const cookie = (token: string, age: number) => `${cookieName}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${secure ? '; Secure' : ''}`
-  const sessions = new Sessions(pool)
+  const storageDir = options.storageDir ?? path.resolve('.local-data/attachments')
+  const backupDir = options.backupDir ?? path.resolve(process.env.BACKUP_DIR || 'backups')
+  const sessions = new Sessions(pool, options.sessionOptions)
+  const admin = new AdminService(pool, storageDir, backupDir)
   const projects = new ProjectService(pool)
   const field = new FieldService(pool, storage)
   const quantities = new QuantitiesService(pool)
@@ -123,9 +174,8 @@ export function createApi(
   return async (req: IncomingMessage, res: ServerResponse) => {
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
     res.setHeader('Cache-Control', 'no-store')
-    res.setHeader('X-Content-Type-Options', 'nosniff')
-    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
-    const send = (status: number, value?: unknown) => { res.statusCode = status; res.end(JSON.stringify(value)) }
+    applySecurityHeaders(res, secure)
+    const send = (status: number, value?: unknown) => { res.statusCode = status; res.end(value === undefined ? '' : JSON.stringify(value)) }
     const sendReport = (report: GeneratedReport) => {
       res.statusCode = 200
       res.setHeader('Content-Type', report.contentType)
@@ -141,11 +191,17 @@ export function createApi(
     const parsedUrl = new URL(req.url ?? '/', origin)
     const reqPath = parsedUrl.pathname
     try {
+      // Unauthenticated health probe (safe for Docker/load-balancer localhost probes, returns zero secrets).
+      if (reqPath === '/api/health' && method === 'GET') {
+        const health = await admin.getHealth()
+        return send(health.status === 'ok' ? 200 : 503, health)
+      }
+
       if (req.headers.host !== site.host) throw new ForbiddenError()
       if (method !== 'GET' && (req.headers.origin !== origin || req.headers['sec-fetch-site'] === 'cross-site')) {
         throw new ForbiddenError()
       }
-      if (reqPath === '/api/login' && method === 'POST') {
+      if ((reqPath === '/api/login' || reqPath === '/api/auth/login') && method === 'POST') {
         const token = await sessions.login(await body(req), req.socket.remoteAddress ?? 'local')
         res.setHeader('Set-Cookie', cookie(token, 28800))
         return send(204)
@@ -155,6 +211,10 @@ export function createApi(
       if (!user) throw new HttpError(401, 'سجّل الدخول للمتابعة.')
       const actor = { userId: user.id }
       if (reqPath === '/api/session' && method === 'GET') return send(200, user)
+      if (reqPath === '/api/me/password' && method === 'POST') {
+        await sessions.changePassword(user.id, await body(req), token)
+        return send(204)
+      }
       if (reqPath === '/api/logout' && method === 'POST') {
         await body(req)
         await sessions.logout(token!)
@@ -486,10 +546,49 @@ export function createApi(
         return send(200, await archive.getSyncManifest(actor, { scope: scopeParam, projectId: projectIdParam }))
       }
 
+      // Phase 9: Admin-only endpoints (strictly protected by session + user.isAdmin + PostgreSQL system_admin role)
+      if (reqPath.startsWith('/api/admin/')) {
+        if (!user.isAdmin) throw new ForbiddenError()
+        if (reqPath === '/api/admin/status' && method === 'GET') {
+          return send(200, await admin.getSystemStatus(actor))
+        }
+        if (reqPath === '/api/admin/users' && method === 'GET') {
+          return send(200, await admin.listUsers(actor))
+        }
+        if (reqPath === '/api/admin/users' && method === 'POST') {
+          return send(201, await admin.createUser(actor, await body(req)))
+        }
+        const adminActiveUserId = reqPath.match(/^\/api\/admin\/users\/([^/]+)\/active$/)?.[1]
+        if (adminActiveUserId && method === 'PATCH') {
+          await admin.setUserActive(actor, adminActiveUserId, await body(req))
+          return send(204)
+        }
+        const adminResetUserId = reqPath.match(/^\/api\/admin\/users\/([^/]+)\/reset-password$/)?.[1]
+        if (adminResetUserId && method === 'POST') {
+          await admin.resetUserPassword(actor, adminResetUserId, await body(req))
+          return send(204)
+        }
+        if (reqPath === '/api/admin/audit-logs' && method === 'GET') {
+          const limitRaw = parsedUrl.searchParams.get('limit')
+          const limit = limitRaw ? Number(limitRaw) : undefined
+          return send(200, await admin.listAuditEvents(actor, {
+            actorId: parsedUrl.searchParams.get('actorId') ?? undefined,
+            operation: parsedUrl.searchParams.get('operation') ?? undefined,
+            tableName: parsedUrl.searchParams.get('tableName') ?? undefined,
+            fromDate: parsedUrl.searchParams.get('fromDate') ?? undefined,
+            toDate: parsedUrl.searchParams.get('toDate') ?? undefined,
+            limit: Number.isInteger(limit) ? limit : undefined,
+          }))
+        }
+      }
+
       throw new HttpError(404, 'المورد غير موجود.')
     } catch (error) {
       const [status, message] = publicError(error, method, reqPath)
-      if (status === 429) res.setHeader('Retry-After', '900')
+      if (status === 429) {
+        const retryAfter = error instanceof RateLimited ? error.retryAfterSeconds : 900
+        res.setHeader('Retry-After', String(retryAfter))
+      }
       if (status === 500) console.error('API request failed', error instanceof Error ? error.name : 'UnknownError')
       send(status, { message })
     }

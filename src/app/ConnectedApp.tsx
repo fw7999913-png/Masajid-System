@@ -6,6 +6,7 @@ import type { ObservationCategory, ObservationRecord, VisitRecord } from '../../
 import type { ProjectRecord, FileChoice, Person } from '../../shared/projects'
 import type { FormSubmissionRecord, FormTemplateDetail, ProjectFormsCatalogResponse } from '../../shared/forms'
 import type { MeasurementRecord, ProjectCostsResponse, QuantityItemRecord } from '../../shared/quantities'
+import { AdminPage } from '../features/admin/pages/AdminPage'
 import { ArchivePage } from '../features/archive/pages/ArchivePage'
 import { Login } from '../features/auth/Login'
 import { DefectsPage } from '../features/defects/pages/DefectsPage'
@@ -338,6 +339,7 @@ export function ConnectedApp() {
     <div className="header-actions">
       <Link className="button-secondary compact-btn" to="/calculator">الحاسبة الهندسية</Link>
       <Link className="button-secondary compact-btn" to="/account">إعداداتي</Link>
+      {user.isAdmin && <Link className="button-secondary compact-btn" to="/admin">لوحة المدير</Link>}
       <button className="button-link" onClick={logout}>تسجيل الخروج</button>
     </div>
   )}>
@@ -352,6 +354,20 @@ export function ConnectedApp() {
       <Route path="/calculator" element={<RemoteData<ProjectRecord[]> path="projects">{projects =>
         <CalculatorPage projects={projects} />}</RemoteData>} />
       <Route path="/account" element={<AccountSettingsPage userName={user.name} />} />
+      <Route
+        path="/admin"
+        element={
+          user.isAdmin ? (
+            <AdminPage currentUserId={user.id} />
+          ) : (
+            <section className="detail-panel" role="alert">
+              <h1>صلاحية غير متاحة</h1>
+              <p className="muted-line">لوحة الإدارة وسجل التدقيق مخصصة لمدير النظام فقط.</p>
+              <Link className="button-link" to="/">العودة إلى المشاريع</Link>
+            </section>
+          )
+        }
+      />
       <Route path="/projects/new" element={<RemoteData<FileChoice[]> path="project-files">{files =>
         <CreateProject user={user} files={files} />}</RemoteData>} />
       <Route path="/projects/:projectId" element={<ConnectedDetail user={user} />} />

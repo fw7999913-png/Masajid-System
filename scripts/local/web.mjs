@@ -15,7 +15,7 @@ export async function localWeb(runtimeURL, built, port, storageDir = path.resolv
   // Fail before accepting HTTP requests if given an owner or BYPASSRLS login.
   await assertRuntimeRole(pool).catch(async error => { await pool.end(); throw error })
   const storage = new LocalDiskStorageAdapter(storageDir)
-  const api = httpServer(createApi(pool, origin, storage))
+  const api = httpServer(createApi(pool, origin, storage, { storageDir }))
   api.requestTimeout = 30000
   api.listen(0, host)
   await once(api, 'listening')

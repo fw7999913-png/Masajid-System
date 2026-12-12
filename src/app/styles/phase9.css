@@ -1,0 +1,220 @@
+/* Phase 9: Admin Dashboard, Backup Overview, and Account Security Styles (Mobile-First, RTL, >= 44px touch targets) */
+
+.page-stack > *,
+.detail-panel {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.admin-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+  gap: 0.75rem;
+  margin: 0.85rem 0 1rem;
+  min-width: 0;
+}
+
+.admin-kpi-card {
+  border: 1px solid var(--border);
+  border-block-start: 3px solid var(--accent);
+  border-radius: 0.75rem;
+  padding: 0.75rem 0.9rem;
+  background: var(--surface-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.admin-kpi-card strong {
+  font-size: 1.15rem;
+  color: var(--primary);
+}
+
+.backup-status-box {
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  padding: 0.9rem 1rem;
+  background: #ffffff;
+  margin-top: 0.75rem;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.backup-status-box h3 {
+  margin: 0 0 0.45rem;
+  font-size: 1rem;
+  color: var(--primary);
+}
+
+.ops-instructions {
+  margin-top: 0.75rem;
+  min-width: 0;
+}
+
+.ops-instructions summary {
+  cursor: pointer;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-weight: 700;
+  color: var(--primary);
+}
+
+.ops-instructions-body {
+  padding-top: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.code-block {
+  margin: 0;
+  padding: 0.65rem 0.8rem;
+  border-radius: 0.5rem;
+  background: #0e2622;
+  color: #e9faf6;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.82rem;
+  overflow-x: auto;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.admin-subform {
+  margin: 0.85rem 0 1.2rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--surface-soft);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.admin-subform input,
+.admin-subform select {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.admin-subform h3 {
+  margin: 0 0 0.6rem;
+  font-size: 1rem;
+  color: var(--primary);
+}
+
+.admin-reset-box {
+  border-color: var(--accent);
+  background: #eefaf7;
+}
+
+.admin-users-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.admin-user-card {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: #ffffff;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.admin-user-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.25rem;
+}
+
+.role-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  background: #e6f6f3;
+  color: #0a564a;
+  border: 1px solid #b8dfd6;
+}
+
+.audit-filter-bar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 0.65rem;
+  align-items: end;
+  margin: 0.85rem 0 1rem;
+  min-width: 0;
+}
+
+.audit-filter-bar label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+  min-width: 0;
+}
+
+.audit-filter-bar select,
+.audit-filter-bar input {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.audit-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+}
+
+.audit-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+
+.audit-table th,
+.audit-table td {
+  padding: 0.55rem 0.7rem;
+  text-align: start;
+  border-bottom: 1px solid var(--border);
+}
+
+.audit-table th {
+  background: var(--primary);
+  color: #ffffff;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.audit-table tbody tr:nth-child(even) td {
+  background: var(--surface-soft);
+}

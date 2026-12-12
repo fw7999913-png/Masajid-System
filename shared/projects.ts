@@ -1,5 +1,10 @@
 // Wire contracts shared by the browser and the local HTTP service.
-export interface Person { readonly id: string; readonly name: string }
+export interface Person {
+  readonly id: string
+  readonly name: string
+  readonly roles?: readonly string[]
+  readonly isAdmin?: boolean
+}
 export type ProjectStatus = 'planned' | 'active' | 'completed' | 'archived'
 export interface ProjectRecord {
   id: string

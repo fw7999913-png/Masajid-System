@@ -1,5 +1,13 @@
 # سجل التغييرات
 
+## المرحلة التاسعة والأخيرة — الأمان، النسخ الاحتياطي والاستعادة، والتشغيل النهائي — 12 ديسمبر 2026
+
+- إضافة الترحيل `012_admin_password_and_security.sql` لدعم تسجيل الدخول متعدد الأدوار (`login_credential_v2`/`session_user_v2`)، وتقييد محاولات الدخول الفاشلة، وتغيير كلمة المرور الذاتي مع إبطال الجلسات الأخرى، ودوال لوحة المدير وسجل التدقيق المحمية بـ `internal.has_role('system_admin')` دون منح أي صلاحية `DELETE` لدور التشغيل `masajid_runtime` ودون تعديل الترحيلات `001`–`011`.
+- تعزيز أمان الخادم: دعم `POST /api/auth/login` و`POST /api/login` بحدود محاولات الدخول (`429` + `Retry-After`)، وترويسات الأمان HTTP القياسية (`CSP`، `X-Frame-Options: DENY`، `X-Content-Type-Options: nosniff`، `Referrer-Policy`، `Permissions-Policy`، و`HSTS` خلف HTTPS)، ونقطة فحص الصحة `GET /api/health`، والتحقق الصارم من إعدادات الإنتاج (`server/config/productionConfig.ts`) وخادم الإنتاج الموحّد (`npm run start:prod`).
+- ترقية صفحة «إعداداتي» (`/account`) بإضافة زر «رسم التوقيع بالإصبع وحفظه» بجانب رفع الصورة الجاهزة، وقسم «تغيير كلمة المرور»؛ وبناء لوحة المدير المحمية (`/admin`) لعرض حالة النظام والنسخ الاحتياطي وإدارة حسابات المستخدمين وسجل التدقيق للقراءة فقط.
+- بناء منظومة النسخ الاحتياطي والاستعادة المختبرة ببصمات `SHA-256` (`scripts/local/backup.mjs` و`scripts/local/restore.mjs` عبر `npm run backup` و`npm run restore`) مع سياسة الاحتفاظ (`--keep 14`) والتأكيد الصريح (`--confirm`) ورفض الحزم التالفة.
+- إضافة حزمة التشغيل النهائي: `.env.example`، وسكربتي Windows (`scripts/windows/start-masajid.ps1` و`backup-masajid.ps1`)، و`Dockerfile` متعدد المراحل بمستخدم غير جذري و`docker-compose.yml` و`.dockerignore`، ودليل التشغيل والاستخدام الشامل (`docs/USER-AND-OPS-GUIDE.md`) وتقرير المرحلة (`docs/PHASE-9-REPORT.md`) وإعادة توليد `Masajid-Preview.html`.
+
 ## المرحلة الثامنة — المزامنة والأرشفة المنظمة مع الكمبيوتر + التحسينات الميدانية وتجربة الاستخدام — 12 ديسمبر 2026
 
 - إضافة الترحيل `011_defects_signatures_sync.sql` لدعم دور الصورة (`photo_role`: قبل/بعد/عام)، وجداول `defect_resolutions` و`user_signatures` و`form_signatures` و`user_preferences` مع سياسات PostgreSQL RLS والتدقيق ومنع الحذف النهائي (`DELETE`) دون تعديل الترحيلات `001`–`010`.

@@ -19,6 +19,9 @@ const paths = {
   check: 'M20 6 9 17l-5-5',
   clock: 'M12 6v6l4 2M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0',
   close: 'M18 6 6 18M6 6l12 12',
+  ruler: 'M3 7h18v10H3zM7 7v4m4-4v3m4-3v4m4-4v3',
+  calculator: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm3 4h8v3H8V7zm0 6h2m3 0h2m-7 4h2m3 0h2',
+  coins: 'M12 6c4.42 0 8-1.34 8-3s-3.58-3-8-3-8 1.34-8 3 3.58 3 8 3zm8 4c0 1.66-3.58 3-8 3s-8-1.34-8-3m16 5c0 1.66-3.58 3-8 3s-8-1.34-8-3M4 3v12m16-12v12',
 } as const
 
 export function Icon({ name, className, style }: {

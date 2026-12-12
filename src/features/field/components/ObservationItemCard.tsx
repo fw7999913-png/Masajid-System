@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { Link } from 'react-router'
 import type { ObservationCategory, ObservationRecord, ObservationStatus } from '../../../../shared/field'
 import { Icon } from '../../../shared/components/Icon'
 import { api, errorMessage } from '../../../shared/lib/api'
@@ -58,9 +59,17 @@ export function ObservationItemCard({
           {item.categoryLabel && <span className="meta-chip">{item.categoryLabel}</span>}
         </div>
         {item.canEdit && !editing && (
-          <button type="button" className="button-secondary compact-btn" onClick={() => setEditing(true)}>
-            تعديل البند
-          </button>
+          <div className="form-actions">
+            <Link
+              className="button-secondary compact-btn"
+              to={`/projects/${encodeURIComponent(item.projectId)}/quantities?observationId=${encodeURIComponent(item.id)}`}
+            >
+              إضافة مقاس / كمية
+            </Link>
+            <button type="button" className="button-secondary compact-btn" onClick={() => setEditing(true)}>
+              تعديل البند
+            </button>
+          </div>
         )}
       </div>
 

@@ -4,6 +4,7 @@ import type { Pool } from 'pg'
 import { Sessions, InvalidLogin, RateLimited } from '../auth/sessions.ts'
 import { ProjectService } from '../services/projects.ts'
 import { FieldService } from '../services/field.ts'
+import { QuantitiesService } from '../services/quantities.ts'
 import { ForbiddenError } from '../domain/authorization.ts'
 import { NotFoundError } from '../domain/errors.ts'
 import { ValidationError } from '../contracts/validation.ts'
@@ -70,6 +71,15 @@ function publicError(error: unknown, method?: string, reqPath?: string): [number
     if (reqPath?.includes('/attachments')) return [400, 'تحقق من الصورة والارتباط الصحيح بالزيارة أو البند.']
     if (reqPath?.includes('/visits')) return [400, 'تحقق من تاريخ الزيارة وبيانات المتابعة المدخلة.']
     if (reqPath?.includes('/observations')) return [400, 'تحقق من وصف البند أو الملاحظة وحالتها.']
+    if (reqPath?.includes('/measurements')) return [400, 'تحقق من أبعاد المقاس وطريقة الحساب والفتحات المطروحة.']
+    if (reqPath?.includes('/quantities')) {
+      if (String(code) === '23505') return [409, 'رمز بند الحصر مستخدم مسبقًا في هذا المشروع. اختر رمزًا فريدًا.']
+      return [400, 'تحقق من بيانات بند الحصر والوحدة والكمية المدخلة.']
+    }
+    if (reqPath?.includes('/costs')) {
+      if (String(code) === '23505') return [409, 'يوجد بالفعل بند تكلفة نشط من نفس النوع والعملة لبند الحصر المحدد.']
+      return [400, 'تحقق من بند التكلفة وسعر الوحدة أو المبلغ المباشر والعملة.']
+    }
     return [400, 'البيانات المرسلة غير صالحة. تحقق من الحقول وحاول مجددًا.']
   }
   return [500, 'تعذّر إكمال الطلب. حاول مجددًا.']
@@ -90,6 +100,7 @@ export function createApi(
   const sessions = new Sessions(pool)
   const projects = new ProjectService(pool)
   const field = new FieldService(pool, storage)
+  const quantities = new QuantitiesService(pool)
 
   return async (req: IncomingMessage, res: ServerResponse) => {
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
@@ -203,6 +214,63 @@ export function createApi(
       if (archiveMatch?.[1] && archiveMatch[2] && method === 'POST') {
         await body(req)
         await field.archiveAttachment(actor, archiveMatch[1], archiveMatch[2])
+        return send(204)
+      }
+
+      const measurementsProjectId = reqPath.match(/^\/api\/projects\/([^/]+)\/measurements$/)?.[1]
+      if (measurementsProjectId && method === 'GET') return send(200, await quantities.listMeasurements(actor, measurementsProjectId))
+      if (measurementsProjectId && method === 'POST') {
+        const result = await quantities.createMeasurement(actor, measurementsProjectId, await body(req))
+        return send(result.deduplicated ? 200 : 201, result)
+      }
+
+      const measurementMatch = reqPath.match(/^\/api\/projects\/([^/]+)\/measurements\/([^/]+)$/)
+      if (measurementMatch?.[1] && measurementMatch[2] && method === 'PATCH') {
+        return send(200, await quantities.updateMeasurement(actor, measurementMatch[1], measurementMatch[2], await body(req)))
+      }
+
+      const measurementArchiveMatch = reqPath.match(/^\/api\/projects\/([^/]+)\/measurements\/([^/]+)\/archive$/)
+      if (measurementArchiveMatch?.[1] && measurementArchiveMatch[2] && method === 'POST') {
+        await body(req)
+        await quantities.archiveMeasurement(actor, measurementArchiveMatch[1], measurementArchiveMatch[2])
+        return send(204)
+      }
+
+      const quantitiesProjectId = reqPath.match(/^\/api\/projects\/([^/]+)\/quantities$/)?.[1]
+      if (quantitiesProjectId && method === 'GET') return send(200, await quantities.listQuantities(actor, quantitiesProjectId))
+      if (quantitiesProjectId && method === 'POST') {
+        const result = await quantities.createQuantity(actor, quantitiesProjectId, await body(req))
+        return send(result.deduplicated ? 200 : 201, result.quantityItem)
+      }
+
+      const quantityMatch = reqPath.match(/^\/api\/projects\/([^/]+)\/quantities\/([^/]+)$/)
+      if (quantityMatch?.[1] && quantityMatch[2] && method === 'PATCH') {
+        return send(200, await quantities.updateQuantity(actor, quantityMatch[1], quantityMatch[2], await body(req)))
+      }
+
+      const quantityArchiveMatch = reqPath.match(/^\/api\/projects\/([^/]+)\/quantities\/([^/]+)\/archive$/)
+      if (quantityArchiveMatch?.[1] && quantityArchiveMatch[2] && method === 'POST') {
+        await body(req)
+        await quantities.archiveQuantity(actor, quantityArchiveMatch[1], quantityArchiveMatch[2])
+        return send(204)
+      }
+
+      const costsProjectId = reqPath.match(/^\/api\/projects\/([^/]+)\/costs$/)?.[1]
+      if (costsProjectId && method === 'GET') return send(200, await quantities.listCosts(actor, costsProjectId))
+      if (costsProjectId && method === 'POST') {
+        const result = await quantities.createCost(actor, costsProjectId, await body(req))
+        return send(result.deduplicated ? 200 : 201, result.costItem)
+      }
+
+      const costMatch = reqPath.match(/^\/api\/projects\/([^/]+)\/costs\/([^/]+)$/)
+      if (costMatch?.[1] && costMatch[2] && method === 'PATCH') {
+        return send(200, await quantities.updateCost(actor, costMatch[1], costMatch[2], await body(req)))
+      }
+
+      const costArchiveMatch = reqPath.match(/^\/api\/projects\/([^/]+)\/costs\/([^/]+)\/archive$/)
+      if (costArchiveMatch?.[1] && costArchiveMatch[2] && method === 'POST') {
+        await body(req)
+        await quantities.archiveCost(actor, costArchiveMatch[1], costArchiveMatch[2])
         return send(204)
       }
 

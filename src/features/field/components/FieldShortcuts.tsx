@@ -52,12 +52,39 @@ export function FieldShortcuts({ project }: { project: ProjectRecord }) {
           </span>
           <Icon name="arrow" />
         </Link>
+
+        <Link className="shortcut-card" to={`${base}/quantities`}>
+          <span className="shortcut-icon"><Icon name="ruler" /></span>
+          <span className="shortcut-body">
+            <strong>المقاسات والكميات</strong>
+            <span>حساب الأبعاد وبنود الحصر وربطها بالملاحظات</span>
+          </span>
+          <Icon name="arrow" />
+        </Link>
+
+        <Link className="shortcut-card" to={`${base}/costs`}>
+          <span className="shortcut-icon"><Icon name="coins" /></span>
+          <span className="shortcut-body">
+            <strong>التكاليف</strong>
+            <span>التكلفة التقديرية والفعلية والمقارنة بينهما</span>
+          </span>
+          <Icon name="arrow" />
+        </Link>
+
+        <Link className="shortcut-card" to={`/calculator?projectId=${encodeURIComponent(project.id)}`}>
+          <span className="shortcut-icon"><Icon name="calculator" /></span>
+          <span className="shortcut-body">
+            <strong>الحاسبة الهندسية</strong>
+            <span>حساب فوري مع خيار حفظ النتيجة في المشروع</span>
+          </span>
+          <Icon name="arrow" />
+        </Link>
       </div>
 
       <p className="upcoming-note">
         <Icon name="info" />
         <span>
-          <strong>أقسام قادمة (غير متاحة في هذه المرحلة):</strong> الاستمارات الهندسية الـ 41، المقاسات والكميات، التكاليف، المهام، والتقارير.
+          <strong>أقسام قادمة (غير متاحة في هذه المرحلة):</strong> الاستمارات الهندسية الـ 41، المهام المتقدمة، التقارير، والدروس المستفادة.
         </span>
       </p>
     </section>

@@ -1,0 +1,65 @@
+import { Link } from 'react-router'
+import type { ProjectRecord } from '../../../../shared/projects'
+import { Icon } from '../../../shared/components/Icon'
+
+export function FieldShortcuts({ project }: { project: ProjectRecord }) {
+  const base = `/projects/${encodeURIComponent(project.id)}`
+  return (
+    <section className="detail-panel field-shortcuts-panel" aria-labelledby="field-shortcuts-title">
+      <div className="field-shortcuts-head">
+        <div>
+          <p className="eyebrow">العمل الميداني</p>
+          <h2 id="field-shortcuts-title">إجراءات المتابعة الميدانية</h2>
+        </div>
+        {!project.assigned && (
+          <span className="status-pill status-pill--readonly">للقراءة فقط</span>
+        )}
+      </div>
+
+      <div className="field-shortcuts-grid">
+        <Link className="shortcut-card shortcut-card--primary" to={`${base}/daily-followup`}>
+          <span className="shortcut-icon"><Icon name="clipboard" /></span>
+          <span className="shortcut-body">
+            <strong>المتابعة اليومية</strong>
+            <span>{project.assigned ? 'بدء متابعة يومية أو استكمال زيارة سابقة' : 'استعراض المتابعات اليومية المسجلة'}</span>
+          </span>
+          <Icon name="arrow" />
+        </Link>
+
+        <Link className="shortcut-card" to={`${base}/visits`}>
+          <span className="shortcut-icon"><Icon name="calendar" /></span>
+          <span className="shortcut-body">
+            <strong>سجل الزيارات</strong>
+            <span>عرض الزيارات الميدانية بتوقيت السعودية</span>
+          </span>
+          <Icon name="arrow" />
+        </Link>
+
+        <Link className="shortcut-card" to={`${base}/observations?new=1`}>
+          <span className="shortcut-icon"><Icon name="plus" /></span>
+          <span className="shortcut-body">
+            <strong>إضافة ملاحظة</strong>
+            <span>{project.assigned ? 'تسجيل ملاحظة سريعة مع تصوير اختياري' : 'عرض الملاحظات الميدانية للمشروع'}</span>
+          </span>
+          <Icon name="arrow" />
+        </Link>
+
+        <Link className="shortcut-card" to={`${base}/observations`}>
+          <span className="shortcut-icon"><Icon name="photo" /></span>
+          <span className="shortcut-body">
+            <strong>الملاحظات والصور</strong>
+            <span>متابعة البنود والصور المرتبطة بكل بند</span>
+          </span>
+          <Icon name="arrow" />
+        </Link>
+      </div>
+
+      <p className="upcoming-note">
+        <Icon name="info" />
+        <span>
+          <strong>أقسام قادمة (غير متاحة في هذه المرحلة):</strong> الاستمارات الهندسية الـ 41، المقاسات والكميات، التكاليف، المهام، والتقارير.
+        </span>
+      </p>
+    </section>
+  )
+}

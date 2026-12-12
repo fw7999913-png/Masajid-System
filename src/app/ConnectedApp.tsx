@@ -1,12 +1,16 @@
 import { useEffect, useState } from 'react'
-import { Route, Routes, useParams } from 'react-router'
+import { Link, Route, Routes, useParams } from 'react-router'
 import type { ObservationCategory, ObservationRecord, VisitRecord } from '../../shared/field'
 import type { ProjectRecord, FileChoice, Person } from '../../shared/projects'
+import type { MeasurementRecord, ProjectCostsResponse, QuantityItemRecord } from '../../shared/quantities'
 import { Login } from '../features/auth/Login'
 import { FieldShortcuts } from '../features/field/components/FieldShortcuts'
 import { DailyFollowUpPage } from '../features/field/pages/DailyFollowUpPage'
 import { ObservationsPage } from '../features/field/pages/ObservationsPage'
 import { VisitsPage } from '../features/field/pages/VisitsPage'
+import { CalculatorPage } from '../features/quantities/pages/CalculatorPage'
+import { CostsPage } from '../features/quantities/pages/CostsPage'
+import { QuantitiesPage } from '../features/quantities/pages/QuantitiesPage'
 import { ProjectsPage } from '../features/projects/pages/ProjectsPage'
 import { ProjectPage } from '../features/projects/pages/ProjectPage'
 import { EditProject } from '../features/projects/pages/EditProject'
@@ -102,6 +106,63 @@ function ConnectedObservations({ user }: { user: Person }) {
   )
 }
 
+function ConnectedQuantities() {
+  const { projectId } = useParams()
+  const [revision, setRevision] = useState(0)
+  const encodedId = encodeURIComponent(projectId ?? '')
+  return (
+    <RemoteData<ProjectRecord> key={`proj:${projectId}`} path={`projects/${encodedId}`} missing={<NotFoundPage project connected />}>
+      {(project) => (
+        <RemoteData<MeasurementRecord[]> key={`meas:${projectId}:${revision}`} path={`projects/${encodedId}/measurements`}>
+          {(measurements) => (
+            <RemoteData<QuantityItemRecord[]> key={`qty:${projectId}:${revision}`} path={`projects/${encodedId}/quantities`}>
+              {(quantities) => (
+                <RemoteData<ObservationRecord[]> key={`obs:${projectId}`} path={`projects/${encodedId}/observations`}>
+                  {(observations) => (
+                    <QuantitiesPage
+                      project={project}
+                      measurements={measurements}
+                      quantities={quantities}
+                      observations={observations}
+                      onRefresh={() => setRevision((r) => r + 1)}
+                    />
+                  )}
+                </RemoteData>
+              )}
+            </RemoteData>
+          )}
+        </RemoteData>
+      )}
+    </RemoteData>
+  )
+}
+
+function ConnectedCosts() {
+  const { projectId } = useParams()
+  const [revision, setRevision] = useState(0)
+  const encodedId = encodeURIComponent(projectId ?? '')
+  return (
+    <RemoteData<ProjectRecord> key={`proj:${projectId}`} path={`projects/${encodedId}`} missing={<NotFoundPage project connected />}>
+      {(project) => (
+        <RemoteData<ProjectCostsResponse> key={`costs:${projectId}:${revision}`} path={`projects/${encodedId}/costs`}>
+          {(costs) => (
+            <RemoteData<QuantityItemRecord[]> key={`qty:${projectId}:${revision}`} path={`projects/${encodedId}/quantities`}>
+              {(quantities) => (
+                <CostsPage
+                  project={project}
+                  costs={costs}
+                  quantities={quantities}
+                  onRefresh={() => setRevision((r) => r + 1)}
+                />
+              )}
+            </RemoteData>
+          )}
+        </RemoteData>
+      )}
+    </RemoteData>
+  )
+}
+
 export function ConnectedApp() {
   const [user, setUser] = useState<Person | null>()
   const [error, setError] = useState('')
@@ -120,7 +181,12 @@ export function ConnectedApp() {
     try { await api('logout', 'POST', {}); setError(''); setUser(null) }
     catch (err) { if (!(err instanceof ApiError && err.status === 401)) setError(errorMessage(err)) }
   }
-  return <AppShell connected actions={user && <button className="button-link" onClick={logout}>تسجيل الخروج</button>}>
+  return <AppShell connected actions={user && (
+    <div className="header-actions">
+      <Link className="button-secondary compact-btn" to="/calculator">الحاسبة الهندسية</Link>
+      <button className="button-link" onClick={logout}>تسجيل الخروج</button>
+    </div>
+  )}>
     {error && <section className="error-banner" role="alert"><p>{error}</p>
       <button className="button-link" type="button" onClick={() => { setError(''); setAttempt(attempt + 1) }}>إعادة المحاولة</button>
     </section>}
@@ -129,6 +195,8 @@ export function ConnectedApp() {
     {user && <Routes key={user.id}>
       <Route path="/" element={<RemoteData<ProjectRecord[]> path="projects">{projects =>
         <ProjectsPage projects={projects} supervisor={user} connected />}</RemoteData>} />
+      <Route path="/calculator" element={<RemoteData<ProjectRecord[]> path="projects">{projects =>
+        <CalculatorPage projects={projects} />}</RemoteData>} />
       <Route path="/projects/new" element={<RemoteData<FileChoice[]> path="project-files">{files =>
         <CreateProject user={user} files={files} />}</RemoteData>} />
       <Route path="/projects/:projectId" element={<ConnectedDetail user={user} />} />
@@ -136,6 +204,8 @@ export function ConnectedApp() {
       <Route path="/projects/:projectId/daily-followup/:visitId" element={<ConnectedDailyFollowUp user={user} />} />
       <Route path="/projects/:projectId/visits" element={<ConnectedVisits />} />
       <Route path="/projects/:projectId/observations" element={<ConnectedObservations user={user} />} />
+      <Route path="/projects/:projectId/quantities" element={<ConnectedQuantities />} />
+      <Route path="/projects/:projectId/costs" element={<ConnectedCosts />} />
       <Route path="*" element={<NotFoundPage connected />} />
     </Routes>}
   </AppShell>

@@ -1,5 +1,6 @@
 @import './projects.css';
 @import './field.css';
+@import './quantities.css';
 
 :root {
   font-family: Tahoma, Arial, sans-serif;
@@ -34,7 +35,7 @@ svg { flex-shrink: 0; vertical-align: middle; }
 main:focus { outline: none; }
 .container { width: min(1200px, calc(100% - 32px)); margin-inline: auto; }
 .site-header { background: var(--color-surface); border-block-end: 1px solid var(--color-border); }
-.header-content { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 96px; }
+.header-content { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; min-height: 96px; padding-block: 10px; }
 .brand { display: inline-flex; gap: 12px; align-items: center; min-height: 48px; }
 .brand-mark { display: grid; place-items: center; inline-size: 48px; block-size: 48px; background: var(--color-primary); color: #fff; border-radius: 14px 14px 4px 14px; }
 .brand-mark svg { width: 30px; height: 30px; }

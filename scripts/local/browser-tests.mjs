@@ -26,7 +26,7 @@ try {
     E2E_OWN_PROJECT: sample.projectIds.get('demo-project-01'),
     E2E_READONLY_PROJECT: sample.projectIds.get('demo-project-05') }
   // The original suite asserts exact fixture counts. Run it before tests that add projects.
-  for (const specs of [['projects.spec.ts','network-preview.spec.ts'], ['connected.spec.ts','field.spec.ts']]) {
+  for (const specs of [['projects.spec.ts','network-preview.spec.ts'], ['connected.spec.ts','field.spec.ts','quantities.spec.ts']]) {
     const child = spawn(process.execPath, ['node_modules/@playwright/test/cli.js','test',...specs], { stdio: 'inherit', env })
     const [code] = await once(child, 'exit')
     if (code !== 0) throw new Error('Browser tests failed')

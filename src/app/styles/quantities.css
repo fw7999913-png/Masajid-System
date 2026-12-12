@@ -1,0 +1,90 @@
+.header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.calc-result-box {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 18px;
+  border-radius: 14px;
+  background: #f2f7f1;
+  border: 1px solid #bfd1c1;
+}
+.calc-result-primary {
+  font-size: clamp(1.4rem, 4vw, 1.9rem);
+  font-weight: bold;
+  color: var(--color-primary);
+}
+.calc-result-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  color: var(--color-muted);
+  font-size: .9rem;
+}
+
+.openings-list {
+  display: grid;
+  gap: 12px;
+}
+.opening-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--color-border);
+  background: #f9fbf8;
+}
+
+.cost-summary-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.cost-card {
+  background: #fff;
+  border: 1px solid #c7d3c9;
+  border-radius: 14px;
+  padding: 18px;
+  display: grid;
+  gap: 6px;
+}
+.cost-card--estimated { border-inline-start: 4px solid #2b6777; }
+.cost-card--actual { border-inline-start: 4px solid #123f36; }
+.cost-card--variance { border-inline-start: 4px solid #8a5a00; background: #fcfaf4; }
+.cost-card-value { font-size: 1.5rem; font-weight: bold; color: var(--color-primary); }
+.cost-card-note { font-size: .85rem; color: var(--color-muted); }
+
+.status-pill--saving { background: #e2f2e8; color: #124d2f; border: 1px solid #9fd0b2; }
+.status-pill--overrun { background: #fdecea; color: #8c2618; border: 1px solid #e0a79f; }
+.status-pill--on_budget { background: #e3effa; color: #164978; border: 1px solid #a9cbe8; }
+.status-pill--incomplete { background: #fff3d6; color: #744d00; border: 1px solid #e6c67c; }
+.status-pill--no_comparison { background: #eef2ee; color: #43554b; border: 1px solid #c6d2c8; }
+
+.status-pill--estimated { background: #e6f2f5; color: #1c4e5c; }
+.status-pill--actual { background: #eaf1ea; color: #123f36; }
+.status-pill--pending { background: #fff3d6; color: #744d00; }
+.status-pill--verified { background: #e3effa; color: #164978; }
+.status-pill--approved { background: #e2f2e8; color: #124d2f; }
+
+.dimension-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.section-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+}
+
+@media (min-width: 640px) {
+  .opening-row { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: end; }
+  .cost-summary-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

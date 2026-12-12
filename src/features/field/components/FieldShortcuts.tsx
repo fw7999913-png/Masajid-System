@@ -80,6 +80,15 @@ export function FieldShortcuts({ project }: { project: ProjectRecord }) {
           <Icon name="arrow" />
         </Link>
 
+        <Link className="shortcut-card" to={`${base}/reports`}>
+          <span className="shortcut-icon"><Icon name="report" /></span>
+          <span className="shortcut-body">
+            <strong>التقارير</strong>
+            <span>تصدير تقارير PDF وExcel رسمية بشعار الجمعية</span>
+          </span>
+          <Icon name="arrow" />
+        </Link>
+
         <Link className="shortcut-card" to={`/calculator?projectId=${encodeURIComponent(project.id)}`}>
           <span className="shortcut-icon"><Icon name="calculator" /></span>
           <span className="shortcut-body">
@@ -93,7 +102,7 @@ export function FieldShortcuts({ project }: { project: ProjectRecord }) {
       <p className="upcoming-note">
         <Icon name="info" />
         <span>
-          <strong>أقسام قادمة (غير متاحة في هذه المرحلة):</strong> المهام المتقدمة، تقارير Excel وPDF، الأرشفة والمزامنة، والدروس المستفادة.
+          <strong>أقسام قادمة (غير متاحة في هذه المرحلة):</strong> المهام المتقدمة، الأرشفة والمزامنة مع الكمبيوتر، والدروس المستفادة.
         </span>
       </p>
     </section>

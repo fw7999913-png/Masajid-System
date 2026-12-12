@@ -5,6 +5,7 @@ import pg from 'pg'
 import { createServer, preview } from 'vite'
 import { createApi } from '../../server/http/api.ts'
 import { assertRuntimeRole } from '../../server/data/session.ts'
+import { closePdfRenderer } from '../../server/services/reports/pdfRenderer.ts'
 import { LocalDiskStorageAdapter } from '../../server/storage/localStorage.ts'
 
 export async function localWeb(runtimeURL, built, port, storageDir = path.resolve('.local-data/attachments')) {
@@ -25,6 +26,7 @@ export async function localWeb(runtimeURL, built, port, storageDir = path.resolv
     if (web) await web.close()
     api.closeAllConnections()
     await new Promise(resolve => api.close(resolve))
+    await closePdfRenderer()
     await pool.end()
   }
   try {

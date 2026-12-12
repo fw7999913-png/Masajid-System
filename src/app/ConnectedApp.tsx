@@ -14,6 +14,7 @@ import { FormSubmissionPage } from '../features/forms/pages/FormSubmissionPage'
 import { CalculatorPage } from '../features/quantities/pages/CalculatorPage'
 import { CostsPage } from '../features/quantities/pages/CostsPage'
 import { QuantitiesPage } from '../features/quantities/pages/QuantitiesPage'
+import { ReportsPage } from '../features/reports/pages/ReportsPage'
 import { ProjectsPage } from '../features/projects/pages/ProjectsPage'
 import { ProjectPage } from '../features/projects/pages/ProjectPage'
 import { EditProject } from '../features/projects/pages/EditProject'
@@ -262,6 +263,26 @@ function ConnectedEditFormSubmission({ user }: { user: Person }) {
   )
 }
 
+function ConnectedReports() {
+  const { projectId } = useParams()
+  const encodedId = encodeURIComponent(projectId ?? '')
+  return (
+    <RemoteData<ProjectRecord> key={`proj:${projectId}`} path={`projects/${encodedId}`} missing={<NotFoundPage project connected />}>
+      {(project) => (
+        <RemoteData<VisitRecord[]> key={`visits:${projectId}`} path={`projects/${encodedId}/visits`}>
+          {(visits) => (
+            <RemoteData<ProjectFormsCatalogResponse> key={`forms:${projectId}`} path={`projects/${encodedId}/forms`}>
+              {(formsCatalog) => (
+                <ReportsPage project={project} visits={visits} formsCatalog={formsCatalog} />
+              )}
+            </RemoteData>
+          )}
+        </RemoteData>
+      )}
+    </RemoteData>
+  )
+}
+
 export function ConnectedApp() {
   const [user, setUser] = useState<Person | null>()
   const [error, setError] = useState('')
@@ -308,6 +329,7 @@ export function ConnectedApp() {
       <Route path="/projects/:projectId/forms/submissions/:submissionId" element={<ConnectedEditFormSubmission user={user} />} />
       <Route path="/projects/:projectId/quantities" element={<ConnectedQuantities />} />
       <Route path="/projects/:projectId/costs" element={<ConnectedCosts />} />
+      <Route path="/projects/:projectId/reports" element={<ConnectedReports />} />
       <Route path="*" element={<NotFoundPage connected />} />
     </Routes>}
   </AppShell>

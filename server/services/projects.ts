@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from 'pg'
 import { ids, inputObject, text, uuid, ValidationError } from '../contracts/validation.ts'
 import { requirePermission } from '../domain/authorization.ts'
+import { NotFoundError } from '../domain/errors.ts'
 import { withActor, type TrustedSession } from '../data/session.ts'
 
 import { projectRecords } from '../data/projectRecords.ts'
@@ -89,14 +90,13 @@ export class ProjectService {
     await withActor(this.pool,session,async (db) => {
       await permission(db,'edit',id)
       const result = await db.query('UPDATE app.observations SET description=$1 WHERE id=$2',[description,id])
-      if (result.rowCount !== 1) throw new Error('Observation not found')
+      if (result.rowCount !== 1) throw new NotFoundError('Observation not found')
     })
   }
   async transfer(session: TrustedSession, input: unknown): Promise<void> {
-    const data = inputObject(input,['projectId','targetId','targetMosqueId','reason','convertToShared'])
+    const data = inputObject(input,['projectId','targetId','targetMosqueId','reason'])
     const project = uuid(data.projectId,'projectId'), target = uuid(data.targetId,'targetId'), targetMosque = uuid(data.targetMosqueId,'targetMosqueId'), reason = text(data.reason,'reason',1000)
-    if (data.convertToShared !== undefined && typeof data.convertToShared !== 'boolean') throw new ValidationError('Invalid conversion flag')
-    await withActor(this.pool,session,async (db) => { await permission(db,'admin'); await db.query('SELECT app.transfer_project($1,$2,$3,$4,$5)',[project,target,reason,targetMosque,data.convertToShared ?? false]) })
+    await withActor(this.pool,session,async (db) => { await permission(db,'admin'); await db.query('SELECT app.transfer_project($1,$2,$3,$4)',[project,target,reason,targetMosque]) })
   }
   async addCoSupervisor(session: TrustedSession, input: unknown): Promise<void> {
     const data = inputObject(input,['projectId','targetId','targetMosqueId','convertToShared'])

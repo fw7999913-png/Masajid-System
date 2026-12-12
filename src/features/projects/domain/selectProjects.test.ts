@@ -46,6 +46,10 @@ describe('project views and identity', () => {
   it.each([
     ['الوُضُوء', ['demo-project-01']],
     ['  إلانارة ', ['demo-project-04']],
+    ['الرحمه', ['demo-project-03']],
+    ['الاناره الداخليه', ['demo-project-04']],
+    ['الهدي', ['demo-project-05']],
+    ['الداخلىة', ['demo-project-04']],
     ['المنطقة ب', ['demo-project-02']],
     ['المشرف الثالث', ['demo-project-04', 'demo-project-06']],
     ['لا يوجد', []],

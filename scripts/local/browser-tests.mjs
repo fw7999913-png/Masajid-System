@@ -1,3 +1,4 @@
+import './check-node.mjs'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { networkInterfaces } from 'node:os'

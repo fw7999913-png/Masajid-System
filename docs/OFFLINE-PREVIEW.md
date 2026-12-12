@@ -16,7 +16,7 @@
 
 البديل من GitHub بعد توفر فرع المراجعة على المستودع:
 
-1. افتح مستودع `fw7999913-png/Masajid-System` واختر الفرع `feat/phase-1-projects-ui`.
+1. افتح مستودع `fw7999913-png/Masajid-System` واختر الفرع `main`.
 2. افتح `Masajid-Preview.html` في جذر الملفات.
 3. اضغط **Download raw file**، أو افتح **Raw** واحفظ محتوى الملف الأصلي باسم `Masajid-Preview.html`. لا تحفظ صفحة عرض الملف في GitHub.
 4. إذا تعذر تنزيل ملف واحد، نزّل **Code → Download ZIP** للفرع واستخرج `Masajid-Preview.html` فقط؛ لا تحتاج بقية الملفات لتشغيله.

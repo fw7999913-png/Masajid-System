@@ -4,7 +4,8 @@ import { isProjectSupervisor } from './projectMembership'
 // Normalize search input only. Preserve the original display names and project IDs.
 function normalizeSearch(value: string): string {
   return value.normalize('NFKC').replace(/[\u064B-\u065F\u0670\u0640]/g, '')
-    .replace(/[أإآ]/g, 'ا').trim().toLocaleLowerCase('ar')
+    .replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')
+    .trim().toLocaleLowerCase('ar')
 }
 
 export function selectProjects(

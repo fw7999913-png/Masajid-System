@@ -13,7 +13,7 @@ export function ProjectCard({ project }: { project: Project }) {
       </div>
       <p className="mosque-name">{project.mosqueName}</p>
       <h3 id={`title-${project.id}`}>{project.name}</h3>
-      <p className="project-area"><Icon name="pin" />{project.area}</p>
+      {project.area.trim() && <p className="project-area"><Icon name="pin" />{project.area}</p>}
       <div className="card-supervisors">
         <span className="field-label">{project.supervisors.length > 1 ? 'المشرفون المسؤولون' : 'المشرف المسؤول'}</span>
         <p><Icon name="user" />{project.supervisors.map((supervisor) => supervisor.name).join('، ')}</p>

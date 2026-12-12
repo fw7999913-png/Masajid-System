@@ -64,6 +64,8 @@ describe('PostgreSQL and service authorization', () => {
   })
   it('transfers responsibility, preserves authorship, and removes only the previous supervisor assignment', async () => {
     const before = await owner.query('SELECT created_by,created_by_name,created_at FROM app.observations WHERE id=$1',[observation])
+    await expect(service.transfer(person(admin),{projectId:independent,targetId:sup2,targetMosqueId:mosque2,reason:'تجريبي',convertToShared:true})).rejects.toBeInstanceOf(ValidationError)
+    await expect(as(admin,db=>db.query('SELECT app.transfer_project($1,$2,$3,$4,$5)',[independent,sup2,'تجريبي',mosque2,true]))).rejects.toMatchObject({code:'42883'})
     await expect(service.transfer(person(sup1),{projectId:independent,targetId:sup2,targetMosqueId:mosque2,reason:'تجريبي'})).rejects.toBeInstanceOf(ForbiddenError)
     await service.transfer(person(admin),{projectId:independent,targetId:sup2,targetMosqueId:mosque2,reason:'اختبار النقل'})
     await expect(as(sup1,db=>db.query("UPDATE app.projects SET name='مرفوض' WHERE id=$1",[independent])).then(r=>r.rowCount)).resolves.toBe(0)

@@ -92,4 +92,17 @@ describe('projects UI', () => {
     expect(screen.getByRole('tab', { name: /مشاريعي/ })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getAllByRole('article')).toHaveLength(4)
   })
+
+  it('hides the location area when empty on cards and project details', () => {
+    const project = {
+      id: 'no-area', name: 'مشروع بلا موقع', mosqueName: 'مسجد تجريبي',
+      area: '   ', type: 'independent' as const, supervisors: [{ id: 'demo-supervisor-1', name: 'المشرف الأول' }],
+    }
+    const repository: ProjectRepository = { list: () => [project], findById: (id) => id === project.id ? project : undefined }
+    const { container, unmount } = renderApp('/', repository)
+    expect(container.querySelector('.project-area')).toBeNull()
+    unmount()
+    const detail = renderApp('/projects/no-area', repository)
+    expect(detail.container.querySelector('.project-area')).toBeNull()
+  })
 })

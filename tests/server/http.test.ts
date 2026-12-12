@@ -118,6 +118,12 @@ describe('HTTP sessions, permissions and PostgreSQL', () => {
     }
     const edit = { name: 'أعمال الصيانة', status: 'active' }
     expect((await request('projects/' + id, 'PATCH', third.cookie, edit)).status).toBe(403)
+    const badPatch = await request('projects/' + id, 'PATCH', second.cookie, { name: '   ', status: 'active' })
+    expect(badPatch.status).toBe(400)
+    expect((await badPatch.json() as { message: string }).message).toBe('تحقق من صحة اسم المشروع وحالته.')
+    const badId = await request('projects/not-a-uuid', 'GET', second.cookie)
+    expect(badId.status).toBe(400)
+    expect((await badId.json() as { message: string }).message).toBe('معرّف المشروع غير صالح.')
     expect((await request('projects/' + id, 'PATCH', second.cookie, edit)).status).toBe(204)
     expect((await owner.query('SELECT name,status FROM app.projects WHERE id=$1', [id])).rows[0]).toEqual(edit)
   })

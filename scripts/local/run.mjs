@@ -1,3 +1,4 @@
+import './check-node.mjs'
 import { once } from 'node:events'
 import { initializeAccounts } from './accounts.mjs'
 import { localDatabase } from './database.mjs'

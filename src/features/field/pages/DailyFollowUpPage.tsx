@@ -13,6 +13,7 @@ import { Icon } from '../../../shared/components/Icon'
 import { api, errorMessage, uploadAttachmentFile } from '../../../shared/lib/api'
 import { formatSaudiDateTime, fromRiyadhInputValue, toRiyadhInputValue } from '../../../shared/lib/formatDateTime'
 import { formatNumber } from '../../../shared/lib/formatNumber'
+import { copyTextToClipboard, formatVisitWhatsAppSummary } from '../../../shared/lib/whatsappSummary'
 import { ObservationItemCard } from '../components/ObservationItemCard'
 import { PhotoAttachments } from '../components/PhotoAttachments'
 import { createRequestId, observationStatusLabels } from '../domain/observationStatus'
@@ -652,6 +653,7 @@ export function DailyFollowUpPage({
 
       <section className="detail-panel field-stack" aria-labelledby="previous-followups-title">
         <h2 id="previous-followups-title">المتابعات اليومية السابقة ({formatNumber(visits.length)})</h2>
+        {visitNotice && <p className="success-banner" role="status">{visitNotice}</p>}
         {visits.length > 0 ? (
           <div className="field-stack">
             {visits.map((visit) => {
@@ -674,6 +676,17 @@ export function DailyFollowUpPage({
                     <Link className="button-secondary compact-btn" to={`${base}/daily-followup/${encodeURIComponent(visit.id)}`}>
                       {visit.canEdit ? 'استكمال / تعديل المتابعة' : 'عرض المتابعة'}
                     </Link>
+                    <button
+                      type="button"
+                      className="button-secondary compact-btn"
+                      onClick={async () => {
+                        const ok = await copyTextToClipboard(formatVisitWhatsAppSummary(project, visit))
+                        if (ok) setVisitNotice('تم نسخ الملخص للواتساب')
+                      }}
+                    >
+                      <Icon name="copy" />
+                      <span>نسخ للواتساب</span>
+                    </button>
                   </div>
                 </article>
               )

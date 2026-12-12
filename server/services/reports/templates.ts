@@ -1,5 +1,6 @@
 // Modular official report templates (HTML for A4 PDF + structured worksheets for RTL .xlsx)
 // separated from data loading so institutional templates can be refined independently later.
+import type { ProjectDefectRecord } from '../../../shared/defects.ts'
 import type { AttachmentRecord, ObservationRecord, ObservationStatus, VisitRecord } from '../../../shared/field.ts'
 import type {
   FormFieldDefinition,
@@ -25,6 +26,7 @@ import {
   escapeHtml,
   formatSaudiDateTimeServer,
   wrapOfficialHtmlDocument,
+  type EmbeddedSignatureBox,
 } from './pdfRenderer.ts'
 import type { XlsxRow, XlsxSheet, XlsxStyleId } from './xlsxBuilder.ts'
 
@@ -243,6 +245,7 @@ export interface FormSubmissionReportInput {
   submission: FormSubmissionRecord
   customization: ProjectFormCustomization | null
   photos: Map<string, EmbeddedPhoto>
+  embeddedSignatures?: EmbeddedSignatureBox[]
   generatedByName: string
   generatedAtIso: string
 }
@@ -313,12 +316,29 @@ export function buildFormSubmissionPdfHtml(input: FormSubmissionReportInput): st
           .filter((p): p is EmbeddedPhoto => Boolean(p))
 
         if (fieldPhotos.length > 0) {
-          organizedPhotosHtmlParts.push(
-            `<div class="photo-group"><div class="sub-title">${escapeHtml(sec.title)}${sec.repeatable ? ` — ${escapeHtml(inst.label)}` : ''} · البند: ${escapeHtml(field.label)}</div>`
-              + `<div class="photo-grid">${fieldPhotos
-                .map((p) => renderPhotoCardHtml(p, `${field.label}${sec.repeatable ? ` (${inst.label})` : ''}`))
-                .join('')}</div></div>`,
-          )
+          const beforeList = fieldPhotos.filter((p) => p.attachment.photoRole !== 'after')
+          const afterList = fieldPhotos.filter((p) => p.attachment.photoRole === 'after')
+          const titleLine = `${escapeHtml(sec.title)}${sec.repeatable ? ` — ${escapeHtml(inst.label)}` : ''} · البند: ${escapeHtml(field.label)}`
+          if (beforeList.length > 0 && afterList.length > 0) {
+            organizedPhotosHtmlParts.push(
+              `<div class="photo-group"><div class="sub-title">${titleLine} (مقارنة قبل / بعد)</div>`
+                + `<div class="before-after-grid">`
+                + `<div class="before-after-col"><span class="before-after-tag before-after-tag--before">قبل الإصلاح</span>${beforeList
+                  .map((p) => renderPhotoCardHtml(p, `قبل — ${field.label}`))
+                  .join('')}</div>`
+                + `<div class="before-after-col"><span class="before-after-tag before-after-tag--after">بعد الإصلاح</span>${afterList
+                  .map((p) => renderPhotoCardHtml(p, `بعد — ${field.label}`))
+                  .join('')}</div>`
+                + `</div></div>`,
+            )
+          } else {
+            organizedPhotosHtmlParts.push(
+              `<div class="photo-group"><div class="sub-title">${titleLine}</div>`
+                + `<div class="photo-grid">${fieldPhotos
+                  .map((p) => renderPhotoCardHtml(p, `${field.label}${sec.repeatable ? ` (${inst.label})` : ''}`))
+                  .join('')}</div></div>`,
+            )
+          }
         }
 
         const valCell = formatted.badgeClass
@@ -414,6 +434,7 @@ export function buildFormSubmissionPdfHtml(input: FormSubmissionReportInput): st
     bodyHtml,
     showSignature: true,
     signatureSupervisorName: submission.createdByName,
+    embeddedSignatures: input.embeddedSignatures,
   })
 }
 
@@ -1233,3 +1254,113 @@ export function buildExecutiveSummaryXlsxSheets(input: ExecutiveSummaryInput): X
     { name: 'ملخص التكاليف', columns: [12, 22, 22, 30, 20], rows: costRows },
   ]
 }
+
+// =========================================================================
+// 5. Contractor Defects & Before/After Report (PDF — strictly ZERO costs/prices)
+// =========================================================================
+export interface DefectsContractorReportInput {
+  project: ProjectRecord
+  defects: ProjectDefectRecord[]
+  photos: Map<string, EmbeddedPhoto>
+  onlyOpen?: boolean
+  generatedByName: string
+  generatedAtIso: string
+}
+
+export function buildDefectsContractorPdfHtml(input: DefectsContractorReportInput): string {
+  const { project, photos, onlyOpen } = input
+  const filtered = onlyOpen ? input.defects.filter((d) => d.status === 'open') : input.defects
+  const openCount = filtered.filter((d) => d.status === 'open').length
+  const resolvedCount = filtered.filter((d) => d.status === 'resolved').length
+  const withBeforeAfter = filtered.filter((d) => d.beforePhotos.length > 0 && d.afterPhotos.length > 0).length
+
+  const summaryRows =
+    filtered.length === 0
+      ? '<tr><td colspan="5">لا توجد عيوب أو ملاحظات مطلوبة للمعالجة حاليًا.</td></tr>'
+      : filtered
+          .map((d, idx) => {
+            const stBadge = d.status === 'resolved'
+              ? '<span class="badge badge-done">تمت المعالجة</span>'
+              : '<span class="badge badge-fix">مفتوحة — مطلوبة للمعالجة</span>'
+            return `<tr>
+              <td class="nowrap"><strong>${idx + 1}</strong></td>
+              <td><strong>${escapeHtml(d.title)}</strong>${d.notes ? `<div style="font-size:8pt;color:#465d56;margin-top:2px">${escapeHtml(d.notes)}</div>` : ''}</td>
+              <td class="nowrap">${escapeHtml(d.sourceBadge)}</td>
+              <td>${escapeHtml(d.location ?? '—')}</td>
+              <td class="nowrap">${stBadge}</td>
+            </tr>`
+          })
+          .join('')
+
+  const detailBlocks = filtered
+    .map((d, idx) => {
+      const beforeCards = d.beforePhotos
+        .map((a) => photos.get(a.id))
+        .filter((p): p is EmbeddedPhoto => Boolean(p))
+      const afterCards = d.afterPhotos
+        .map((a) => photos.get(a.id))
+        .filter((p): p is EmbeddedPhoto => Boolean(p))
+
+      let photosHtml = ''
+      if (beforeCards.length > 0 && afterCards.length > 0) {
+        photosHtml = `<div class="before-after-grid">
+          <div class="before-after-col">
+            <span class="before-after-tag before-after-tag--before">قبل الإصلاح</span>
+            ${beforeCards.map((p) => renderPhotoCardHtml(p, `قبل — ${d.title}`)).join('')}
+          </div>
+          <div class="before-after-col">
+            <span class="before-after-tag before-after-tag--after">بعد الإصلاح</span>
+            ${afterCards.map((p) => renderPhotoCardHtml(p, `بعد — ${d.title}`)).join('')}
+          </div>
+        </div>`
+      } else if (beforeCards.length > 0) {
+        photosHtml = `<div class="photo-grid">${beforeCards.map((p) => renderPhotoCardHtml(p, `توثيق العيب — ${d.title}`)).join('')}</div>`
+      } else if (afterCards.length > 0) {
+        photosHtml = `<div class="photo-grid">${afterCards.map((p) => renderPhotoCardHtml(p, `بعد الإصلاح — ${d.title}`)).join('')}</div>`
+      }
+
+      if (!photosHtml && !d.resolutionNotes) return ''
+
+      return `<div class="photo-group">
+        <div class="sub-title">${idx + 1}. ${escapeHtml(d.title)} · ${escapeHtml(d.sourceBadge)}${d.location ? ` — ${escapeHtml(d.location)}` : ''}</div>
+        ${d.resolutionNotes ? `<div class="note-box"><strong>ملاحظة الإصلاح:</strong> ${escapeHtml(d.resolutionNotes)}${d.resolvedByName ? ` — (${escapeHtml(d.resolvedByName)}${d.resolvedAt ? ` · ${escapeHtml(formatSaudiDateTimeServer(d.resolvedAt))}` : ''})` : ''}</div>` : ''}
+        ${photosHtml}
+      </div>`
+    })
+    .filter(Boolean)
+    .join('')
+
+  const bodyHtml = `
+    <div class="note-box">
+      <strong>ملاحظة للمقاول:</strong> يقتصر هذا التقرير على الملاحظات والعيوب الميدانية المطلوبة للمعالجة ومواقعها وصور التوثيق (قبل / بعد) دون أي بيانات مالية.
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi-card"><div class="kpi-label">إجمالي البنود بالتقرير</div><div class="kpi-val">${filtered.length}</div></div>
+      <div class="kpi-card"><div class="kpi-label">مفتوحة للمعالجة</div><div class="kpi-val">${openCount}</div></div>
+      <div class="kpi-card"><div class="kpi-label">تمت المعالجة</div><div class="kpi-val">${resolvedCount}</div></div>
+      <div class="kpi-card"><div class="kpi-label">مقارنات قبل / بعد</div><div class="kpi-val">${withBeforeAfter}</div></div>
+    </div>
+
+    <section class="section-block">
+      <h2 class="section-title">قائمة العيوب والملاحظات (${filtered.length})</h2>
+      <table>
+        <thead><tr><th>#</th><th>وصف العيب / البند</th><th>المصدر</th><th>الموقع</th><th>الحالة</th></tr></thead>
+        <tbody>${summaryRows}</tbody>
+      </table>
+    </section>
+
+    ${detailBlocks ? `<section class="section-block"><h2 class="section-title">التوثيق المصوّر ومقارنة قبل / بعد</h2>${detailBlocks}</section>` : ''}
+  `
+
+  return wrapOfficialHtmlDocument({
+    ...projectBaseMeta(project),
+    reportTitle: 'تقرير العيوب والملاحظات للمقاول',
+    reportSubtitle: onlyOpen ? 'العيوب المفتوحة المطلوبة للمعالجة فقط' : 'قائمة العيوب الشاملة مع صور قبل / بعد',
+    generatedByName: input.generatedByName,
+    generatedAtIso: input.generatedAtIso,
+    bodyHtml,
+    showSignature: true,
+  })
+}
+

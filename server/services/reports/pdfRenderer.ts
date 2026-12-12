@@ -1,16 +1,16 @@
-// Self-contained A4 Arabic RTL PDF renderer using local bundled DejaVuSans Arabic fonts,
+// Self-contained A4 Arabic RTL PDF renderer using local bundled IBM Plex Sans Arabic fonts,
 // local جمعية عمارة بيوت الله logo, and headless Chromium/Edge printToPDF with zero external network calls.
 import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import type { Browser } from 'playwright-core'
 
 const logoPath = fileURLToPath(new URL('../../../src/assets/association-logo.png', import.meta.url))
-const fontRegularPath = fileURLToPath(new URL('../../assets/fonts/DejaVuSans.ttf', import.meta.url))
-const fontBoldPath = fileURLToPath(new URL('../../assets/fonts/DejaVuSans-Bold.ttf', import.meta.url))
+const fontRegularPath = fileURLToPath(new URL('../../assets/fonts/IBMPlexSansArabic-Regular.ttf', import.meta.url))
+const fontBoldPath = fileURLToPath(new URL('../../assets/fonts/IBMPlexSansArabic-Bold.ttf', import.meta.url))
 
 let cachedAssets: { logoDataUri: string; fontRegularB64: string; fontBoldB64: string } | null = null
 
-function getEmbeddedAssets() {
+export function getEmbeddedPdfAssets() {
   if (!cachedAssets) {
     cachedAssets = {
       logoDataUri: `data:image/png;base64,${readFileSync(logoPath).toString('base64')}`,
@@ -58,6 +58,14 @@ export function formatSaudiDateOnly(iso: string | Date): string {
   }).format(date)
 }
 
+export interface EmbeddedSignatureBox {
+  signerRoleLabel: string
+  signerName: string
+  signerTitle?: string
+  signedAtIso: string
+  dataUri: string | null
+}
+
 export interface OfficialDocumentOptions {
   reportTitle: string
   reportSubtitle?: string
@@ -73,10 +81,11 @@ export interface OfficialDocumentOptions {
   bodyHtml: string
   showSignature?: boolean
   signatureSupervisorName?: string
+  embeddedSignatures?: readonly EmbeddedSignatureBox[]
 }
 
 export function wrapOfficialHtmlDocument(opts: OfficialDocumentOptions): string {
-  const assets = getEmbeddedAssets()
+  const assets = getEmbeddedPdfAssets()
   const metaItems: Array<{ label: string; value: string }> = [
     { label: 'اسم المسجد', value: opts.mosqueName },
     { label: 'اسم المشروع', value: opts.projectName },
@@ -94,11 +103,30 @@ export function wrapOfficialHtmlDocument(opts: OfficialDocumentOptions): string 
     )
     .join('')
 
-  const signatureHtml = opts.showSignature
-    ? `<section class="signature-section">
-        <h3 class="section-title">الاعتماد والتوقيع</h3>
-        <div class="sig-grid">
-          <div class="sig-box">
+  const sigList = opts.embeddedSignatures ?? []
+  let signatureHtml = ''
+  if (opts.showSignature || sigList.length > 0) {
+    const sigBoxesHtml =
+      sigList.length > 0
+        ? sigList
+            .map(
+              (sig) => `<div class="sig-box">
+                <div class="sig-role">${escapeHtml(sig.signerRoleLabel)}${sig.signerTitle ? ` — ${escapeHtml(sig.signerTitle)}` : ''}</div>
+                <div class="sig-name">${escapeHtml(sig.signerName)}</div>
+                ${sig.dataUri ? `<img class="sig-image" src="${sig.dataUri}" alt="توقيع ${escapeHtml(sig.signerName)}" />` : '<div class="sig-line">التوقيع: (تم الاعتماد)</div>'}
+                <div class="sig-line">تاريخ التوقيع: ${escapeHtml(formatSaudiDateTimeServer(sig.signedAtIso))}</div>
+              </div>`,
+            )
+            .join('')
+          + (sigList.length === 1
+            ? `<div class="sig-box">
+                <div class="sig-role">مدير المشاريع / الاعتماد</div>
+                <div class="sig-name">جمعية عمارة بيوت الله</div>
+                <div class="sig-line">التوقيع: ...........................................</div>
+                <div class="sig-line">التاريخ: ........ / ........ / 2026 م</div>
+              </div>`
+            : '')
+        : `<div class="sig-box">
             <div class="sig-role">المشرف الميداني</div>
             <div class="sig-name">${escapeHtml(opts.signatureSupervisorName ?? opts.generatedByName)}</div>
             <div class="sig-line">التوقيع: ...........................................</div>
@@ -109,10 +137,13 @@ export function wrapOfficialHtmlDocument(opts: OfficialDocumentOptions): string 
             <div class="sig-name">جمعية عمارة بيوت الله</div>
             <div class="sig-line">التوقيع: ...........................................</div>
             <div class="sig-line">التاريخ: ........ / ........ / 2026 م</div>
-          </div>
-        </div>
+          </div>`
+
+    signatureHtml = `<section class="signature-section">
+        <h3 class="section-title">الاعتماد والتوقيع</h3>
+        <div class="sig-grid">${sigBoxesHtml}</div>
       </section>`
-    : ''
+  }
 
   return `<!DOCTYPE html>
 <html lang="ar" dir="rtl">
@@ -386,7 +417,42 @@ export function wrapOfficialHtmlDocument(opts: OfficialDocumentOptions): string 
   }
   .sig-role { font-size: 8.5pt; color: #0d7a69; font-weight: 700; }
   .sig-name { font-size: 10pt; font-weight: 700; color: #0a564a; margin: 2px 0 8px; }
+  .sig-image {
+    max-width: 100%;
+    max-height: 76px;
+    object-fit: contain;
+    display: block;
+    margin: 4px 0 6px;
+    background: #ffffff;
+    border: 1px dashed #cbe2db;
+    border-radius: 4px;
+    padding: 3px;
+  }
   .sig-line { font-size: 8.5pt; color: #465d56; margin-top: 6px; }
+  .before-after-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin: 8px 0 12px;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+  .before-after-col {
+    border: 1px solid #c9ddd6;
+    border-radius: 6px;
+    padding: 7px;
+    background: #ffffff;
+  }
+  .before-after-tag {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 10px;
+    font-size: 8pt;
+    font-weight: 700;
+    margin-bottom: 6px;
+  }
+  .before-after-tag--before { background: #fce8e2; color: #7d2912; border: 1px solid #de9b88; }
+  .before-after-tag--after { background: #dff0e5; color: #134a2d; border: 1px solid #79b892; }
   .doc-footer {
     margin-top: 12px;
     padding-top: 6px;
@@ -446,7 +512,7 @@ function findBrowserExecutable(): string | undefined {
 let sharedBrowserPromise: Promise<Browser> | null = null
 let shutdownRegistered = false
 
-async function getPdfBrowser(): Promise<Browser> {
+export async function getPdfBrowser(): Promise<Browser> {
   if (!sharedBrowserPromise) {
     sharedBrowserPromise = (async () => {
       const { chromium } = await import('playwright-core')

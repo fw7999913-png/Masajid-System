@@ -21,7 +21,8 @@
     "test:server": "node scripts/db/test.mjs",
     "typecheck:server": "tsc --project tsconfig.server.json",
     "db:migrate": "node scripts/db/migrate.mjs",
-    "dev:account": "node scripts/local/run.mjs account"
+    "dev:account": "node scripts/local/run.mjs account",
+    "sync:pc": "node scripts/local/sync-pc.mjs"
   },
   "dependencies": {
     "pg": "^8.23.1",

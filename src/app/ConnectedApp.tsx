@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react'
 import { Link, Route, Routes, useParams } from 'react-router'
+import type { ProjectArchiveSummary } from '../../shared/archive'
+import type { ProjectDefectsResponse } from '../../shared/defects'
 import type { ObservationCategory, ObservationRecord, VisitRecord } from '../../shared/field'
 import type { ProjectRecord, FileChoice, Person } from '../../shared/projects'
 import type { FormSubmissionRecord, FormTemplateDetail, ProjectFormsCatalogResponse } from '../../shared/forms'
 import type { MeasurementRecord, ProjectCostsResponse, QuantityItemRecord } from '../../shared/quantities'
+import { ArchivePage } from '../features/archive/pages/ArchivePage'
 import { Login } from '../features/auth/Login'
+import { DefectsPage } from '../features/defects/pages/DefectsPage'
 import { FieldShortcuts } from '../features/field/components/FieldShortcuts'
 import { DailyFollowUpPage } from '../features/field/pages/DailyFollowUpPage'
 import { ObservationsPage } from '../features/field/pages/ObservationsPage'
@@ -15,6 +19,7 @@ import { CalculatorPage } from '../features/quantities/pages/CalculatorPage'
 import { CostsPage } from '../features/quantities/pages/CostsPage'
 import { QuantitiesPage } from '../features/quantities/pages/QuantitiesPage'
 import { ReportsPage } from '../features/reports/pages/ReportsPage'
+import { AccountSettingsPage } from '../features/signatures/pages/AccountSettingsPage'
 import { ProjectsPage } from '../features/projects/pages/ProjectsPage'
 import { ProjectPage } from '../features/projects/pages/ProjectPage'
 import { EditProject } from '../features/projects/pages/EditProject'
@@ -283,6 +288,34 @@ function ConnectedReports() {
   )
 }
 
+function ConnectedDefects() {
+  const { projectId } = useParams()
+  const encodedId = encodeURIComponent(projectId ?? '')
+  return (
+    <RemoteData<ProjectRecord> key={`proj:${projectId}`} path={`projects/${encodedId}`} missing={<NotFoundPage project connected />}>
+      {(project) => (
+        <RemoteData<ProjectDefectsResponse> key={`defects:${projectId}`} path={`projects/${encodedId}/defects`}>
+          {(data) => <DefectsPage project={project} initialData={data} />}
+        </RemoteData>
+      )}
+    </RemoteData>
+  )
+}
+
+function ConnectedArchive() {
+  const { projectId } = useParams()
+  const encodedId = encodeURIComponent(projectId ?? '')
+  return (
+    <RemoteData<ProjectRecord> key={`proj:${projectId}`} path={`projects/${encodedId}`} missing={<NotFoundPage project connected />}>
+      {(project) => (
+        <RemoteData<ProjectArchiveSummary> key={`archive:${projectId}`} path={`projects/${encodedId}/archive/summary`}>
+          {(summary) => <ArchivePage project={project} summary={summary} />}
+        </RemoteData>
+      )}
+    </RemoteData>
+  )
+}
+
 export function ConnectedApp() {
   const [user, setUser] = useState<Person | null>()
   const [error, setError] = useState('')
@@ -304,6 +337,7 @@ export function ConnectedApp() {
   return <AppShell connected actions={user && (
     <div className="header-actions">
       <Link className="button-secondary compact-btn" to="/calculator">الحاسبة الهندسية</Link>
+      <Link className="button-secondary compact-btn" to="/account">إعداداتي</Link>
       <button className="button-link" onClick={logout}>تسجيل الخروج</button>
     </div>
   )}>
@@ -317,6 +351,7 @@ export function ConnectedApp() {
         <ProjectsPage projects={projects} supervisor={user} connected />}</RemoteData>} />
       <Route path="/calculator" element={<RemoteData<ProjectRecord[]> path="projects">{projects =>
         <CalculatorPage projects={projects} />}</RemoteData>} />
+      <Route path="/account" element={<AccountSettingsPage userName={user.name} />} />
       <Route path="/projects/new" element={<RemoteData<FileChoice[]> path="project-files">{files =>
         <CreateProject user={user} files={files} />}</RemoteData>} />
       <Route path="/projects/:projectId" element={<ConnectedDetail user={user} />} />
@@ -329,7 +364,9 @@ export function ConnectedApp() {
       <Route path="/projects/:projectId/forms/submissions/:submissionId" element={<ConnectedEditFormSubmission user={user} />} />
       <Route path="/projects/:projectId/quantities" element={<ConnectedQuantities />} />
       <Route path="/projects/:projectId/costs" element={<ConnectedCosts />} />
+      <Route path="/projects/:projectId/defects" element={<ConnectedDefects />} />
       <Route path="/projects/:projectId/reports" element={<ConnectedReports />} />
+      <Route path="/projects/:projectId/archive" element={<ConnectedArchive />} />
       <Route path="*" element={<NotFoundPage connected />} />
     </Routes>}
   </AppShell>

@@ -6,6 +6,7 @@ import type {
   ObservationCategory,
   ObservationRecord,
   ObservationStatus,
+  PhotoRole,
   VisitRecord,
 } from '../../shared/field.ts'
 import { inputObject, text, uuid, ValidationError } from '../contracts/validation.ts'
@@ -14,9 +15,11 @@ import { ForbiddenError, requirePermission } from '../domain/authorization.ts'
 import { NotFoundError } from '../domain/errors.ts'
 import { createOpaqueStorageKey, sanitizeFilename, validateImageBuffer } from '../storage/imageValidation.ts'
 import type { StorageAdapter } from '../storage/storageAdapter.ts'
+import { applyFieldPhotoWatermark } from './watermark.ts'
 
 const timestampPattern = /^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d{1,6})?)?(?:Z|[+-]\d\d:\d\d)$/
 const validStatuses: readonly ObservationStatus[] = ['open', 'in_progress', 'resolved']
+const validPhotoRoles: readonly PhotoRole[] = ['general', 'before', 'after']
 
 function isoTimestamp(value: unknown, field: string): string {
   if (typeof value !== 'string' || !timestampPattern.test(value) || Number.isNaN(Date.parse(value))) {
@@ -56,6 +59,7 @@ interface AttachmentRow {
   formFieldKey?: string | null
   formContextKey?: string | null
   scopeType: AttachmentScope
+  photoRole?: PhotoRole
   mediaType: AllowedImageMediaType
   byteSize: string | number
   originalFilename: string | null
@@ -76,6 +80,7 @@ function mapAttachment(row: AttachmentRow): AttachmentRecord {
     ...(row.formFieldKey !== undefined ? { formFieldKey: row.formFieldKey } : {}),
     ...(row.formContextKey !== undefined ? { formContextKey: row.formContextKey } : {}),
     scopeType: row.scopeType,
+    photoRole: row.photoRole ?? 'general',
     mediaType: row.mediaType,
     byteSize: Number(row.byteSize),
     originalFilename: row.originalFilename,
@@ -112,7 +117,7 @@ async function selectAttachments(db: PoolClient, projectId: string, visitId: str
   const rows = await db.query<AttachmentRow>(
     `SELECT a.id, a.project_id AS "projectId", a.visit_id AS "visitId", a.observation_id AS "observationId",
       a.form_submission_id AS "formSubmissionId", a.form_field_key AS "formFieldKey", a.form_context_key AS "formContextKey",
-      a.scope_type AS "scopeType", a.media_type AS "mediaType", a.byte_size AS "byteSize",
+      a.scope_type AS "scopeType", a.photo_role AS "photoRole", a.media_type AS "mediaType", a.byte_size AS "byteSize",
       a.original_filename AS "originalFilename", a.caption, a.created_by AS "createdBy",
       a.created_by_name AS "createdByName", a.created_at AS "createdAt",
       ${attachmentCanEditSql} AS "canEdit"
@@ -263,6 +268,8 @@ export interface UploadAttachmentInput {
   formSubmissionId?: string
   formFieldKey?: string
   formContextKey?: string
+  photoRole?: PhotoRole
+  watermark?: boolean
   replaceAttachmentId?: string
   clientRequestId?: string
   caption?: string
@@ -565,15 +572,19 @@ export class FieldService {
     const clientRequestId = input.clientRequestId ? uuid(input.clientRequestId, 'clientRequestId') : null
     const caption = nullableText(input.caption, 'caption', 300)
     const originalFilename = sanitizeFilename(input.originalFilename)
+    if (input.photoRole !== undefined && !validPhotoRoles.includes(input.photoRole)) {
+      throw new ValidationError('photoRole: expected general, before, or after')
+    }
+    const requestedPhotoRole = input.photoRole
     const verified = validateImageBuffer(data, input.declaredMediaType)
 
-    // Pre-check permissions, target existence, and idempotency before writing to storage.
+    // Pre-check permissions, target existence, watermark preference, and idempotency before writing to storage.
     const precheck = await withActor(this.pool, session, async (db) => {
       if (clientRequestId) {
         const existing = await db.query<AttachmentRow>(
           `SELECT a.id, a.project_id AS "projectId", a.visit_id AS "visitId", a.observation_id AS "observationId",
             a.form_submission_id AS "formSubmissionId", a.form_field_key AS "formFieldKey", a.form_context_key AS "formContextKey",
-            a.scope_type AS "scopeType", a.media_type AS "mediaType", a.byte_size AS "byteSize",
+            a.scope_type AS "scopeType", a.photo_role AS "photoRole", a.media_type AS "mediaType", a.byte_size AS "byteSize",
             a.original_filename AS "originalFilename", a.caption, a.created_by AS "createdBy",
             a.created_by_name AS "createdByName", a.created_at AS "createdAt",
             ${attachmentCanEditSql} AS "canEdit"
@@ -582,7 +593,14 @@ export class FieldService {
           [pid, clientRequestId],
         )
         if (existing.rows[0]) {
-          return { existing: mapAttachment(existing.rows[0]), resolvedVisitId: existing.rows[0].visitId }
+          return {
+            existing: mapAttachment(existing.rows[0]),
+            resolvedVisitId: existing.rows[0].visitId,
+            resolvedPhotoRole: (existing.rows[0].photoRole ?? 'general') as PhotoRole,
+            shouldWatermark: false,
+            mosqueName: '',
+            projectName: '',
+          }
         }
       }
 
@@ -619,16 +637,18 @@ export class FieldService {
         resolvedVisitId = requestedVisitId ?? target.rows[0].visitId
       }
 
+      let resolvedPhotoRole: PhotoRole = requestedPhotoRole ?? 'general'
       if (replaceId) {
         const prev = await db.query<{
           scopeType: AttachmentScope
+          photoRole: PhotoRole
           visitId: string | null
           observationId: string | null
           formSubmissionId: string | null
           formFieldKey: string | null
           formContextKey: string | null
         }>(
-          `SELECT scope_type AS "scopeType", visit_id AS "visitId", observation_id AS "observationId",
+          `SELECT scope_type AS "scopeType", photo_role AS "photoRole", visit_id AS "visitId", observation_id AS "observationId",
             form_submission_id AS "formSubmissionId", form_field_key AS "formFieldKey", form_context_key AS "formContextKey"
            FROM app.attachments WHERE project_id=$1 AND id=$2 AND archived_at IS NULL`,
           [pid, replaceId],
@@ -645,29 +665,70 @@ export class FieldService {
         ) {
           throw new NotFoundError('Attachment to replace not found')
         }
+        if (!requestedPhotoRole) resolvedPhotoRole = old.photoRole ?? 'general'
       }
 
-      return { existing: undefined, resolvedVisitId }
+      const prefRow = await db.query<{ watermarkEnabled: boolean }>(
+        'SELECT watermark_enabled AS "watermarkEnabled" FROM app.user_preferences WHERE user_id = internal.actor()',
+      )
+      const prefEnabled = prefRow.rows[0] ? prefRow.rows[0].watermarkEnabled : true
+      const shouldWatermark = input.watermark === undefined ? prefEnabled : input.watermark
+
+      let mosqueName = ''
+      let projectName = ''
+      if (shouldWatermark) {
+        const projInfo = await db.query<{ projectName: string; mosqueName: string }>(
+          `SELECT p.name AS "projectName",
+                  COALESCE(
+                    (SELECT mf.name FROM app.project_mosque_links pml
+                     JOIN app.mosque_files mf ON mf.id = pml.mosque_file_id
+                     JOIN app.workspaces w ON w.id = mf.workspace_id
+                     WHERE pml.project_id = p.id
+                     ORDER BY (w.owner_id = internal.actor()) DESC, mf.created_at ASC
+                     LIMIT 1),
+                    'مسجد'
+                  ) AS "mosqueName"
+           FROM app.projects p WHERE p.id = $1`,
+          [pid],
+        )
+        mosqueName = projInfo.rows[0]?.mosqueName ?? 'مسجد'
+        projectName = projInfo.rows[0]?.projectName ?? ''
+      }
+
+      return { existing: undefined, resolvedVisitId, resolvedPhotoRole, shouldWatermark, mosqueName, projectName }
     })
 
     if (precheck.existing) {
       return { attachment: precheck.existing, deduplicated: true }
     }
 
-    const storageKey = createOpaqueStorageKey(verified.extension)
-    await this.storage.put(storageKey, data)
+    let finalBuffer = data
+    let finalVerified = verified
+    if (precheck.shouldWatermark) {
+      const stamped = await applyFieldPhotoWatermark(data, verified.mediaType, {
+        mosqueName: precheck.mosqueName,
+        projectName: precheck.projectName,
+      })
+      if (stamped.watermarked) {
+        finalBuffer = stamped.data
+        finalVerified = validateImageBuffer(finalBuffer, stamped.mediaType)
+      }
+    }
+
+    const storageKey = createOpaqueStorageKey(finalVerified.extension)
+    await this.storage.put(storageKey, finalBuffer)
 
     try {
       const attachment = await withActor(this.pool, session, async (db) => {
         const inserted = await db.query<AttachmentRow>(
           `INSERT INTO app.attachments(
             project_id, visit_id, observation_id, form_submission_id, form_field_key, form_context_key,
-            scope_type, storage_key, media_type, byte_size, original_filename, caption, client_request_id
+            scope_type, photo_role, storage_key, media_type, byte_size, original_filename, caption, client_request_id
            )
-           VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+           VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
            RETURNING id, project_id AS "projectId", visit_id AS "visitId", observation_id AS "observationId",
              form_submission_id AS "formSubmissionId", form_field_key AS "formFieldKey", form_context_key AS "formContextKey",
-             scope_type AS "scopeType", media_type AS "mediaType", byte_size AS "byteSize",
+             scope_type AS "scopeType", photo_role AS "photoRole", media_type AS "mediaType", byte_size AS "byteSize",
              original_filename AS "originalFilename", caption, created_by AS "createdBy",
              created_by_name AS "createdByName", created_at AS "createdAt",
              CASE WHEN scope_type='observation' THEN internal.edits_observation(observation_id)
@@ -681,9 +742,10 @@ export class FieldService {
             formFieldKey,
             formContextKey,
             scopeType,
+            precheck.resolvedPhotoRole,
             storageKey,
-            verified.mediaType,
-            verified.byteSize,
+            finalVerified.mediaType,
+            finalVerified.byteSize,
             originalFilename,
             caption,
             clientRequestId,
@@ -707,7 +769,7 @@ export class FieldService {
           const hit = await db.query<AttachmentRow>(
             `SELECT a.id, a.project_id AS "projectId", a.visit_id AS "visitId", a.observation_id AS "observationId",
               a.form_submission_id AS "formSubmissionId", a.form_field_key AS "formFieldKey", a.form_context_key AS "formContextKey",
-              a.scope_type AS "scopeType", a.media_type AS "mediaType", a.byte_size AS "byteSize",
+              a.scope_type AS "scopeType", a.photo_role AS "photoRole", a.media_type AS "mediaType", a.byte_size AS "byteSize",
               a.original_filename AS "originalFilename", a.caption, a.created_by AS "createdBy",
               a.created_by_name AS "createdByName", a.created_at AS "createdAt",
               ${attachmentCanEditSql} AS "canEdit"

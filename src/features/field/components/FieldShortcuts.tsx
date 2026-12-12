@@ -80,11 +80,29 @@ export function FieldShortcuts({ project }: { project: ProjectRecord }) {
           <Icon name="arrow" />
         </Link>
 
+        <Link className="shortcut-card" to={`${base}/defects`}>
+          <span className="shortcut-icon"><Icon name="alert" /></span>
+          <span className="shortcut-body">
+            <strong>العيوب المفتوحة</strong>
+            <span>الملاحظات وبنود «يحتاج معالجة» ومقارنة قبل / بعد وتقرير المقاول</span>
+          </span>
+          <Icon name="arrow" />
+        </Link>
+
         <Link className="shortcut-card" to={`${base}/reports`}>
           <span className="shortcut-icon"><Icon name="report" /></span>
           <span className="shortcut-body">
             <strong>التقارير</strong>
             <span>تصدير تقارير PDF وExcel رسمية بشعار الجمعية</span>
+          </span>
+          <Icon name="arrow" />
+        </Link>
+
+        <Link className="shortcut-card" to={`${base}/archive`}>
+          <span className="shortcut-icon"><Icon name="archive" /></span>
+          <span className="shortcut-body">
+            <strong>الأرشفة والمزامنة</strong>
+            <span>تنزيل أرشيف المشروع (ZIP) والمزامنة التلقائية مع الكمبيوتر</span>
           </span>
           <Icon name="arrow" />
         </Link>
@@ -102,7 +120,7 @@ export function FieldShortcuts({ project }: { project: ProjectRecord }) {
       <p className="upcoming-note">
         <Icon name="info" />
         <span>
-          <strong>أقسام قادمة (غير متاحة في هذه المرحلة):</strong> المهام المتقدمة، الأرشفة والمزامنة مع الكمبيوتر، والدروس المستفادة.
+          <strong>أقسام قادمة (غير متاحة في هذه المرحلة):</strong> المهام المتقدمة، والدروس المستفادة.
         </span>
       </p>
     </section>

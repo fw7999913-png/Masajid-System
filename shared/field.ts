@@ -1,0 +1,59 @@
+// Wire contracts for Phase 4 field visits, daily follow-up items, observations, and attachments.
+export type ObservationStatus = 'open' | 'in_progress' | 'resolved'
+export type AttachmentScope = 'observation' | 'visit'
+export type AllowedImageMediaType = 'image/jpeg' | 'image/png' | 'image/webp'
+
+export interface ObservationCategory {
+  readonly code: string
+  readonly label: string
+}
+
+export interface AttachmentRecord {
+  id: string
+  projectId: string
+  visitId: string
+  observationId: string | null
+  scopeType: AttachmentScope
+  mediaType: AllowedImageMediaType
+  byteSize: number
+  originalFilename: string | null
+  caption: string | null
+  createdBy: string
+  createdByName: string
+  createdAt: string
+  canEdit: boolean
+}
+
+export interface ObservationRecord {
+  id: string
+  projectId: string
+  visitId: string
+  visitOccurredAt?: string
+  description: string
+  notes: string
+  categoryCode: string | null
+  categoryLabel: string | null
+  location: string | null
+  status: ObservationStatus
+  createdBy: string
+  createdByName: string
+  createdAt: string
+  updatedAt: string
+  canEdit: boolean
+  attachments: AttachmentRecord[]
+}
+
+export interface VisitRecord {
+  id: string
+  projectId: string
+  occurredAt: string
+  notes: string
+  followUpActions: string
+  createdBy: string
+  createdByName: string
+  createdAt: string
+  updatedAt: string
+  canEdit: boolean
+  attachments: AttachmentRecord[]
+  observations: ObservationRecord[]
+}

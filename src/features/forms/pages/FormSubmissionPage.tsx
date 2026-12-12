@@ -18,6 +18,7 @@ import { formatSaudiDateTime } from '../../../shared/lib/formatDateTime'
 import { formatNumber } from '../../../shared/lib/formatNumber'
 import { PhotoAttachments } from '../../field/components/PhotoAttachments'
 import { createRequestId } from '../../field/domain/observationStatus'
+import { downloadReportFile } from '../../reports/lib/downloadReport'
 import { FormCustomizationPanel } from '../components/FormCustomizationPanel'
 import {
   addContextInstance,
@@ -516,6 +517,52 @@ export function FormSubmissionPage({
       </header>
 
       <div className="form-actions">
+        {submission && (
+          <>
+            <button
+              type="button"
+              className="button-link compact-btn"
+              disabled={saving}
+              onClick={async () => {
+                setError('')
+                setSavedMsg('')
+                try {
+                  await downloadReportFile(
+                    `projects/${encodeURIComponent(project.id)}/reports/forms/${encodeURIComponent(submission.id)}?format=pdf`,
+                    `form-${submission.templateCode}.pdf`,
+                  )
+                  setSavedMsg('تم تنزيل تقرير الاستمارة بصيغة PDF.')
+                } catch (err) {
+                  setError(errorMessage(err))
+                }
+              }}
+            >
+              <Icon name="download" />
+              تنزيل PDF
+            </button>
+            <button
+              type="button"
+              className="button-secondary compact-btn"
+              disabled={saving}
+              onClick={async () => {
+                setError('')
+                setSavedMsg('')
+                try {
+                  await downloadReportFile(
+                    `projects/${encodeURIComponent(project.id)}/reports/forms/${encodeURIComponent(submission.id)}?format=xlsx`,
+                    `form-${submission.templateCode}.xlsx`,
+                  )
+                  setSavedMsg('تم تنزيل تقرير الاستمارة بصيغة Excel.')
+                } catch (err) {
+                  setError(errorMessage(err))
+                }
+              }}
+            >
+              <Icon name="download" />
+              تنزيل Excel
+            </button>
+          </>
+        )}
         {project.canManage && (
           <button
             type="button"

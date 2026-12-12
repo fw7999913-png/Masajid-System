@@ -6,6 +6,7 @@ import { ProjectService } from '../services/projects.ts'
 import { FieldService } from '../services/field.ts'
 import { QuantitiesService } from '../services/quantities.ts'
 import { FormsService } from '../services/forms.ts'
+import { parseReportFormat, ReportsService, type GeneratedReport } from '../services/reports/reportsService.ts'
 import { ForbiddenError } from '../domain/authorization.ts'
 import { NotFoundError } from '../domain/errors.ts'
 import { ValidationError } from '../contracts/validation.ts'
@@ -85,6 +86,9 @@ function publicError(error: unknown, method?: string, reqPath?: string): [number
       if (String(code) === '23505') return [409, 'تعارض في رمز الاستمارة أو رقم الإصدار. أعد المحاولة.']
       return [400, 'تحقق من بيانات الاستمارة الهندسية والأقسام والسياقات المدخلة.']
     }
+    if (reqPath?.includes('/reports')) {
+      return [400, 'تحقق من صيغة التقرير (PDF أو Excel) ونطاق التواريخ المدخل.']
+    }
     return [400, 'البيانات المرسلة غير صالحة. تحقق من الحقول وحاول مجددًا.']
   }
   return [500, 'تعذّر إكمال الطلب. حاول مجددًا.']
@@ -107,6 +111,7 @@ export function createApi(
   const field = new FieldService(pool, storage)
   const quantities = new QuantitiesService(pool)
   const forms = new FormsService(pool)
+  const reports = new ReportsService(pool, storage)
 
   return async (req: IncomingMessage, res: ServerResponse) => {
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
@@ -114,6 +119,17 @@ export function createApi(
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
     const send = (status: number, value?: unknown) => { res.statusCode = status; res.end(JSON.stringify(value)) }
+    const sendReport = (report: GeneratedReport) => {
+      res.statusCode = 200
+      res.setHeader('Content-Type', report.contentType)
+      res.setHeader('Content-Length', String(report.buffer.length))
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${report.asciiFilename}"; filename*=UTF-8''${encodeURIComponent(report.filename)}`,
+      )
+      res.setHeader('Cache-Control', 'private, no-store')
+      res.end(report.buffer)
+    }
     const method = req.method
     const parsedUrl = new URL(req.url ?? '/', origin)
     const reqPath = parsedUrl.pathname
@@ -325,6 +341,39 @@ export function createApi(
         await body(req)
         await forms.archiveSubmission(actor, formSubArchiveMatch[1], formSubArchiveMatch[2])
         return send(204)
+      }
+
+      // Phase 7: Official PDF & Excel Reports (RLS-enforced read-only exports).
+      const reportFormMatch = reqPath.match(/^\/api\/projects\/([^/]+)\/reports\/forms\/([^/]+)$/)
+      if (reportFormMatch?.[1] && reportFormMatch[2] && method === 'GET') {
+        const format = parseReportFormat(parsedUrl.searchParams.get('format') ?? 'pdf')
+        return sendReport(await reports.exportFormSubmission(actor, reportFormMatch[1], reportFormMatch[2], format))
+      }
+
+      const reportVisitsProjectId = reqPath.match(/^\/api\/projects\/([^/]+)\/reports\/visits$/)?.[1]
+      if (reportVisitsProjectId && method === 'GET') {
+        const params = parsedUrl.searchParams
+        const format = parseReportFormat(params.get('format') ?? 'pdf')
+        return sendReport(
+          await reports.exportVisitsReport(actor, reportVisitsProjectId, format, {
+            visitId: params.get('visitId') ?? undefined,
+            fromDate: params.get('fromDate') ?? undefined,
+            toDate: params.get('toDate') ?? undefined,
+            includePhotos: params.get('includePhotos') !== 'false',
+          }),
+        )
+      }
+
+      const reportCostsProjectId = reqPath.match(/^\/api\/projects\/([^/]+)\/reports\/costs$/)?.[1]
+      if (reportCostsProjectId && method === 'GET') {
+        const format = parseReportFormat(parsedUrl.searchParams.get('format') ?? 'pdf')
+        return sendReport(await reports.exportCostsReport(actor, reportCostsProjectId, format))
+      }
+
+      const reportSummaryProjectId = reqPath.match(/^\/api\/projects\/([^/]+)\/reports\/summary$/)?.[1]
+      if (reportSummaryProjectId && method === 'GET') {
+        const format = parseReportFormat(parsedUrl.searchParams.get('format') ?? 'pdf')
+        return sendReport(await reports.exportExecutiveSummary(actor, reportSummaryProjectId, format))
       }
 
       throw new HttpError(404, 'المورد غير موجود.')

@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
-import { Icon } from '../shared/components/Icon'
+import associationLogo from '../assets/association-logo.png'
 
 export function AppShell({ children, actions, connected }: { children: ReactNode; actions?: ReactNode; connected?: boolean }) {
   const { pathname } = useLocation()
@@ -20,9 +20,14 @@ export function AppShell({ children, actions, connected }: { children: ReactNode
       <a className="skip-link" href="#main-content">تجاوز إلى المحتوى</a>
       <header className="site-header">
         <div className="container header-content">
-          <Link className="brand" to="/" aria-label="مساجد — صفحة المشاريع">
-            <span className="brand-mark"><Icon name="mosque" /></span>
-            <span><strong>مساجد</strong><span className="brand-subtitle">إدارة المشاريع الميدانية</span></span>
+          <Link className="brand" to="/" aria-label="جمعية عمارة بيوت الله — مساجد — صفحة المشاريع">
+            <span className="brand-logo-wrap">
+              <img className="brand-logo" src={associationLogo} alt="شعار جمعية عمارة بيوت الله" width={54} height={54} />
+            </span>
+            <span>
+              <strong>جمعية عمارة بيوت الله</strong>
+              <span className="brand-subtitle">نظام مساجد · إدارة المشاريع الميدانية</span>
+            </span>
           </Link>
           {actions ?? <span className="demo-badge"><span className="demo-dot" />نسخة تجريبية</span>}
         </div>
@@ -31,7 +36,7 @@ export function AppShell({ children, actions, connected }: { children: ReactNode
         {children}
       </main>
       <footer className="container site-footer">
-        <span>مساجد <span aria-hidden="true">/</span> عنايةٌ بالمكان، ووضوحٌ في العمل.</span>
+        <span>جمعية عمارة بيوت الله <span aria-hidden="true">/</span> نظام مساجد لإدارة المشاريع الميدانية.</span>
         <span>{connected ? 'بيئة تطوير محلية · بيانات تجريبية' : 'بيانات افتراضية فقط · لا تُحفظ أي تغييرات'}</span>
       </footer>
     </>

@@ -182,7 +182,18 @@ function validatePayload(raw: unknown, schema: FormSchemaSnapshot): FormSubmissi
             if (!Number.isFinite(val)) throw new ValidationError(`payload.${secKey}.${fk}: non-finite number`)
             cleanValues[fk] = val
           } else if (typeof val === 'string') {
-            const parsed = Number(val.trim())
+            const normalized = val
+              .trim()
+              .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+              .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+              .replaceAll('٫', '.')
+              .replaceAll('٬', '')
+              .replace(/,/g, '')
+            if (!normalized) {
+              cleanValues[fk] = null
+              continue
+            }
+            const parsed = Number(normalized)
             if (!Number.isFinite(parsed)) throw new ValidationError(`payload.${secKey}.${fk}: invalid number`)
             cleanValues[fk] = parsed
           } else {

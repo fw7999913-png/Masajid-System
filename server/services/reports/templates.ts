@@ -206,14 +206,37 @@ function formatFieldValueText(field: FormFieldDefinition, value: FormFieldValue 
   return { text: String(value) }
 }
 
-function renderPhotoCardHtml(photo: EmbeddedPhoto, title: string): string {
+interface LinkedPhotoRef {
+  photo: EmbeddedPhoto
+  anchorId: string
+  photoNumber: number
+  label?: string
+}
+
+function renderPhotoLinksHtml(refs: readonly LinkedPhotoRef[]): string {
+  if (refs.length === 0) return '—'
+  return `<div class="pdf-photo-links">${refs
+    .map(
+      (r) =>
+        `<a class="pdf-photo-link" href="#${escapeHtml(r.anchorId)}">${escapeHtml(r.label ?? `عرض الصورة ${r.photoNumber}`)}</a>`,
+    )
+    .join('')}</div>`
+}
+
+function renderPhotoCardHtml(
+  photo: EmbeddedPhoto,
+  title: string,
+  anchor?: { anchorId: string; photoNumber: number },
+): string {
   const att = photo.attachment
+  const idAttr = anchor ? ` id="${escapeHtml(anchor.anchorId)}"` : ''
+  const numBadge = anchor ? `<span class="photo-anchor-badge">صورة ${anchor.photoNumber}</span>` : ''
   const imgHtml = photo.dataUri
     ? `<img src="${photo.dataUri}" alt="${escapeHtml(title)}" />`
     : `<div class="note-box">تعذّر قراءة ملف الصورة المحفوظ.</div>`
-  return `<div class="photo-card">
+  return `<div class="photo-card"${idAttr}>
     ${imgHtml}
-    <div class="photo-caption">${escapeHtml(title)}</div>
+    <div class="photo-caption">${numBadge}${escapeHtml(title)}</div>
     <div class="photo-meta">
       ${att.originalFilename ? `${escapeHtml(att.originalFilename)} · ` : ''}
       بواسطة: ${escapeHtml(att.createdByName)} · ${escapeHtml(formatSaudiDateTimeServer(att.createdAt))}
@@ -272,6 +295,7 @@ export function buildFormSubmissionPdfHtml(input: FormSubmissionReportInput): st
 
   const sectionsHtmlParts: string[] = []
   const organizedPhotosHtmlParts: string[] = []
+  let photoSeq = 0
 
   for (const sec of orderedSections) {
     const isHidden = hiddenSections.has(sec.key)
@@ -315,27 +339,40 @@ export function buildFormSubmissionPdfHtml(input: FormSubmissionReportInput): st
           .map((a) => photos.get(a.id))
           .filter((p): p is EmbeddedPhoto => Boolean(p))
 
-        if (fieldPhotos.length > 0) {
-          const beforeList = fieldPhotos.filter((p) => p.attachment.photoRole !== 'after')
-          const afterList = fieldPhotos.filter((p) => p.attachment.photoRole === 'after')
+        const linkedFieldPhotos: LinkedPhotoRef[] = fieldPhotos.map((p) => {
+          photoSeq += 1
+          const isAfter = p.attachment.photoRole === 'after'
+          return {
+            photo: p,
+            anchorId: `form-photo-${photoSeq}`,
+            photoNumber: photoSeq,
+            label: isAfter ? `بعد (صورة ${photoSeq})` : `عرض الصورة ${photoSeq}`,
+          }
+        })
+
+        if (linkedFieldPhotos.length > 0) {
+          const beforeList = linkedFieldPhotos.filter((p) => p.photo.attachment.photoRole !== 'after')
+          const afterList = linkedFieldPhotos.filter((p) => p.photo.attachment.photoRole === 'after')
           const titleLine = `${escapeHtml(sec.title)}${sec.repeatable ? ` — ${escapeHtml(inst.label)}` : ''} · البند: ${escapeHtml(field.label)}`
           if (beforeList.length > 0 && afterList.length > 0) {
             organizedPhotosHtmlParts.push(
               `<div class="photo-group"><div class="sub-title">${titleLine} (مقارنة قبل / بعد)</div>`
                 + `<div class="before-after-grid">`
                 + `<div class="before-after-col"><span class="before-after-tag before-after-tag--before">قبل الإصلاح</span>${beforeList
-                  .map((p) => renderPhotoCardHtml(p, `قبل — ${field.label}`))
+                  .map((r) => renderPhotoCardHtml(r.photo, `قبل — ${field.label}`, r))
                   .join('')}</div>`
                 + `<div class="before-after-col"><span class="before-after-tag before-after-tag--after">بعد الإصلاح</span>${afterList
-                  .map((p) => renderPhotoCardHtml(p, `بعد — ${field.label}`))
+                  .map((r) => renderPhotoCardHtml(r.photo, `بعد — ${field.label}`, r))
                   .join('')}</div>`
                 + `</div></div>`,
             )
           } else {
             organizedPhotosHtmlParts.push(
               `<div class="photo-group"><div class="sub-title">${titleLine}</div>`
-                + `<div class="photo-grid">${fieldPhotos
-                  .map((p) => renderPhotoCardHtml(p, `${field.label}${sec.repeatable ? ` (${inst.label})` : ''}`))
+                + `<div class="photo-grid">${linkedFieldPhotos
+                  .map((r) =>
+                    renderPhotoCardHtml(r.photo, `${field.label}${sec.repeatable ? ` (${inst.label})` : ''}`, r),
+                  )
                   .join('')}</div></div>`,
             )
           }
@@ -346,9 +383,9 @@ export function buildFormSubmissionPdfHtml(input: FormSubmissionReportInput): st
           : escapeHtml(formatted.text)
         rowsHtml.push(
           `<tr>
-            <td style="width:45%"><strong>${escapeHtml(field.label)}</strong></td>
-            <td style="width:40%">${valCell}</td>
-            <td style="width:15%">${fieldPhotos.length > 0 ? `${fieldPhotos.length} صورة` : '—'}</td>
+            <td style="width:42%"><strong>${escapeHtml(field.label)}</strong></td>
+            <td style="width:36%">${valCell}</td>
+            <td style="width:22%">${renderPhotoLinksHtml(linkedFieldPhotos)}</td>
           </tr>`,
         )
       }
@@ -358,7 +395,7 @@ export function buildFormSubmissionPdfHtml(input: FormSubmissionReportInput): st
         : ''
       ctxBlocks.push(
         `${ctxTitle}<table>
-          <thead><tr><th>البند / الحقل</th><th>الحالة / القيمة</th><th>الصور</th></tr></thead>
+          <thead><tr><th>البند / الحقل</th><th>الحالة / القيمة</th><th>الصور المرفقة</th></tr></thead>
           <tbody>${rowsHtml.join('')}</tbody>
         </table>`,
       )
@@ -372,18 +409,32 @@ export function buildFormSubmissionPdfHtml(input: FormSubmissionReportInput): st
     )
   }
 
-  const generalPhotos = submission.attachments
+  const generalPhotos: LinkedPhotoRef[] = submission.attachments
     .filter((a) => a.scopeType === 'form_submission')
     .map((a) => photos.get(a.id))
     .filter((p): p is EmbeddedPhoto => Boolean(p))
+    .map((p) => {
+      photoSeq += 1
+      return {
+        photo: p,
+        anchorId: `form-photo-${photoSeq}`,
+        photoNumber: photoSeq,
+        label: `عرض الصورة ${photoSeq}`,
+      }
+    })
 
   if (generalPhotos.length > 0) {
     organizedPhotosHtmlParts.push(
       `<div class="photo-group"><div class="sub-title">صور عامة للاستمارة</div><div class="photo-grid">${generalPhotos
-        .map((p) => renderPhotoCardHtml(p, 'صورة عامة للاستمارة'))
+        .map((r) => renderPhotoCardHtml(r.photo, 'صورة عامة للاستمارة', r))
         .join('')}</div></div>`,
     )
   }
+
+  const generalPhotosJumpHtml =
+    generalPhotos.length > 0
+      ? `<div class="note-box"><strong>صور عامة للاستمارة:</strong> ${renderPhotoLinksHtml(generalPhotos)}</div>`
+      : ''
 
   const photosSectionHtml =
     organizedPhotosHtmlParts.length > 0
@@ -406,6 +457,7 @@ export function buildFormSubmissionPdfHtml(input: FormSubmissionReportInput): st
     </div>
     ${sectionsHtmlParts.join('')}
     ${notesHtml}
+    ${generalPhotosJumpHtml}
     ${photosSectionHtml}
   `
 
@@ -583,14 +635,50 @@ export function buildVisitsReportPdfHtml(input: VisitsReportInput): string {
     0,
   )
 
+  let photoSeq = 0
+
   const visitsHtml = visits.length === 0
     ? '<div class="note-box">لا توجد زيارات ميدانية ضمن نطاق التصفية المحدد.</div>'
     : visits
         .map((visit, idx) => {
+          const visitGeneralRefs: LinkedPhotoRef[] = visit.attachments
+            .map((a) => photos.get(a.id))
+            .filter((p): p is EmbeddedPhoto => Boolean(p))
+            .map((p) => {
+              photoSeq += 1
+              return {
+                photo: p,
+                anchorId: `visit-photo-${photoSeq}`,
+                photoNumber: photoSeq,
+                label: `عرض الصورة ${photoSeq}`,
+              }
+            })
+
+          const photoCards: string[] = []
+          for (const ref of visitGeneralRefs) {
+            photoCards.push(renderPhotoCardHtml(ref.photo, 'صورة عامة للزيارة', ref))
+          }
+
           const obsRows = visit.observations.length === 0
             ? '<tr><td colspan="5">لا توجد بنود أو ملاحظات مسجلة في هذه الزيارة.</td></tr>'
             : visit.observations
                 .map((obs) => {
+                  const obsRefs: LinkedPhotoRef[] = obs.attachments
+                    .map((a) => photos.get(a.id))
+                    .filter((p): p is EmbeddedPhoto => Boolean(p))
+                    .map((p) => {
+                      photoSeq += 1
+                      return {
+                        photo: p,
+                        anchorId: `visit-photo-${photoSeq}`,
+                        photoNumber: photoSeq,
+                        label: `عرض الصورة ${photoSeq}`,
+                      }
+                    })
+                  for (const ref of obsRefs) {
+                    photoCards.push(renderPhotoCardHtml(ref.photo, `البند: ${obs.description.slice(0, 80)}`, ref))
+                  }
+
                   const badgeCls =
                     obs.status === 'resolved'
                       ? 'badge-done'
@@ -602,29 +690,18 @@ export function buildVisitsReportPdfHtml(input: VisitsReportInput): string {
                     <td>${escapeHtml(obs.location ?? '—')}</td>
                     <td>${escapeHtml(obs.categoryLabel ?? '—')}</td>
                     <td><span class="badge ${badgeCls}">${escapeHtml(obsStatusLabels[obs.status])}</span></td>
-                    <td>${escapeHtml(obs.createdByName)} (${obs.attachments.length} صورة)</td>
+                    <td><div>${escapeHtml(obs.createdByName)}</div>${obsRefs.length > 0 ? renderPhotoLinksHtml(obsRefs) : ''}</td>
                   </tr>`
                 })
                 .join('')
-
-          const photoCards: string[] = []
-          for (const att of visit.attachments) {
-            const emb = photos.get(att.id)
-            if (emb) photoCards.push(renderPhotoCardHtml(emb, 'صورة عامة للزيارة'))
-          }
-          for (const obs of visit.observations) {
-            for (const att of obs.attachments) {
-              const emb = photos.get(att.id)
-              if (emb) photoCards.push(renderPhotoCardHtml(emb, `البند: ${obs.description.slice(0, 80)}`))
-            }
-          }
 
           return `<section class="section-block">
             <h2 class="section-title">الزيارة ${idx + 1} — ${escapeHtml(formatSaudiDateTimeServer(visit.occurredAt))} (المشرف: ${escapeHtml(visit.createdByName)})</h2>
             ${visit.notes ? `<div class="note-box"><strong>ملاحظات عامة:</strong> ${escapeHtml(visit.notes)}</div>` : ''}
             ${visit.followUpActions ? `<div class="note-box"><strong>الأعمال المطلوبة للمتابعة القادمة:</strong> ${escapeHtml(visit.followUpActions)}</div>` : ''}
+            ${visitGeneralRefs.length > 0 ? `<div class="note-box"><strong>صور عامة للزيارة:</strong> ${renderPhotoLinksHtml(visitGeneralRefs)}</div>` : ''}
             <table>
-              <thead><tr><th style="width:36%">الأعمال / الملاحظة</th><th style="width:16%">الموقع</th><th style="width:14%">التصنيف</th><th style="width:14%">الحالة</th><th style="width:20%">المنشئ / الصور</th></tr></thead>
+              <thead><tr><th style="width:34%">الأعمال / الملاحظة</th><th style="width:15%">الموقع</th><th style="width:13%">التصنيف</th><th style="width:14%">الحالة</th><th style="width:24%">المنشئ / الصور</th></tr></thead>
               <tbody>${obsRows}</tbody>
             </table>
             ${photoCards.length > 0 ? `<div class="sub-title">الصور المرفقة بالزيارة والبنود (${photoCards.length})</div><div class="photo-grid">${photoCards.join('')}</div>` : ''}
@@ -1274,49 +1351,76 @@ export function buildDefectsContractorPdfHtml(input: DefectsContractorReportInpu
   const resolvedCount = filtered.filter((d) => d.status === 'resolved').length
   const withBeforeAfter = filtered.filter((d) => d.beforePhotos.length > 0 && d.afterPhotos.length > 0).length
 
+  let photoSeq = 0
+  const defectPhotoRefs = filtered.map((d) => {
+    const beforeRefs: LinkedPhotoRef[] = d.beforePhotos
+      .map((a) => photos.get(a.id))
+      .filter((p): p is EmbeddedPhoto => Boolean(p))
+      .map((p) => {
+        photoSeq += 1
+        return {
+          photo: p,
+          anchorId: `defect-photo-${photoSeq}`,
+          photoNumber: photoSeq,
+          label: `قبل (صورة ${photoSeq})`,
+        }
+      })
+    const afterRefs: LinkedPhotoRef[] = d.afterPhotos
+      .map((a) => photos.get(a.id))
+      .filter((p): p is EmbeddedPhoto => Boolean(p))
+      .map((p) => {
+        photoSeq += 1
+        return {
+          photo: p,
+          anchorId: `defect-photo-${photoSeq}`,
+          photoNumber: photoSeq,
+          label: `بعد (صورة ${photoSeq})`,
+        }
+      })
+    return { beforeRefs, afterRefs }
+  })
+
   const summaryRows =
     filtered.length === 0
-      ? '<tr><td colspan="5">لا توجد عيوب أو ملاحظات مطلوبة للمعالجة حاليًا.</td></tr>'
+      ? '<tr><td colspan="6">لا توجد عيوب أو ملاحظات مطلوبة للمعالجة حاليًا.</td></tr>'
       : filtered
           .map((d, idx) => {
             const stBadge = d.status === 'resolved'
               ? '<span class="badge badge-done">تمت المعالجة</span>'
               : '<span class="badge badge-fix">مفتوحة — مطلوبة للمعالجة</span>'
+            const { beforeRefs, afterRefs } = defectPhotoRefs[idx] ?? { beforeRefs: [], afterRefs: [] }
+            const allRefs = [...beforeRefs, ...afterRefs]
             return `<tr>
               <td class="nowrap"><strong>${idx + 1}</strong></td>
               <td><strong>${escapeHtml(d.title)}</strong>${d.notes ? `<div style="font-size:8pt;color:#465d56;margin-top:2px">${escapeHtml(d.notes)}</div>` : ''}</td>
               <td class="nowrap">${escapeHtml(d.sourceBadge)}</td>
               <td>${escapeHtml(d.location ?? '—')}</td>
               <td class="nowrap">${stBadge}</td>
+              <td>${renderPhotoLinksHtml(allRefs)}</td>
             </tr>`
           })
           .join('')
 
   const detailBlocks = filtered
     .map((d, idx) => {
-      const beforeCards = d.beforePhotos
-        .map((a) => photos.get(a.id))
-        .filter((p): p is EmbeddedPhoto => Boolean(p))
-      const afterCards = d.afterPhotos
-        .map((a) => photos.get(a.id))
-        .filter((p): p is EmbeddedPhoto => Boolean(p))
+      const { beforeRefs, afterRefs } = defectPhotoRefs[idx] ?? { beforeRefs: [], afterRefs: [] }
 
       let photosHtml = ''
-      if (beforeCards.length > 0 && afterCards.length > 0) {
+      if (beforeRefs.length > 0 && afterRefs.length > 0) {
         photosHtml = `<div class="before-after-grid">
           <div class="before-after-col">
             <span class="before-after-tag before-after-tag--before">قبل الإصلاح</span>
-            ${beforeCards.map((p) => renderPhotoCardHtml(p, `قبل — ${d.title}`)).join('')}
+            ${beforeRefs.map((r) => renderPhotoCardHtml(r.photo, `قبل — ${d.title}`, r)).join('')}
           </div>
           <div class="before-after-col">
             <span class="before-after-tag before-after-tag--after">بعد الإصلاح</span>
-            ${afterCards.map((p) => renderPhotoCardHtml(p, `بعد — ${d.title}`)).join('')}
+            ${afterRefs.map((r) => renderPhotoCardHtml(r.photo, `بعد — ${d.title}`, r)).join('')}
           </div>
         </div>`
-      } else if (beforeCards.length > 0) {
-        photosHtml = `<div class="photo-grid">${beforeCards.map((p) => renderPhotoCardHtml(p, `توثيق العيب — ${d.title}`)).join('')}</div>`
-      } else if (afterCards.length > 0) {
-        photosHtml = `<div class="photo-grid">${afterCards.map((p) => renderPhotoCardHtml(p, `بعد الإصلاح — ${d.title}`)).join('')}</div>`
+      } else if (beforeRefs.length > 0) {
+        photosHtml = `<div class="photo-grid">${beforeRefs.map((r) => renderPhotoCardHtml(r.photo, `توثيق العيب — ${d.title}`, r)).join('')}</div>`
+      } else if (afterRefs.length > 0) {
+        photosHtml = `<div class="photo-grid">${afterRefs.map((r) => renderPhotoCardHtml(r.photo, `بعد الإصلاح — ${d.title}`, r)).join('')}</div>`
       }
 
       if (!photosHtml && !d.resolutionNotes) return ''
@@ -1345,7 +1449,7 @@ export function buildDefectsContractorPdfHtml(input: DefectsContractorReportInpu
     <section class="section-block">
       <h2 class="section-title">قائمة العيوب والملاحظات (${filtered.length})</h2>
       <table>
-        <thead><tr><th>#</th><th>وصف العيب / البند</th><th>المصدر</th><th>الموقع</th><th>الحالة</th></tr></thead>
+        <thead><tr><th>#</th><th>وصف العيب / البند</th><th>المصدر</th><th>الموقع</th><th>الحالة</th><th>الصور</th></tr></thead>
         <tbody>${summaryRows}</tbody>
       </table>
     </section>

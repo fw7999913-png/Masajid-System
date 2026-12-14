@@ -6,6 +6,7 @@ import type { Person } from '../../../shared/projects'
 export function Login({ onLogin }: { onLogin: (user: Person) => void }) {
   useEffect(() => { document.title = 'تسجيل الدخول | جمعية عمارة بيوت الله' }, [])
   const [pending, setPending] = useState(false)
+  const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -23,9 +24,33 @@ export function Login({ onLogin }: { onLogin: (user: Person) => void }) {
       <img className="login-logo" src={associationLogo} alt="شعار جمعية عمارة بيوت الله" width={92} height={92} />
       <p className="eyebrow">جمعية عمارة بيوت الله — نظام مساجد</p>
       <h1>تسجيل الدخول</h1>
+      <p className="muted-line">أدخل اسم الدخول وكلمة المرور للوصول إلى المشاريع والمتابعة الميدانية.</p>
     </div>
-    <label>اسم الدخول<input name="login" dir="ltr" autoComplete="username" required maxLength={64} /></label>
-    <label>كلمة المرور<input name="password" type="password" dir="ltr" autoComplete="current-password" required /></label>
+    <label>
+      اسم الدخول
+      <input name="login" dir="ltr" autoComplete="username" placeholder="مثال: admin أو supervisor1" required maxLength={64} />
+    </label>
+    <div className="field-group">
+      <label htmlFor="login-password">كلمة المرور</label>
+      <div className="password-input-wrap">
+        <input
+          id="login-password"
+          name="password"
+          type={showPassword ? 'text' : 'password'}
+          dir="ltr"
+          autoComplete="current-password"
+          required
+        />
+        <button
+          type="button"
+          className="password-toggle-btn"
+          aria-pressed={showPassword}
+          onClick={() => setShowPassword((v) => !v)}
+        >
+          {showPassword ? 'إخفاء' : 'إظهار'}
+        </button>
+      </div>
+    </div>
     {error && <p role="alert">{error}</p>}
     <button className="button-link" disabled={pending}>{pending ? 'جارٍ الدخول…' : 'دخول'}</button>
   </form>

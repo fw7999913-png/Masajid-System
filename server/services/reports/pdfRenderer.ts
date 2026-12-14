@@ -399,6 +399,34 @@ export function wrapOfficialHtmlDocument(opts: OfficialDocumentOptions): string 
     font-size: 7.4pt;
     color: #465d56;
   }
+  .pdf-photo-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 2px;
+  }
+  .pdf-photo-link {
+    display: inline-block;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: #e6f6f3;
+    color: #0a564a;
+    border: 1px solid #0fa48c;
+    text-decoration: none;
+    font-size: 7.6pt;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .photo-anchor-badge {
+    display: inline-block;
+    margin-left: 5px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: #0a564a;
+    color: #ffffff;
+    font-size: 7.2pt;
+    font-weight: 700;
+  }
   .signature-section {
     margin-top: 16px;
     page-break-inside: avoid;

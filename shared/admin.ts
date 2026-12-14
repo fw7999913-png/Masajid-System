@@ -65,3 +65,18 @@ export interface AdminCreateUserResponse {
   displayName: string
   role: AssignableUserRole
 }
+
+export interface AdminProjectMember {
+  userId: string
+  displayName: string
+  role: 'responsible' | 'member'
+}
+
+export interface AdminProjectSummary {
+  id: string
+  name: string
+  kind: 'independent' | 'shared'
+  status: string
+  members: AdminProjectMember[]
+}
+

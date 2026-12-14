@@ -13,9 +13,10 @@ import type {
 } from '../../../../shared/forms'
 import type { Person, ProjectRecord } from '../../../../shared/projects'
 import { Icon } from '../../../shared/components/Icon'
-import { api, errorMessage } from '../../../shared/lib/api'
+import { api, errorMessage, uploadAttachmentFile } from '../../../shared/lib/api'
 import { formatSaudiDateTime } from '../../../shared/lib/formatDateTime'
 import { formatNumber } from '../../../shared/lib/formatNumber'
+import { PendingPhotoPicker } from '../../field/components/PendingPhotoPicker'
 import { PhotoAttachments } from '../../field/components/PhotoAttachments'
 import { createRequestId } from '../../field/domain/observationStatus'
 import { downloadReportFile } from '../../reports/lib/downloadReport'
@@ -87,9 +88,12 @@ export function FormSubmissionPage({
   const [newContextLabels, setNewContextLabels] = useState<Record<string, string>>({})
   const [bulkUndoSnapshots, setBulkUndoSnapshots] = useState<Record<string, Record<string, FormFieldValue>>>({})
   const [saving, setSaving] = useState(false)
+  const [uploadProgress, setUploadProgress] = useState('')
   const [archiving, setArchiving] = useState(false)
   const [error, setError] = useState('')
   const [savedMsg, setSavedMsg] = useState('')
+  const [pendingFieldPhotos, setPendingFieldPhotos] = useState<Record<string, File[]>>({})
+  const [pendingGeneralPhotos, setPendingGeneralPhotos] = useState<File[]>([])
 
   // Persist local draft automatically whenever the user edits fields.
   useEffect(() => {
@@ -173,6 +177,7 @@ export function FormSubmissionPage({
 
   async function saveSubmission(targetStatus: FormSubmissionStatus) {
     setSaving(true)
+    setUploadProgress('')
     setError('')
     setSavedMsg('')
     try {
@@ -193,6 +198,35 @@ export function FormSubmissionPage({
             clientRequestId,
           },
         )
+
+        // Upload any photos selected before saving so the user never has to save first to take photos!
+        const queued: Array<{ file: File; fieldKey?: string; contextKey?: string }> = []
+        for (const [compositeKey, files] of Object.entries(pendingFieldPhotos)) {
+          const [ctxKey, fKey] = compositeKey.split('::')
+          for (const file of files) queued.push({ file, contextKey: ctxKey, fieldKey: fKey })
+        }
+        for (const file of pendingGeneralPhotos) {
+          queued.push({ file })
+        }
+        for (let i = 0; i < queued.length; i++) {
+          const item = queued[i]!
+          setUploadProgress(`جارٍ رفع الصورة ${i + 1} من ${queued.length}…`)
+          try {
+            await uploadAttachmentFile({
+              projectId: project.id,
+              visitId: visitId || undefined,
+              formSubmissionId: created.id,
+              formFieldKey: item.fieldKey,
+              formContextKey: item.contextKey,
+              clientRequestId: createRequestId(),
+              file: item.file,
+            })
+          } catch {
+            // Keep the saved submission intact even if an individual photo fails.
+          }
+        }
+        setPendingFieldPhotos({})
+        setPendingGeneralPhotos([])
         clearFormDraft(draftKey)
         setHasUnsavedLocal(false)
         setClientRequestId(createRequestId())
@@ -380,7 +414,7 @@ export function FormSubmissionPage({
           </select>
         )}
 
-        {/* Independent per-field / per-context photo attachment bar */}
+        {/* Independent per-field / per-context photo attachment bar (works immediately even before saving!) */}
         {submission ? (
           <PhotoAttachments
             projectId={project.id}
@@ -394,10 +428,25 @@ export function FormSubmissionPage({
             onChanged={onRefresh}
           />
         ) : (
-          canEdit && (
-            <p className="field-label" style={{ margin: 0 }}>
-              احفظ الاستمارة أولًا لتفعيل زر التصوير المخصص لهذا البند.
-            </p>
+          canEdit && !readOnly && (
+            <PendingPhotoPicker
+              files={pendingFieldPhotos[`${contextKey}::${field.key}`] ?? []}
+              onAdd={(added) =>
+                setPendingFieldPhotos((prev) => ({
+                  ...prev,
+                  [`${contextKey}::${field.key}`]: [...(prev[`${contextKey}::${field.key}`] ?? []), ...added],
+                }))
+              }
+              onRemove={(idx) =>
+                setPendingFieldPhotos((prev) => ({
+                  ...prev,
+                  [`${contextKey}::${field.key}`]: (prev[`${contextKey}::${field.key}`] ?? []).filter((_, i) => i !== idx),
+                }))
+              }
+              label={`صور بند ${field.label} (${contextLabel})`}
+              disabled={saving}
+              compact
+            />
           )
         )}
       </div>
@@ -452,7 +501,7 @@ export function FormSubmissionPage({
                   <div className="form-context-head">
                     {section.repeatable && (
                       <>
-                        <label style={{ flex: '1 1 14rem', display: 'grid', gap: '4px', fontWeight: 'bold' }}>
+                        <label style={{ flex: '1 1 12rem', minWidth: 0, maxWidth: '100%', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '4px', fontWeight: 'bold' }}>
                           <span className="field-label">{section.contextLabel ?? 'اسم السياق'}</span>
                           <input
                             type="text"
@@ -461,6 +510,7 @@ export function FormSubmissionPage({
                             aria-label={`اسم السياق (${inst.label})`}
                             value={inst.label}
                             onChange={(e) => handleRenameContext(section.key, inst.contextKey, e.target.value)}
+                            style={{ width: '100%', minWidth: 0, minHeight: '44px', padding: '8px 12px', border: '1.5px solid #b4ccc4', borderRadius: '10px', background: '#fff' }}
                           />
                         </label>
                         <span className="meta-chip" dir="ltr">{inst.contextKey}</span>
@@ -509,7 +559,7 @@ export function FormSubmissionPage({
 
         {section.repeatable && canEdit && !readOnlyOverride && (
           <div className="form-actions" style={{ alignItems: 'flex-end' }}>
-            <label style={{ flex: '1 1 14rem', display: 'grid', gap: '4px' }}>
+            <label style={{ flex: '1 1 12rem', minWidth: 0, maxWidth: '100%', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '4px' }}>
               <span className="field-label">اسم السياق الجديد (اختياري)</span>
               <input
                 type="text"
@@ -519,6 +569,7 @@ export function FormSubmissionPage({
                 onChange={(e) =>
                   setNewContextLabels((prev) => ({ ...prev, [section.key]: e.target.value }))
                 }
+                style={{ width: '100%', minWidth: 0, minHeight: '44px', padding: '8px 12px', border: '1.5px solid #b4ccc4', borderRadius: '10px', background: '#fff' }}
               />
             </label>
             <button
@@ -785,14 +836,19 @@ export function FormSubmissionPage({
           />
         ) : (
           canEdit && (
-            <p className="view-description">
-              احفظ الاستمارة أولًا لتفعيل إرفاق الصور لكل بند وللاستمارة عمومًا.
-            </p>
+            <PendingPhotoPicker
+              files={pendingGeneralPhotos}
+              onAdd={(added) => setPendingGeneralPhotos((prev) => [...prev, ...added])}
+              onRemove={(idx) => setPendingGeneralPhotos((prev) => prev.filter((_, i) => i !== idx))}
+              label="صور عامة للاستمارة"
+              disabled={saving}
+            />
           )
         )}
 
+        {uploadProgress && <p className="success-banner" role="status">{uploadProgress}</p>}
         {error && <p role="alert">{error}</p>}
-        {savedMsg && <p role="status" className="field-item-notes"><strong>{savedMsg}</strong></p>}
+        {savedMsg && <p role="status" className="success-banner"><strong>{savedMsg}</strong></p>}
 
         {canEdit && (
           <div className="form-actions">
@@ -802,7 +858,7 @@ export function FormSubmissionPage({
               disabled={saving}
               onClick={() => void saveSubmission('draft')}
             >
-              {saving ? 'جارٍ الحفظ…' : submission ? 'حفظ التعديلات (مسودة)' : 'حفظ الاستمارة والبدء بالتصوير'}
+              {saving ? (uploadProgress || 'جارٍ الحفظ…') : submission ? 'حفظ التعديلات (مسودة)' : 'حفظ الاستمارة (مسودة)'}
             </button>
             <button
               type="button"

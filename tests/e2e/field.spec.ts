@@ -12,35 +12,51 @@ async function login(page: Page, name: string, password: string) {
   await page.getByRole('button', { name: 'دخول', exact: true }).click()
 }
 
-test('daily follow-up draft recovery, multiple items with per-item photos, upload retry, and visits log', async ({ page }, info) => {
+test('daily follow-up draft recovery, immediate photos before save, multiple items with per-item photos, upload retry, and visits log', async ({ page }, info) => {
   const projectId = process.env.E2E_OWN_PROJECT!
   const tag = info.project.name
   await page.goto(`/projects/${projectId}`)
   await login(page, 'supervisor1', process.env.E2E_PASSWORD!)
 
-  // Verify Phase 4 quick shortcuts with >=44px touch targets and zero fake future buttons.
+  // Verify 2-tier Project Detail: Field Tools hero/grid, collapsed-by-default Records & Archive, and NO upcoming notice bar.
   const dailyShortcut = page.getByRole('link', { name: /المتابعة اليومية/ })
   await expect(dailyShortcut).toBeVisible()
   expect((await dailyShortcut.boundingBox())!.height).toBeGreaterThanOrEqual(44)
-  await expect(page.getByText('أقسام قادمة (غير متاحة في هذه المرحلة):')).toBeVisible()
+  await expect(page.getByText('أقسام قادمة (غير متاحة في هذه المرحلة):')).toHaveCount(0)
+  const recordsToggle = page.getByRole('button', { name: /السجلات والأرشيف/ })
+  await expect(recordsToggle).toHaveAttribute('aria-expanded', 'false')
+  await recordsToggle.click()
+  await expect(recordsToggle).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByRole('link', { name: /سجل الزيارات/ })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 
-  // Open Daily Follow-up, type a draft, reload to verify local draft persists.
+  // Open Daily Follow-up, verify breadcrumbs + 4-item summary + char counter + immediate photo selection BEFORE save!
   await dailyShortcut.click()
+  await expect(page.getByRole('navigation', { name: 'مسار التنقل' })).toBeVisible()
   await expect(page.getByRole('heading', { level: 1, name: 'استمارة المتابعة اليومية' })).toBeVisible()
   await expect(page.getByText('مسودة محلية', { exact: true })).toBeVisible()
+  await expect(page.getByText('0 / 500')).toBeVisible()
 
   const draftAction = `توريد مواد كهربائية ${tag}`
   await page.getByLabel(/تاريخ ووقت الزيارة/).fill('2026-12-09T09:30')
+  await page.getByLabel(/الأعمال التي تمت متابعتها/).fill(`بند أولي قبل الحفظ ${tag}`)
   await page.getByLabel(/الأعمال المطلوبة للمتابعة القادمة/).fill(draftAction)
   await page.getByLabel(/ملاحظات عامة للزيارة/).fill(`ملاحظة زيارة ${tag}`)
   await page.reload()
   await expect(page.getByLabel(/الأعمال المطلوبة للمتابعة القادمة/)).toHaveValue(draftAction)
 
-  // Save the daily follow-up and confirm it transitions to saved state in Saudi time.
+  // Attach a photo IMMEDIATELY before saving (no forced save-before-photo!), verify thumbnail preview, then save in one step.
+  await page.locator('.pending-photo-picker input[type="file"][multiple]').first().setInputFiles({
+    name: 'before-save.png',
+    mimeType: 'image/png',
+    buffer: TINY_PNG,
+  })
+  await expect(page.locator('.pending-thumb-card')).toHaveCount(1)
+
   await page.getByRole('button', { name: 'حفظ المتابعة اليومية' }).click()
   await expect(page.getByText('محفوظ في النظام')).toBeVisible()
   await expect(page.getByText(/بتوقيت السعودية/).first()).toBeVisible()
+  await expect(page.getByRole('article', { name: `بند أولي قبل الحفظ ${tag}` }).locator('.photo-thumb-btn')).toHaveCount(1)
 
   // Add Item 1 and Item 2 inside the same visit.
   const item1Text = `فحص إنارة القاعة ${tag}`

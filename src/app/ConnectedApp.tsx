@@ -25,20 +25,29 @@ import { ProjectsPage } from '../features/projects/pages/ProjectsPage'
 import { ProjectPage } from '../features/projects/pages/ProjectPage'
 import { EditProject } from '../features/projects/pages/EditProject'
 import { CreateProject } from '../features/projects/pages/CreateProject'
+import { Breadcrumbs } from '../shared/components/Breadcrumbs'
 import { RemoteData } from '../shared/components/RemoteData'
 import { NotFoundPage } from '../shared/components/NotFoundPage'
 import { api, ApiError, errorMessage } from '../shared/lib/api'
 import { AppShell } from './AppShell'
+import { TopNav } from './TopNav'
 
 function ConnectedDetail({ user }: { user: Person }) {
   const { projectId } = useParams()
   const [revision, setRevision] = useState(0)
-  return <RemoteData<ProjectRecord> key={projectId + ':' + revision} path={'projects/' + encodeURIComponent(projectId ?? '')} missing={<NotFoundPage project connected />}>
-    {project => <ProjectPage project={project} supervisor={user}>
-      <FieldShortcuts project={project} />
-      {project.canManage && <EditProject project={project} saved={() => setRevision(revision + 1)} />}
-    </ProjectPage>}
-  </RemoteData>
+  return (
+    <RemoteData<ProjectRecord> key={projectId + ':' + revision} path={'projects/' + encodeURIComponent(projectId ?? '')} missing={<NotFoundPage project connected />}>
+      {(project) => (
+        <>
+          <Breadcrumbs items={[{ label: 'المشاريع', to: '/' }, { label: project.name }]} />
+          <ProjectPage project={project} supervisor={user}>
+            <FieldShortcuts project={project} />
+            {project.canManage && <EditProject project={project} saved={() => setRevision(revision + 1)} />}
+          </ProjectPage>
+        </>
+      )}
+    </RemoteData>
+  )
 }
 
 function ConnectedDailyFollowUp({ user }: { user: Person }) {
@@ -48,23 +57,30 @@ function ConnectedDailyFollowUp({ user }: { user: Person }) {
   return (
     <RemoteData<ProjectRecord> key={`proj:${projectId}`} path={`projects/${encodedId}`} missing={<NotFoundPage project connected />}>
       {(project) => (
-        <RemoteData<ObservationCategory[]> path="observation-categories">
-          {(categories) => (
-            <RemoteData<VisitRecord[]> key={`visits:${projectId}:${revision}`} path={`projects/${encodedId}/visits`}>
-              {(visits) => (
-                <DailyFollowUpPage
-                  key={visitId ?? 'new'}
-                  project={project}
-                  user={user}
-                  visits={visits}
-                  categories={categories}
-                  activeVisitId={visitId}
-                  onRefresh={() => setRevision((r) => r + 1)}
-                />
-              )}
-            </RemoteData>
-          )}
-        </RemoteData>
+        <>
+          <Breadcrumbs items={[
+            { label: 'المشاريع', to: '/' },
+            { label: project.name, to: `/projects/${encodedId}` },
+            { label: 'المتابعة اليومية' },
+          ]} />
+          <RemoteData<ObservationCategory[]> path="observation-categories">
+            {(categories) => (
+              <RemoteData<VisitRecord[]> key={`visits:${projectId}:${revision}`} path={`projects/${encodedId}/visits`}>
+                {(visits) => (
+                  <DailyFollowUpPage
+                    key={visitId ?? 'new'}
+                    project={project}
+                    user={user}
+                    visits={visits}
+                    categories={categories}
+                    activeVisitId={visitId}
+                    onRefresh={() => setRevision((r) => r + 1)}
+                  />
+                )}
+              </RemoteData>
+            )}
+          </RemoteData>
+        </>
       )}
     </RemoteData>
   )
@@ -76,9 +92,16 @@ function ConnectedVisits() {
   return (
     <RemoteData<ProjectRecord> key={`proj:${projectId}`} path={`projects/${encodedId}`} missing={<NotFoundPage project connected />}>
       {(project) => (
-        <RemoteData<VisitRecord[]> key={`visits:${projectId}`} path={`projects/${encodedId}/visits`}>
-          {(visits) => <VisitsPage project={project} visits={visits} />}
-        </RemoteData>
+        <>
+          <Breadcrumbs items={[
+            { label: 'المشاريع', to: '/' },
+            { label: project.name, to: `/projects/${encodedId}` },
+            { label: 'سجل الزيارات' },
+          ]} />
+          <RemoteData<VisitRecord[]> key={`visits:${projectId}`} path={`projects/${encodedId}/visits`}>
+            {(visits) => <VisitsPage project={project} visits={visits} />}
+          </RemoteData>
+        </>
       )}
     </RemoteData>
   )
@@ -91,26 +114,33 @@ function ConnectedObservations({ user }: { user: Person }) {
   return (
     <RemoteData<ProjectRecord> key={`proj:${projectId}`} path={`projects/${encodedId}`} missing={<NotFoundPage project connected />}>
       {(project) => (
-        <RemoteData<ObservationCategory[]> path="observation-categories">
-          {(categories) => (
-            <RemoteData<VisitRecord[]> key={`visits:${projectId}:${revision}`} path={`projects/${encodedId}/visits`}>
-              {(visits) => (
-                <RemoteData<ObservationRecord[]> key={`obs:${projectId}:${revision}`} path={`projects/${encodedId}/observations`}>
-                  {(observations) => (
-                    <ObservationsPage
-                      project={project}
-                      user={user}
-                      visits={visits}
-                      observations={observations}
-                      categories={categories}
-                      onRefresh={() => setRevision((r) => r + 1)}
-                    />
-                  )}
-                </RemoteData>
-              )}
-            </RemoteData>
-          )}
-        </RemoteData>
+        <>
+          <Breadcrumbs items={[
+            { label: 'المشاريع', to: '/' },
+            { label: project.name, to: `/projects/${encodedId}` },
+            { label: 'الملاحظات والصور' },
+          ]} />
+          <RemoteData<ObservationCategory[]> path="observation-categories">
+            {(categories) => (
+              <RemoteData<VisitRecord[]> key={`visits:${projectId}:${revision}`} path={`projects/${encodedId}/visits`}>
+                {(visits) => (
+                  <RemoteData<ObservationRecord[]> key={`obs:${projectId}:${revision}`} path={`projects/${encodedId}/observations`}>
+                    {(observations) => (
+                      <ObservationsPage
+                        project={project}
+                        user={user}
+                        visits={visits}
+                        observations={observations}
+                        categories={categories}
+                        onRefresh={() => setRevision((r) => r + 1)}
+                      />
+                    )}
+                  </RemoteData>
+                )}
+              </RemoteData>
+            )}
+          </RemoteData>
+        </>
       )}
     </RemoteData>
   )
@@ -123,25 +153,32 @@ function ConnectedQuantities() {
   return (
     <RemoteData<ProjectRecord> key={`proj:${projectId}`} path={`projects/${encodedId}`} missing={<NotFoundPage project connected />}>
       {(project) => (
-        <RemoteData<MeasurementRecord[]> key={`meas:${projectId}:${revision}`} path={`projects/${encodedId}/measurements`}>
-          {(measurements) => (
-            <RemoteData<QuantityItemRecord[]> key={`qty:${projectId}:${revision}`} path={`projects/${encodedId}/quantities`}>
-              {(quantities) => (
-                <RemoteData<ObservationRecord[]> key={`obs:${projectId}`} path={`projects/${encodedId}/observations`}>
-                  {(observations) => (
-                    <QuantitiesPage
-                      project={project}
-                      measurements={measurements}
-                      quantities={quantities}
-                      observations={observations}
-                      onRefresh={() => setRevision((r) => r + 1)}
-                    />
-                  )}
-                </RemoteData>
-              )}
-            </RemoteData>
-          )}
-        </RemoteData>
+        <>
+          <Breadcrumbs items={[
+            { label: 'المشاريع', to: '/' },
+            { label: project.name, to: `/projects/${encodedId}` },
+            { label: 'المقاسات والكميات' },
+          ]} />
+          <RemoteData<MeasurementRecord[]> key={`meas:${projectId}:${revision}`} path={`projects/${encodedId}/measurements`}>
+            {(measurements) => (
+              <RemoteData<QuantityItemRecord[]> key={`qty:${projectId}:${revision}`} path={`projects/${encodedId}/quantities`}>
+                {(quantities) => (
+                  <RemoteData<ObservationRecord[]> key={`obs:${projectId}`} path={`projects/${encodedId}/observations`}>
+                    {(observations) => (
+                      <QuantitiesPage
+                        project={project}
+                        measurements={measurements}
+                        quantities={quantities}
+                        observations={observations}
+                        onRefresh={() => setRevision((r) => r + 1)}
+                      />
+                    )}
+                  </RemoteData>
+                )}
+              </RemoteData>
+            )}
+          </RemoteData>
+        </>
       )}
     </RemoteData>
   )
@@ -154,20 +191,27 @@ function ConnectedCosts() {
   return (
     <RemoteData<ProjectRecord> key={`proj:${projectId}`} path={`projects/${encodedId}`} missing={<NotFoundPage project connected />}>
       {(project) => (
-        <RemoteData<ProjectCostsResponse> key={`costs:${projectId}:${revision}`} path={`projects/${encodedId}/costs`}>
-          {(costs) => (
-            <RemoteData<QuantityItemRecord[]> key={`qty:${projectId}:${revision}`} path={`projects/${encodedId}/quantities`}>
-              {(quantities) => (
-                <CostsPage
-                  project={project}
-                  costs={costs}
-                  quantities={quantities}
-                  onRefresh={() => setRevision((r) => r + 1)}
-                />
-              )}
-            </RemoteData>
-          )}
-        </RemoteData>
+        <>
+          <Breadcrumbs items={[
+            { label: 'المشاريع', to: '/' },
+            { label: project.name, to: `/projects/${encodedId}` },
+            { label: 'التكاليف والمقارنة' },
+          ]} />
+          <RemoteData<ProjectCostsResponse> key={`costs:${projectId}:${revision}`} path={`projects/${encodedId}/costs`}>
+            {(costs) => (
+              <RemoteData<QuantityItemRecord[]> key={`qty:${projectId}:${revision}`} path={`projects/${encodedId}/quantities`}>
+                {(quantities) => (
+                  <CostsPage
+                    project={project}
+                    costs={costs}
+                    quantities={quantities}
+                    onRefresh={() => setRevision((r) => r + 1)}
+                  />
+                )}
+              </RemoteData>
+            )}
+          </RemoteData>
+        </>
       )}
     </RemoteData>
   )
@@ -180,15 +224,22 @@ function ConnectedFormsCatalog() {
   return (
     <RemoteData<ProjectRecord> key={`proj:${projectId}`} path={`projects/${encodedId}`} missing={<NotFoundPage project connected />}>
       {(project) => (
-        <RemoteData<ProjectFormsCatalogResponse> key={`forms:${projectId}:${revision}`} path={`projects/${encodedId}/forms`}>
-          {(catalog) => (
-            <FormsCatalogPage
-              project={project}
-              catalog={catalog}
-              onRefresh={() => setRevision((r) => r + 1)}
-            />
-          )}
-        </RemoteData>
+        <>
+          <Breadcrumbs items={[
+            { label: 'المشاريع', to: '/' },
+            { label: project.name, to: `/projects/${encodedId}` },
+            { label: 'الاستمارات الهندسية' },
+          ]} />
+          <RemoteData<ProjectFormsCatalogResponse> key={`forms:${projectId}:${revision}`} path={`projects/${encodedId}/forms`}>
+            {(catalog) => (
+              <FormsCatalogPage
+                project={project}
+                catalog={catalog}
+                onRefresh={() => setRevision((r) => r + 1)}
+              />
+            )}
+          </RemoteData>
+        </>
       )}
     </RemoteData>
   )
@@ -208,19 +259,27 @@ function ConnectedNewFormSubmission({ user }: { user: Person }) {
           missing={<NotFoundPage connected />}
         >
           {(templateDetail) => (
-            <RemoteData<VisitRecord[]> key={`visits:${projectId}`} path={`projects/${encodedId}/visits`}>
-              {(visits) => (
-                <FormSubmissionPage
-                  key={`new:${templateDetail.id}:${revision}`}
-                  project={project}
-                  user={user}
-                  templateDetail={templateDetail}
-                  submission={null}
-                  visits={visits}
-                  onRefresh={() => setRevision((r) => r + 1)}
-                />
-              )}
-            </RemoteData>
+            <>
+              <Breadcrumbs items={[
+                { label: 'المشاريع', to: '/' },
+                { label: project.name, to: `/projects/${encodedId}` },
+                { label: 'الاستمارات الهندسية', to: `/projects/${encodedId}/forms` },
+                { label: `${templateDetail.code} — تعبئة جديدة` },
+              ]} />
+              <RemoteData<VisitRecord[]> key={`visits:${projectId}`} path={`projects/${encodedId}/visits`}>
+                {(visits) => (
+                  <FormSubmissionPage
+                    key={`new:${templateDetail.id}:${revision}`}
+                    project={project}
+                    user={user}
+                    templateDetail={templateDetail}
+                    submission={null}
+                    visits={visits}
+                    onRefresh={() => setRevision((r) => r + 1)}
+                  />
+                )}
+              </RemoteData>
+            </>
           )}
         </RemoteData>
       )}
@@ -242,26 +301,34 @@ function ConnectedEditFormSubmission({ user }: { user: Person }) {
           missing={<NotFoundPage connected />}
         >
           {(submission) => (
-            <RemoteData<FormTemplateDetail>
-              key={`tmpl:${projectId}:${submission.templateId}:${revision}`}
-              path={`projects/${encodedId}/forms/templates/${encodeURIComponent(submission.templateId)}`}
-            >
-              {(templateDetail) => (
-                <RemoteData<VisitRecord[]> key={`visits:${projectId}`} path={`projects/${encodedId}/visits`}>
-                  {(visits) => (
-                    <FormSubmissionPage
-                      key={`sub:${submission.id}:${revision}`}
-                      project={project}
-                      user={user}
-                      templateDetail={templateDetail}
-                      submission={submission}
-                      visits={visits}
-                      onRefresh={() => setRevision((r) => r + 1)}
-                    />
-                  )}
-                </RemoteData>
-              )}
-            </RemoteData>
+            <>
+              <Breadcrumbs items={[
+                { label: 'المشاريع', to: '/' },
+                { label: project.name, to: `/projects/${encodedId}` },
+                { label: 'الاستمارات الهندسية', to: `/projects/${encodedId}/forms` },
+                { label: `${submission.templateCode} — ${submission.title || submission.templateTitle}` },
+              ]} />
+              <RemoteData<FormTemplateDetail>
+                key={`tmpl:${projectId}:${submission.templateId}:${revision}`}
+                path={`projects/${encodedId}/forms/templates/${encodeURIComponent(submission.templateId)}`}
+              >
+                {(templateDetail) => (
+                  <RemoteData<VisitRecord[]> key={`visits:${projectId}`} path={`projects/${encodedId}/visits`}>
+                    {(visits) => (
+                      <FormSubmissionPage
+                        key={`sub:${submission.id}:${revision}`}
+                        project={project}
+                        user={user}
+                        templateDetail={templateDetail}
+                        submission={submission}
+                        visits={visits}
+                        onRefresh={() => setRevision((r) => r + 1)}
+                      />
+                    )}
+                  </RemoteData>
+                )}
+              </RemoteData>
+            </>
           )}
         </RemoteData>
       )}
@@ -275,15 +342,22 @@ function ConnectedReports() {
   return (
     <RemoteData<ProjectRecord> key={`proj:${projectId}`} path={`projects/${encodedId}`} missing={<NotFoundPage project connected />}>
       {(project) => (
-        <RemoteData<VisitRecord[]> key={`visits:${projectId}`} path={`projects/${encodedId}/visits`}>
-          {(visits) => (
-            <RemoteData<ProjectFormsCatalogResponse> key={`forms:${projectId}`} path={`projects/${encodedId}/forms`}>
-              {(formsCatalog) => (
-                <ReportsPage project={project} visits={visits} formsCatalog={formsCatalog} />
-              )}
-            </RemoteData>
-          )}
-        </RemoteData>
+        <>
+          <Breadcrumbs items={[
+            { label: 'المشاريع', to: '/' },
+            { label: project.name, to: `/projects/${encodedId}` },
+            { label: 'التقارير الرسمية' },
+          ]} />
+          <RemoteData<VisitRecord[]> key={`visits:${projectId}`} path={`projects/${encodedId}/visits`}>
+            {(visits) => (
+              <RemoteData<ProjectFormsCatalogResponse> key={`forms:${projectId}`} path={`projects/${encodedId}/forms`}>
+                {(formsCatalog) => (
+                  <ReportsPage project={project} visits={visits} formsCatalog={formsCatalog} />
+                )}
+              </RemoteData>
+            )}
+          </RemoteData>
+        </>
       )}
     </RemoteData>
   )
@@ -295,9 +369,16 @@ function ConnectedDefects() {
   return (
     <RemoteData<ProjectRecord> key={`proj:${projectId}`} path={`projects/${encodedId}`} missing={<NotFoundPage project connected />}>
       {(project) => (
-        <RemoteData<ProjectDefectsResponse> key={`defects:${projectId}`} path={`projects/${encodedId}/defects`}>
-          {(data) => <DefectsPage project={project} initialData={data} />}
-        </RemoteData>
+        <>
+          <Breadcrumbs items={[
+            { label: 'المشاريع', to: '/' },
+            { label: project.name, to: `/projects/${encodedId}` },
+            { label: 'العيوب المفتوحة' },
+          ]} />
+          <RemoteData<ProjectDefectsResponse> key={`defects:${projectId}`} path={`projects/${encodedId}/defects`}>
+            {(data) => <DefectsPage project={project} initialData={data} />}
+          </RemoteData>
+        </>
       )}
     </RemoteData>
   )
@@ -309,9 +390,16 @@ function ConnectedArchive() {
   return (
     <RemoteData<ProjectRecord> key={`proj:${projectId}`} path={`projects/${encodedId}`} missing={<NotFoundPage project connected />}>
       {(project) => (
-        <RemoteData<ProjectArchiveSummary> key={`archive:${projectId}`} path={`projects/${encodedId}/archive/summary`}>
-          {(summary) => <ArchivePage project={project} summary={summary} />}
-        </RemoteData>
+        <>
+          <Breadcrumbs items={[
+            { label: 'المشاريع', to: '/' },
+            { label: project.name, to: `/projects/${encodedId}` },
+            { label: 'الأرشفة والمزامنة' },
+          ]} />
+          <RemoteData<ProjectArchiveSummary> key={`archive:${projectId}`} path={`projects/${encodedId}/archive/summary`}>
+            {(summary) => <ArchivePage project={project} summary={summary} />}
+          </RemoteData>
+        </>
       )}
     </RemoteData>
   )
@@ -335,14 +423,7 @@ export function ConnectedApp() {
     try { await api('logout', 'POST', {}); setError(''); setUser(null) }
     catch (err) { if (!(err instanceof ApiError && err.status === 401)) setError(errorMessage(err)) }
   }
-  return <AppShell connected actions={user && (
-    <div className="header-actions">
-      <Link className="button-secondary compact-btn" to="/calculator">الحاسبة الهندسية</Link>
-      <Link className="button-secondary compact-btn" to="/account">إعداداتي</Link>
-      {user.isAdmin && <Link className="button-secondary compact-btn" to="/admin">لوحة المدير</Link>}
-      <button className="button-link" onClick={logout}>تسجيل الخروج</button>
-    </div>
-  )}>
+  return <AppShell connected actions={user && <TopNav user={user} onLogout={() => void logout()} />}>
     {error && <section className="error-banner" role="alert"><p>{error}</p>
       <button className="button-link" type="button" onClick={() => { setError(''); setAttempt(attempt + 1) }}>إعادة المحاولة</button>
     </section>}
@@ -352,24 +433,38 @@ export function ConnectedApp() {
       <Route path="/" element={<RemoteData<ProjectRecord[]> path="projects">{projects =>
         <ProjectsPage projects={projects} supervisor={user} connected />}</RemoteData>} />
       <Route path="/calculator" element={<RemoteData<ProjectRecord[]> path="projects">{projects =>
-        <CalculatorPage projects={projects} />}</RemoteData>} />
-      <Route path="/account" element={<AccountSettingsPage userName={user.name} />} />
+        <>
+          <Breadcrumbs items={[{ label: 'المشاريع', to: '/' }, { label: 'الحاسبة الهندسية' }]} />
+          <CalculatorPage projects={projects} />
+        </>}</RemoteData>} />
+      <Route path="/account" element={
+        <>
+          <Breadcrumbs items={[{ label: 'المشاريع', to: '/' }, { label: 'إعداداتي وتوقيعي' }]} />
+          <AccountSettingsPage userName={user.name} />
+        </>
+      } />
       <Route
         path="/admin"
         element={
-          user.isAdmin ? (
-            <AdminPage currentUserId={user.id} />
-          ) : (
-            <section className="detail-panel" role="alert">
-              <h1>صلاحية غير متاحة</h1>
-              <p className="muted-line">لوحة الإدارة وسجل التدقيق مخصصة لمدير النظام فقط.</p>
-              <Link className="button-link" to="/">العودة إلى المشاريع</Link>
-            </section>
-          )
+          <>
+            <Breadcrumbs items={[{ label: 'المشاريع', to: '/' }, { label: 'لوحة المدير' }]} />
+            {user.isAdmin ? (
+              <AdminPage currentUserId={user.id} />
+            ) : (
+              <section className="detail-panel" role="alert">
+                <h1>صلاحية غير متاحة</h1>
+                <p className="muted-line">لوحة الإدارة وسجل التدقيق مخصصة لمدير النظام فقط.</p>
+                <Link className="button-link" to="/">العودة إلى المشاريع</Link>
+              </section>
+            )}
+          </>
         }
       />
       <Route path="/projects/new" element={<RemoteData<FileChoice[]> path="project-files">{files =>
-        <CreateProject user={user} files={files} />}</RemoteData>} />
+        <>
+          <Breadcrumbs items={[{ label: 'المشاريع', to: '/' }, { label: 'إنشاء مشروع جديد' }]} />
+          <CreateProject user={user} files={files} />
+        </>}</RemoteData>} />
       <Route path="/projects/:projectId" element={<ConnectedDetail user={user} />} />
       <Route path="/projects/:projectId/daily-followup" element={<ConnectedDailyFollowUp user={user} />} />
       <Route path="/projects/:projectId/daily-followup/:visitId" element={<ConnectedDailyFollowUp user={user} />} />

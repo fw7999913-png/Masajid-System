@@ -1,3 +1,9 @@
+// Redesigned Daily Follow-Up page:
+// - Compact 4-item summary card (Mosque, Project, Supervisor, Visit Date)
+// - Clear Arabic field sequence with live character counters (0 / 500)
+// - Immediate photo capture & selection with thumbnails BEFORE saving (auto-uploads on Save with live progress)
+// - Unified bottom action bar (Save Daily Follow-Up, Attach Photos, Reset)
+// - Strictly NO "تحديد الكل: مطابق" button (reserved for the 41 Engineering Forms only).
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import type {
@@ -15,9 +21,13 @@ import { formatSaudiDateTime, fromRiyadhInputValue, toRiyadhInputValue } from '.
 import { formatNumber } from '../../../shared/lib/formatNumber'
 import { copyTextToClipboard, formatVisitWhatsAppSummary } from '../../../shared/lib/whatsappSummary'
 import { ObservationItemCard } from '../components/ObservationItemCard'
+import { PendingPhotoPicker } from '../components/PendingPhotoPicker'
 import { PhotoAttachments } from '../components/PhotoAttachments'
 import { createRequestId, observationStatusLabels } from '../domain/observationStatus'
 import { clearDraft, loadDraft, saveDraft } from '../lib/drafts'
+
+const WORK_DESC_MAX = 500
+const NOTES_MAX = 1000
 
 interface VisitDraft {
   occurredAtLocal: string
@@ -42,7 +52,8 @@ interface NewItemDraft {
 
 interface FailedUpload {
   id: string
-  observationId: string
+  visitId: string
+  observationId?: string
   file: File
   error: string
 }
@@ -81,7 +92,7 @@ export function DailyFollowUpPage({
       clientRequestId: createRequestId(),
       firstItemDescription: '',
       firstItemLocation: '',
-      firstItemStatus: 'open',
+      firstItemStatus: 'in_progress',
       firstItemNotes: '',
       firstItemRequestId: createRequestId(),
     }
@@ -93,7 +104,7 @@ export function DailyFollowUpPage({
     return {
       description: '',
       location: '',
-      status: 'open',
+      status: 'in_progress',
       categoryCode: categories.some((c) => c.code === 'followup') ? 'followup' : '',
       notes: '',
       clientRequestId: createRequestId(),
@@ -102,19 +113,22 @@ export function DailyFollowUpPage({
 
   const [visitDraft, setVisitDraft] = useState<VisitDraft>(initialVisitDraft)
   const [hasUnsavedVisitDraft, setHasUnsavedVisitDraft] = useState<boolean>(() => Boolean(loadDraft<VisitDraft>(visitDraftKey)))
+  const [visitPendingFiles, setVisitPendingFiles] = useState<File[]>([])
   const [savingVisit, setSavingVisit] = useState(false)
+  const [uploadProgressText, setUploadProgressText] = useState('')
   const [visitError, setVisitError] = useState('')
   const [visitNotice, setVisitNotice] = useState('')
 
   const [itemDraft, setItemDraft] = useState<NewItemDraft>(initialItemDraft)
   const [hasItemDraft, setHasItemDraft] = useState<boolean>(() => Boolean(loadDraft<NewItemDraft>(itemDraftKey)))
-  const [pendingFiles, setPendingFiles] = useState<File[]>([])
+  const [pendingItemFiles, setPendingItemFiles] = useState<File[]>([])
   const [savingItem, setSavingItem] = useState(false)
+  const [itemUploadProgress, setItemUploadProgress] = useState('')
   const [itemError, setItemError] = useState('')
   const [failedUploads, setFailedUploads] = useState<FailedUpload[]>([])
 
-  const itemCameraRef = useRef<HTMLInputElement>(null)
-  const itemGalleryRef = useRef<HTMLInputElement>(null)
+  const visitGalleryRef = useRef<HTMLInputElement>(null)
+  const visitCameraRef = useRef<HTMLInputElement>(null)
 
   function updateVisitDraft(patch: Partial<VisitDraft>) {
     setVisitDraft((prev) => {
@@ -135,6 +149,25 @@ export function DailyFollowUpPage({
     setHasItemDraft(true)
   }
 
+  function resetVisitForm() {
+    clearDraft(visitDraftKey)
+    setHasUnsavedVisitDraft(false)
+    setVisitPendingFiles([])
+    setVisitError('')
+    setVisitNotice('')
+    setVisitDraft({
+      occurredAtLocal: toRiyadhInputValue(activeVisit?.occurredAt),
+      followUpActions: activeVisit?.followUpActions ?? '',
+      notes: activeVisit?.notes ?? '',
+      clientRequestId: createRequestId(),
+      firstItemDescription: '',
+      firstItemLocation: '',
+      firstItemStatus: 'in_progress',
+      firstItemNotes: '',
+      firstItemRequestId: createRequestId(),
+    })
+  }
+
   async function saveVisit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (savingVisit) return
@@ -146,6 +179,7 @@ export function DailyFollowUpPage({
     setSavingVisit(true)
     setVisitError('')
     setVisitNotice('')
+    setUploadProgressText('')
     try {
       if (activeVisit) {
         await api<VisitRecord>(
@@ -157,9 +191,32 @@ export function DailyFollowUpPage({
             notes: visitDraft.notes,
           },
         )
+        const filesToUpload = [...visitPendingFiles]
+        const newFailures: FailedUpload[] = []
+        for (let i = 0; i < filesToUpload.length; i++) {
+          const file = filesToUpload[i]!
+          setUploadProgressText(`جارٍ رفع الصورة ${i + 1} من ${filesToUpload.length}…`)
+          const reqId = createRequestId()
+          try {
+            await uploadAttachmentFile<AttachmentRecord>({
+              projectId: project.id,
+              visitId: activeVisit.id,
+              clientRequestId: reqId,
+              file,
+            })
+          } catch (err) {
+            newFailures.push({ id: reqId, visitId: activeVisit.id, file, error: errorMessage(err) })
+          }
+        }
+        setVisitPendingFiles([])
+        if (newFailures.length > 0) setFailedUploads((prev) => [...prev, ...newFailures])
         clearDraft(visitDraftKey)
         setHasUnsavedVisitDraft(false)
-        setVisitNotice('تم حفظ تحديثات المتابعة اليومية في النظام.')
+        setVisitNotice(
+          newFailures.length > 0
+            ? 'تم حفظ المتابعة، وتعذّر رفع بعض الصور — يمكنك إعادة المحاولة أدناه دون فقدان النص.'
+            : 'تم حفظ تحديثات المتابعة اليومية في النظام.',
+        )
         onRefresh()
       } else {
         const created = await api<VisitRecord>(
@@ -172,21 +229,51 @@ export function DailyFollowUpPage({
             clientRequestId: visitDraft.clientRequestId,
           },
         )
+        let firstObservationId: string | undefined
         if (visitDraft.firstItemDescription?.trim()) {
-          await api<ObservationRecord>(
+          const createdObs = await api<ObservationRecord>(
             `projects/${encodeURIComponent(project.id)}/observations`,
             'POST',
             {
               visitId: created.id,
               description: visitDraft.firstItemDescription.trim(),
               location: visitDraft.firstItemLocation?.trim() || null,
-              status: visitDraft.firstItemStatus ?? 'open',
+              status: visitDraft.firstItemStatus ?? 'in_progress',
               notes: visitDraft.firstItemNotes?.trim() || '',
               categoryCode: categories.some((c) => c.code === 'followup') ? 'followup' : null,
               clientRequestId: visitDraft.firstItemRequestId ?? createRequestId(),
             },
           )
+          firstObservationId = createdObs.id
         }
+
+        // Automatically upload any photos picked before saving!
+        const filesToUpload = [...visitPendingFiles]
+        const newFailures: FailedUpload[] = []
+        for (let i = 0; i < filesToUpload.length; i++) {
+          const file = filesToUpload[i]!
+          setUploadProgressText(`جارٍ رفع الصورة ${i + 1} من ${filesToUpload.length}…`)
+          const reqId = createRequestId()
+          try {
+            await uploadAttachmentFile<AttachmentRecord>({
+              projectId: project.id,
+              visitId: created.id,
+              observationId: firstObservationId,
+              clientRequestId: reqId,
+              file,
+            })
+          } catch (err) {
+            newFailures.push({
+              id: reqId,
+              visitId: created.id,
+              observationId: firstObservationId,
+              file,
+              error: errorMessage(err),
+            })
+          }
+        }
+        setVisitPendingFiles([])
+        if (newFailures.length > 0) setFailedUploads((prev) => [...prev, ...newFailures])
         clearDraft(visitDraftKey)
         setHasUnsavedVisitDraft(false)
         navigate(`/projects/${encodeURIComponent(project.id)}/daily-followup/${encodeURIComponent(created.id)}`, { replace: true })
@@ -196,6 +283,7 @@ export function DailyFollowUpPage({
       setVisitError(errorMessage(err))
     } finally {
       setSavingVisit(false)
+      setUploadProgressText('')
     }
   }
 
@@ -208,6 +296,7 @@ export function DailyFollowUpPage({
     }
     setSavingItem(true)
     setItemError('')
+    setItemUploadProgress('')
     try {
       const created = await api<ObservationRecord>(
         `projects/${encodeURIComponent(project.id)}/observations`,
@@ -223,21 +312,23 @@ export function DailyFollowUpPage({
         },
       )
 
-      const filesToUpload = [...pendingFiles]
+      const filesToUpload = [...pendingItemFiles]
       clearDraft(itemDraftKey)
       setHasItemDraft(false)
       setItemDraft({
         description: '',
         location: '',
-        status: 'open',
+        status: 'in_progress',
         categoryCode: categories.some((c) => c.code === 'followup') ? 'followup' : '',
         notes: '',
         clientRequestId: createRequestId(),
       })
-      setPendingFiles([])
+      setPendingItemFiles([])
 
       const newFailures: FailedUpload[] = []
-      for (const file of filesToUpload) {
+      for (let i = 0; i < filesToUpload.length; i++) {
+        const file = filesToUpload[i]!
+        setItemUploadProgress(`جارٍ رفع الصورة ${i + 1} من ${filesToUpload.length}…`)
         const reqId = createRequestId()
         try {
           await uploadAttachmentFile<AttachmentRecord>({
@@ -248,7 +339,7 @@ export function DailyFollowUpPage({
             file,
           })
         } catch (err) {
-          newFailures.push({ id: reqId, observationId: created.id, file, error: errorMessage(err) })
+          newFailures.push({ id: reqId, visitId: activeVisit.id, observationId: created.id, file, error: errorMessage(err) })
         }
       }
       if (newFailures.length > 0) setFailedUploads((prev) => [...prev, ...newFailures])
@@ -257,15 +348,15 @@ export function DailyFollowUpPage({
       setItemError(errorMessage(err))
     } finally {
       setSavingItem(false)
+      setItemUploadProgress('')
     }
   }
 
   async function retryFailedUpload(failed: FailedUpload) {
-    if (!activeVisit) return
     try {
       await uploadAttachmentFile<AttachmentRecord>({
         projectId: project.id,
-        visitId: activeVisit.id,
+        visitId: failed.visitId,
         observationId: failed.observationId,
         clientRequestId: failed.id,
         file: failed.file,
@@ -281,14 +372,17 @@ export function DailyFollowUpPage({
 
   const base = `/projects/${encodeURIComponent(project.id)}`
   const canCreateOrEditVisit = activeVisit ? activeVisit.canEdit : project.assigned
+  const visitDisplayDate = activeVisit
+    ? formatSaudiDateTime(activeVisit.occurredAt)
+    : fromRiyadhInputValue(visitDraft.occurredAtLocal)
+      ? formatSaudiDateTime(fromRiyadhInputValue(visitDraft.occurredAtLocal))
+      : 'الآن'
+
+  const firstDescLen = (visitDraft.firstItemDescription ?? '').length
+  const firstNotesLen = (visitDraft.firstItemNotes ?? '').length
 
   return (
     <div className="field-stack">
-      <Link className="back-link" to={base}>
-        <Icon name="arrow" />
-        العودة إلى المشروع
-      </Link>
-
       <header className="field-page-header">
         <div>
           <p className="eyebrow">{project.mosqueName} · {project.name}</p>
@@ -309,13 +403,36 @@ export function DailyFollowUpPage({
               بدء متابعة جديدة
             </Link>
           )}
+          <Link className="button-secondary compact-btn" to={`${base}/visits`}>
+            سجل الزيارات
+          </Link>
         </div>
       </header>
 
-      <nav className="field-subnav" aria-label="أقسام المتابعة الميدانية">
-        <Link className="button-secondary compact-btn" to={`${base}/visits`}>سجل الزيارات</Link>
-        <Link className="button-secondary compact-btn" to={`${base}/observations`}>الملاحظات والصور</Link>
-      </nav>
+      {failedUploads.length > 0 && (
+        <ul className="upload-queue" aria-live="polite">
+          {failedUploads.map((failed) => (
+            <li key={failed.id} className="upload-item upload-item--failed">
+              <div className="upload-item-info">
+                <strong>تعذّر رفع الصورة: {failed.file.name}</strong>
+                <span role="alert">{failed.error}</span>
+              </div>
+              <div className="upload-item-actions">
+                <button type="button" className="button-link" onClick={() => void retryFailedUpload(failed)}>
+                  إعادة المحاولة
+                </button>
+                <button
+                  type="button"
+                  className="button-secondary"
+                  onClick={() => setFailedUploads((prev) => prev.filter((item) => item.id !== failed.id))}
+                >
+                  تجاهل
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
 
       {activeVisitId && !activeVisit ? (
         <EmptyState title="المتابعة غير موجودة">
@@ -324,27 +441,21 @@ export function DailyFollowUpPage({
         </EmptyState>
       ) : (
         <>
-          <section className="detail-panel" aria-labelledby="visit-auto-meta">
-            <h2 id="visit-auto-meta">بيانات المتابعة التلقائية</h2>
-            <dl className="meta-grid">
+          <section className="detail-panel field-stack" aria-labelledby="visit-summary-title">
+            <h2 id="visit-summary-title" className="visually-hidden">ملخص وبيانات المتابعة اليومية</h2>
+
+            {/* 4-item clean top summary card */}
+            <dl className="summary-strip-4">
               <div><dt>المسجد</dt><dd>{project.mosqueName}</dd></div>
               <div><dt>المشروع</dt><dd>{project.name}</dd></div>
-              <div><dt>معرّف المشروع</dt><dd dir="ltr">{project.id}</dd></div>
               <div><dt>المشرف</dt><dd>{activeVisit ? activeVisit.createdByName : user.name}</dd></div>
-              <div>
-                <dt>تاريخ ووقت الزيارة</dt>
-                <dd>{activeVisit ? formatSaudiDateTime(activeVisit.occurredAt) : (fromRiyadhInputValue(visitDraft.occurredAtLocal) ? formatSaudiDateTime(fromRiyadhInputValue(visitDraft.occurredAtLocal)) : 'الآن')}</dd>
-              </div>
-              <div>
-                <dt>تاريخ ووقت التسجيل</dt>
-                <dd>{activeVisit ? formatSaudiDateTime(activeVisit.createdAt) : 'يُسجّل تلقائيًا عند الحفظ'}</dd>
-              </div>
+              <div><dt>تاريخ الزيارة</dt><dd>{visitDisplayDate}</dd></div>
             </dl>
 
             {canCreateOrEditVisit ? (
               <form className="project-form inline-edit-form" onSubmit={saveVisit}>
                 <label>
-                  تاريخ ووقت الزيارة (بتوقيت السعودية — يمكن اختيار تاريخ سابق)
+                  تاريخ ووقت الزيارة (بتوقيت السعودية)
                   <input
                     type="datetime-local"
                     dir="ltr"
@@ -355,31 +466,37 @@ export function DailyFollowUpPage({
                 </label>
 
                 {!activeVisit && (
-                  <fieldset className="field-stack">
-                    <legend>أول بند متابعة يومية (اختياري الآن — ويمكن إضافة عدة بنود بعد الحفظ)</legend>
+                  <>
                     <label>
-                      الأعمال التي تمت متابعتها
-                      <input
+                      <span className="label-head-row">
+                        <span>الأعمال التي تمت متابعتها</span>
+                        <span className={`char-counter${firstDescLen > WORK_DESC_MAX * 0.9 ? ' char-counter--warn' : ''}`}>
+                          {firstDescLen} / {WORK_DESC_MAX}
+                        </span>
+                      </span>
+                      <textarea
+                        rows={3}
+                        maxLength={WORK_DESC_MAX}
                         value={visitDraft.firstItemDescription ?? ''}
                         onChange={(e) => updateVisitDraft({ firstItemDescription: e.target.value })}
-                        placeholder="مثال: فحص توصيلات الإنارة ودورات المياه"
-                        maxLength={10000}
+                        placeholder="اكتب وصف الأعمال التي تمت متابعتها اليوم في المسجد…"
                       />
                     </label>
+
                     <div className="form-grid-2">
                       <label>
                         موقع العمل داخل المسجد (اختياري)
                         <input
                           value={visitDraft.firstItemLocation ?? ''}
                           onChange={(e) => updateVisitDraft({ firstItemLocation: e.target.value })}
-                          placeholder="مثال: قاعة الصلاة / المواضي"
+                          placeholder="مثال: قاعة الصلاة / دورات المياه / السطح"
                           maxLength={500}
                         />
                       </label>
                       <label>
                         حالة الأعمال
                         <select
-                          value={visitDraft.firstItemStatus ?? 'open'}
+                          value={visitDraft.firstItemStatus ?? 'in_progress'}
                           onChange={(e) => updateVisitDraft({ firstItemStatus: e.target.value as ObservationStatus })}
                         >
                           {Object.entries(observationStatusLabels).map(([val, lbl]) => (
@@ -388,70 +505,107 @@ export function DailyFollowUpPage({
                         </select>
                       </label>
                     </div>
+
                     <label>
-                      الملاحظات والمشكلات (اختياري)
+                      <span className="label-head-row">
+                        <span>الملاحظات والمشكلات (اختيارية)</span>
+                        <span className={`char-counter${firstNotesLen > NOTES_MAX * 0.9 ? ' char-counter--warn' : ''}`}>
+                          {firstNotesLen} / {NOTES_MAX}
+                        </span>
+                      </span>
                       <textarea
+                        rows={2}
+                        maxLength={NOTES_MAX}
                         value={visitDraft.firstItemNotes ?? ''}
                         onChange={(e) => updateVisitDraft({ firstItemNotes: e.target.value })}
-                        rows={2}
-                        maxLength={10000}
+                        placeholder="أي ملاحظات ميدانية أو مشكلات تستدعي المعالجة…"
                       />
                     </label>
-                  </fieldset>
+                  </>
                 )}
 
-                <label>
-                  الأعمال المطلوبة للمتابعة القادمة (اختياري)
-                  <textarea
-                    value={visitDraft.followUpActions}
-                    onChange={(e) => updateVisitDraft({ followUpActions: e.target.value })}
-                    rows={2}
-                    maxLength={10000}
-                    placeholder="مثال: توريد قطع غيار ومراجعة المقاول غدًا"
-                  />
-                </label>
+                <div className="form-grid-2">
+                  <label>
+                    الأعمال المطلوبة للمتابعة القادمة (اختيارية)
+                    <textarea
+                      value={visitDraft.followUpActions}
+                      onChange={(e) => updateVisitDraft({ followUpActions: e.target.value })}
+                      rows={2}
+                      maxLength={10000}
+                      placeholder="مثال: توريد قطع غيار ومراجعة المقاول غدًا"
+                    />
+                  </label>
+                  <label>
+                    ملاحظات عامة للزيارة (اختيارية)
+                    <textarea
+                      value={visitDraft.notes}
+                      onChange={(e) => updateVisitDraft({ notes: e.target.value })}
+                      rows={2}
+                      maxLength={10000}
+                      placeholder="ملاحظات عامة إضافية حول الزيارة…"
+                    />
+                  </label>
+                </div>
 
-                <label>
-                  ملاحظات عامة للزيارة (اختياري)
-                  <textarea
-                    value={visitDraft.notes}
-                    onChange={(e) => updateVisitDraft({ notes: e.target.value })}
-                    rows={2}
-                    maxLength={10000}
-                  />
-                </label>
+                {/* Immediate photos picked BEFORE saving — rendered with thumbnails and uploaded automatically on Save */}
+                <PendingPhotoPicker
+                  files={visitPendingFiles}
+                  onAdd={(added) => setVisitPendingFiles((prev) => [...prev, ...added])}
+                  onRemove={(idx) => setVisitPendingFiles((prev) => prev.filter((_, i) => i !== idx))}
+                  label="صور المتابعة اليومية"
+                  disabled={savingVisit}
+                  hideActionButtons
+                  externalGalleryRef={visitGalleryRef}
+                  externalCameraRef={visitCameraRef}
+                />
 
+                {uploadProgressText && <p className="success-banner" role="status">{uploadProgressText}</p>}
                 {visitError && <p role="alert">{visitError}</p>}
-                {visitNotice && <p role="status">{visitNotice}</p>}
+                {visitNotice && <p className="success-banner" role="status">{visitNotice}</p>}
 
-                <div className="form-actions">
-                  <button className="button-link" disabled={savingVisit}>
-                    {savingVisit ? 'جارٍ الحفظ…' : activeVisit ? 'حفظ تحديثات المتابعة' : 'حفظ المتابعة اليومية'}
-                  </button>
-                  {hasUnsavedVisitDraft && (
+                {/* Unified bottom action bar */}
+                <div className="followup-action-bar">
+                  <div className="followup-action-bar-group">
+                    <button type="submit" className="button-link" disabled={savingVisit}>
+                      <Icon name="check" />
+                      <span>
+                        {savingVisit
+                          ? (uploadProgressText || 'جارٍ الحفظ…')
+                          : activeVisit
+                            ? 'حفظ تحديثات المتابعة'
+                            : 'حفظ المتابعة اليومية'}
+                      </span>
+                    </button>
                     <button
                       type="button"
                       className="button-secondary"
                       disabled={savingVisit}
-                      onClick={() => {
-                        clearDraft(visitDraftKey)
-                        setHasUnsavedVisitDraft(false)
-                        setVisitDraft({
-                          occurredAtLocal: toRiyadhInputValue(activeVisit?.occurredAt),
-                          followUpActions: activeVisit?.followUpActions ?? '',
-                          notes: activeVisit?.notes ?? '',
-                          clientRequestId: createRequestId(),
-                          firstItemDescription: '',
-                          firstItemLocation: '',
-                          firstItemStatus: 'open',
-                          firstItemNotes: '',
-                          firstItemRequestId: createRequestId(),
-                        })
-                      }}
+                      onClick={() => visitGalleryRef.current?.click()}
                     >
-                      مسح المسودة
+                      <Icon name="photo" />
+                      <span>
+                        إرفاق صور{visitPendingFiles.length > 0 ? ` (${formatNumber(visitPendingFiles.length)})` : ''}
+                      </span>
                     </button>
-                  )}
+                    <button
+                      type="button"
+                      className="button-secondary"
+                      disabled={savingVisit}
+                      onClick={() => visitCameraRef.current?.click()}
+                    >
+                      <Icon name="camera" />
+                      <span>التقاط صورة</span>
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="button-secondary compact-btn"
+                    disabled={savingVisit}
+                    onClick={resetVisitForm}
+                  >
+                    إعادة تعيين
+                  </button>
                 </div>
               </form>
             ) : (
@@ -469,7 +623,7 @@ export function DailyFollowUpPage({
             )}
 
             {activeVisit && (
-              <div className="field-stack" style={{ marginBlockStart: '20px' }}>
+              <div className="field-stack" style={{ marginBlockStart: '12px' }}>
                 <h3>صور عامة للزيارة</h3>
                 <PhotoAttachments
                   projectId={project.id}
@@ -490,40 +644,20 @@ export function DailyFollowUpPage({
                 {hasItemDraft && <span className="status-pill status-pill--draft"><Icon name="clock" />مسودة بند محلية</span>}
               </div>
 
-              {failedUploads.length > 0 && (
-                <ul className="upload-queue" aria-live="polite">
-                  {failedUploads.map((failed) => (
-                    <li key={failed.id} className="upload-item upload-item--failed">
-                      <div className="upload-item-info">
-                        <strong>تعذّر رفع الصورة: {failed.file.name}</strong>
-                        <span role="alert">{failed.error}</span>
-                      </div>
-                      <div className="upload-item-actions">
-                        <button type="button" className="button-link" onClick={() => void retryFailedUpload(failed)}>
-                          إعادة المحاولة
-                        </button>
-                        <button
-                          type="button"
-                          className="button-secondary"
-                          onClick={() => setFailedUploads((prev) => prev.filter((item) => item.id !== failed.id))}
-                        >
-                          تجاهل
-                        </button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-
               {project.assigned && (
                 <form className="project-form inline-edit-form" onSubmit={saveNewItem}>
                   <h3>إضافة بند متابعة جديد</h3>
                   <label>
-                    الأعمال التي تمت متابعتها
+                    <span className="label-head-row">
+                      <span>الأعمال التي تمت متابعتها</span>
+                      <span className={`char-counter${itemDraft.description.length > WORK_DESC_MAX * 0.9 ? ' char-counter--warn' : ''}`}>
+                        {itemDraft.description.length} / {WORK_DESC_MAX}
+                      </span>
+                    </span>
                     <textarea
                       required
                       rows={2}
-                      maxLength={10000}
+                      maxLength={WORK_DESC_MAX}
                       value={itemDraft.description}
                       onChange={(e) => updateItemDraft({ description: e.target.value })}
                       placeholder="اكتب البند أو العمل الذي تمت متابعته…"
@@ -551,82 +685,46 @@ export function DailyFollowUpPage({
                       </select>
                     </label>
                   </div>
-                  <label>
-                    التصنيف (اختياري)
-                    <select
-                      value={itemDraft.categoryCode}
-                      onChange={(e) => updateItemDraft({ categoryCode: e.target.value })}
-                    >
-                      <option value="">بدون تصنيف</option>
-                      {categories.map((cat) => (
-                        <option key={cat.code} value={cat.code}>{cat.label}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    الملاحظات والمشكلات (اختياري)
-                    <textarea
-                      rows={2}
-                      maxLength={10000}
-                      value={itemDraft.notes}
-                      onChange={(e) => updateItemDraft({ notes: e.target.value })}
-                    />
-                  </label>
-
-                  <div className="photo-actions">
-                    <input
-                      ref={itemCameraRef}
-                      className="visually-hidden"
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      capture="environment"
-                      onChange={(e) => {
-                        if (e.target.files) setPendingFiles((prev) => [...prev, ...Array.from(e.target.files!)])
-                        e.target.value = ''
-                      }}
-                    />
-                    <input
-                      ref={itemGalleryRef}
-                      className="visually-hidden"
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      multiple
-                      onChange={(e) => {
-                        if (e.target.files) setPendingFiles((prev) => [...prev, ...Array.from(e.target.files!)])
-                        e.target.value = ''
-                      }}
-                    />
-                    <button type="button" className="button-secondary photo-btn" onClick={() => itemCameraRef.current?.click()}>
-                      <Icon name="camera" />
-                      <span>التقاط صورة للبند</span>
-                    </button>
-                    <button type="button" className="button-secondary photo-btn" onClick={() => itemGalleryRef.current?.click()}>
-                      <Icon name="photo" />
-                      <span>اختيار صور للبند</span>
-                    </button>
+                  <div className="form-grid-2">
+                    <label>
+                      التصنيف (اختياري)
+                      <select
+                        value={itemDraft.categoryCode}
+                        onChange={(e) => updateItemDraft({ categoryCode: e.target.value })}
+                      >
+                        <option value="">بدون تصنيف</option>
+                        {categories.map((cat) => (
+                          <option key={cat.code} value={cat.code}>{cat.label}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      <span className="label-head-row">
+                        <span>الملاحظات والمشكلات (اختيارية)</span>
+                        <span className="char-counter">{itemDraft.notes.length} / {NOTES_MAX}</span>
+                      </span>
+                      <textarea
+                        rows={2}
+                        maxLength={NOTES_MAX}
+                        value={itemDraft.notes}
+                        onChange={(e) => updateItemDraft({ notes: e.target.value })}
+                      />
+                    </label>
                   </div>
 
-                  {pendingFiles.length > 0 && (
-                    <ul className="pending-files-list">
-                      {pendingFiles.map((file, idx) => (
-                        <li key={`${file.name}-${idx}`}>
-                          <span>{file.name}</span>
-                          <button
-                            type="button"
-                            className="button-secondary compact-btn"
-                            onClick={() => setPendingFiles((prev) => prev.filter((_, i) => i !== idx))}
-                          >
-                            إزالة
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+                  <PendingPhotoPicker
+                    files={pendingItemFiles}
+                    onAdd={(added) => setPendingItemFiles((prev) => [...prev, ...added])}
+                    onRemove={(idx) => setPendingItemFiles((prev) => prev.filter((_, i) => i !== idx))}
+                    label="صور البند الجديد"
+                    disabled={savingItem}
+                  />
 
+                  {itemUploadProgress && <p className="success-banner" role="status">{itemUploadProgress}</p>}
                   {itemError && <p role="alert">{itemError}</p>}
                   <div className="form-actions">
                     <button className="button-link" disabled={savingItem}>
-                      {savingItem ? 'جارٍ إضافة البند…' : 'إضافة البند للمتابعة'}
+                      {savingItem ? (itemUploadProgress || 'جارٍ إضافة البند…') : 'إضافة البند للمتابعة'}
                     </button>
                   </div>
                 </form>
@@ -653,7 +751,6 @@ export function DailyFollowUpPage({
 
       <section className="detail-panel field-stack" aria-labelledby="previous-followups-title">
         <h2 id="previous-followups-title">المتابعات اليومية السابقة ({formatNumber(visits.length)})</h2>
-        {visitNotice && <p className="success-banner" role="status">{visitNotice}</p>}
         {visits.length > 0 ? (
           <div className="field-stack">
             {visits.map((visit) => {

@@ -51,6 +51,7 @@ export function QuantitiesPage({
   const [mRequestId, setMRequestId] = useState(() => createRequestId())
   const [savingM, setSavingM] = useState(false)
   const [mError, setMError] = useState('')
+  const [notice, setNotice] = useState('')
 
   // Direct quantity item form state
   const [showDirectForm, setShowDirectForm] = useState(false)
@@ -91,6 +92,7 @@ export function QuantitiesPage({
     }
     setSavingM(true)
     setMError('')
+    setNotice('')
     try {
       await api(`projects/${encodeURIComponent(project.id)}/measurements`, 'POST', {
         observationId: observationId || null,
@@ -113,6 +115,7 @@ export function QuantitiesPage({
       setDeduction('')
       setMNotes('')
       setMRequestId(createRequestId())
+      setNotice('تم حفظ المقاس الميداني بنجاح.')
       onRefresh()
     } catch (err) {
       setMError(errorMessage(err))
@@ -131,6 +134,7 @@ export function QuantitiesPage({
     }
     setSavingQ(true)
     setQError('')
+    setNotice('')
     try {
       await api(`projects/${encodeURIComponent(project.id)}/quantities`, 'POST', {
         itemKey: qKey.trim() || null,
@@ -147,6 +151,7 @@ export function QuantitiesPage({
       setQNotes('')
       setQRequestId(createRequestId())
       setShowDirectForm(false)
+      setNotice('تم حفظ بند الكمية المباشرة بنجاح.')
       onRefresh()
     } catch (err) {
       setQError(errorMessage(err))
@@ -172,9 +177,11 @@ export function QuantitiesPage({
     }
     setBusyId(item.id)
     setEditQError('')
+    setNotice('')
     try {
       await api(`projects/${encodeURIComponent(project.id)}/quantities/${encodeURIComponent(item.id)}`, 'PATCH', payload)
       setEditingQId(null)
+      setNotice('تم تحديث بند الحصر بنجاح.')
       onRefresh()
     } catch (err) {
       setEditQError(errorMessage(err))
@@ -185,8 +192,10 @@ export function QuantitiesPage({
 
   async function archiveItem(kind: 'measurements' | 'quantities', id: string) {
     setBusyId(id)
+    setNotice('')
     try {
       await api(`projects/${encodeURIComponent(project.id)}/${kind}/${encodeURIComponent(id)}/archive`, 'POST', {})
+      setNotice('تمت أرشفة السجل بنجاح.')
       onRefresh()
     } catch (err) {
       setMError(errorMessage(err))
@@ -217,6 +226,8 @@ export function QuantitiesPage({
         <Link className="button-secondary compact-btn" to={`/calculator?projectId=${encodeURIComponent(project.id)}`}>الحاسبة الهندسية</Link>
         <Link className="button-secondary compact-btn" to={`${base}/daily-followup`}>المتابعة اليومية</Link>
       </nav>
+
+      {notice && <p className="success-banner" role="status">{notice}</p>}
 
       {project.assigned && (
         <section className="detail-panel field-stack" aria-labelledby="add-measurement-title">

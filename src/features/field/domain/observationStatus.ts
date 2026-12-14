@@ -1,9 +1,9 @@
 import type { ObservationStatus } from '../../../../shared/field'
 
 export const observationStatusLabels: Record<ObservationStatus, string> = {
-  open: 'قيد المتابعة',
-  in_progress: 'جارٍ العمل',
-  resolved: 'منجز',
+  in_progress: 'قيد المتابعة',
+  open: 'يحتاج معالجة',
+  resolved: 'مكتمل (منجز)',
 }
 
 export function createRequestId(): string {

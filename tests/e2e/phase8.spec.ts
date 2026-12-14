@@ -21,8 +21,13 @@ test('Phase 8 UX: Mark All Done (only in forms, NOT daily follow-up), annotate p
   await expect(page.getByRole('button', { name: 'تحديد الكل: مطابق' })).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 
-  // 2. Upload personal saved signature & verify watermark toggle on /account
-  await page.getByRole('link', { name: 'إعداداتي' }).click()
+  // 2. Upload personal saved signature & verify watermark toggle on /account via Account dropdown
+  const mobileToggle = page.getByRole('button', { name: 'القائمة' })
+  if (await mobileToggle.isVisible()) {
+    await mobileToggle.click()
+  }
+  await page.locator('header .nav-trigger--account').click()
+  await page.getByRole('menuitem', { name: 'إعداداتي وتوقيعي' }).click()
   await expect(page.getByRole('heading', { level: 1, name: /توقيعي المحفوظ/ })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   await page.locator('input[type="file"]').setInputFiles({
@@ -32,7 +37,7 @@ test('Phase 8 UX: Mark All Done (only in forms, NOT daily follow-up), annotate p
   })
   await expect(page.getByAltText('توقيعي المحفوظ')).toBeVisible()
 
-  // 3. Engineering Form F01: Mark All Done + Undo + needs_fix + photo annotation + saved & drawn signatures
+  // 3. Engineering Form F01: Mark All Done + Undo + needs_fix + immediate photo BEFORE saving + annotation + saved & drawn signatures
   await page.goto(`/projects/${projectId}/forms`)
   await page.getByRole('searchbox', { name: 'ابحث في الاستمارات الهندسية' }).fill('F01')
   await page.getByRole('link', { name: 'تعبئة استمارة جديدة' }).first().click()
@@ -47,17 +52,19 @@ test('Phase 8 UX: Mark All Done (only in forms, NOT daily follow-up), annotate p
   // Mark one field as needs_fix so it flows automatically into Open Defects
   await page.locator('.form-context-card').first().getByRole('button', { name: 'يحتاج معالجة' }).first().click()
 
-  await page.getByLabel(/عنوان \/ نطاق الاستمارة/).fill('اختبار المرحلة الثامنة')
-  await page.getByRole('button', { name: /حفظ الاستمارة/ }).click()
-  await page.waitForURL(/\/forms\/submissions\//)
-
-  // Upload a photo to the first field & annotate it quickly
-  const firstGallery = page.locator('.form-context-card input[type="file"][multiple]').first()
-  await firstGallery.setInputFiles({
+  // Attach photo to first field IMMEDIATELY before saving the form!
+  await page.locator('.form-context-card .pending-photo-picker input[type="file"][multiple]').first().setInputFiles({
     name: 'defect-before.png',
     mimeType: 'image/png',
     buffer: SAMPLE_PNG,
   })
+  await expect(page.locator('.form-context-card .pending-thumb-card')).toHaveCount(1)
+
+  await page.getByLabel(/عنوان \/ نطاق الاستمارة/).fill('اختبار المرحلة الثامنة')
+  await page.getByRole('button', { name: /حفظ الاستمارة/ }).click()
+  await page.waitForURL(/\/forms\/submissions\//)
+
+  // Photo was uploaded automatically during save — now annotate it quickly
   const annotateBtn = page.getByRole('button', { name: /تأشير/ }).first()
   await expect(annotateBtn).toBeVisible()
   await annotateBtn.click()

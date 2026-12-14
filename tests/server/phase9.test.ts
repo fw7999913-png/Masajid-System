@@ -279,7 +279,45 @@ describe('Phase 9: Security hardening, admin panel, and verified backup/restore'
     expect(auditRows.some((r) => r.operation === 'PASSWORD_RESET' && r.recordId === created.id)).toBe(true)
     expect(JSON.stringify(auditRows)).not.toContain('$argon2id$')
 
-    // Verify migration 012 grants ZERO DELETE privileges to masajid_runtime
+    // Admin changes created user role (supervisor -> employee -> supervisor) and cannot downgrade self
+    const roleToEmp = await req(`admin/users/${created.id}/role`, 'PATCH', adminAcc.cookie, { role: 'employee' })
+    expect(roleToEmp.status).toBe(204)
+    expect((await req(`admin/users/${adminAcc.id}/role`, 'PATCH', adminAcc.cookie, { role: 'supervisor' })).status).toBe(400)
+    expect((await req(`admin/users/${created.id}/role`, 'PATCH', adminAcc.cookie, { role: 'supervisor' })).status).toBe(204)
+
+    // Admin lists projects and assigns the created supervisor as a member to an existing project
+    const adminProjCreate = await req('projects', 'POST', adminAcc.cookie, {
+      name: 'مشروع اختبار ربط المشرف من لوحة المدير',
+      kind: 'independent',
+      mosqueIds: [adminAcc.fileId],
+      managerIds: [adminAcc.id],
+    })
+    expect(adminProjCreate.status).toBe(201)
+    const { id: adminProjId } = await adminProjCreate.json() as { id: string }
+
+    const listProjRes = await req('admin/projects', 'GET', adminAcc.cookie)
+    expect(listProjRes.status).toBe(200)
+    const adminProjects = await listProjRes.json() as Array<{ id: string; kind: string; members: Array<{ userId: string; role: string }> }>
+    expect(adminProjects.some((p) => p.id === adminProjId)).toBe(true)
+
+    const assignRes = await req(`admin/projects/${adminProjId}/members`, 'POST', adminAcc.cookie, {
+      userId: created.id,
+      role: 'member',
+    })
+    expect(assignRes.status).toBe(204)
+    // Forbidden for regular supervisor
+    expect((await req(`admin/projects/${adminProjId}/members`, 'POST', supAcc.cookie, { userId: created.id, role: 'member' })).status).toBe(403)
+
+    const refreshedProjects = await (await req('admin/projects', 'GET', adminAcc.cookie)).json() as Array<{
+      id: string
+      kind: string
+      members: Array<{ userId: string; role: string }>
+    }>
+    const updatedProj = refreshedProjects.find((p) => p.id === adminProjId)!
+    expect(updatedProj.kind).toBe('independent')
+    expect(updatedProj.members.some((m) => m.userId === created.id && m.role === 'member')).toBe(true)
+
+    // Verify migrations 001..013 grant ZERO DELETE privileges to masajid_runtime
     const delPrivs = await owner.query(`
       SELECT table_schema, table_name
       FROM information_schema.role_table_grants

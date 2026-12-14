@@ -139,12 +139,12 @@ export function DefectsPage({
 
       <section className="detail-panel defects-toolbar-panel">
         <div className="defects-toolbar-top">
-          <div className="filter-pills" role="tablist" aria-label="تصفية العيوب">
+          <div className="filter-bar filter-pills" role="tablist" aria-label="تصفية العيوب">
             <button
               type="button"
               role="tab"
               aria-selected={filter === 'all'}
-              className={filter === 'all' ? 'button-link compact-btn' : 'button-secondary compact-btn'}
+              className="filter-btn"
               onClick={() => setFilter('all')}
             >
               الكل ({formatNumber(data.items.length)})
@@ -153,7 +153,7 @@ export function DefectsPage({
               type="button"
               role="tab"
               aria-selected={filter === 'open'}
-              className={filter === 'open' ? 'button-link compact-btn' : 'button-secondary compact-btn'}
+              className="filter-btn"
               onClick={() => setFilter('open')}
             >
               مفتوحة ({formatNumber(data.openCount)})
@@ -162,7 +162,7 @@ export function DefectsPage({
               type="button"
               role="tab"
               aria-selected={filter === 'resolved'}
-              className={filter === 'resolved' ? 'button-link compact-btn' : 'button-secondary compact-btn'}
+              className="filter-btn"
               onClick={() => setFilter('resolved')}
             >
               تمت المعالجة ({formatNumber(data.resolvedCount)})
@@ -202,6 +202,11 @@ export function DefectsPage({
       {visibleItems.length === 0 ? (
         <EmptyState title="لا توجد عيوب في هذا التصنيف">
           <p>تُجمع هذه القائمة تلقائيًا من ملاحظات المتابعة اليومية وبنود «يحتاج معالجة» في الاستمارات الهندسية الـ 41.</p>
+          {project.assigned && (
+            <Link className="button-secondary compact-btn" to={`${base}/daily-followup`}>
+              تسجيل متابعة يومية أو ملاحظة
+            </Link>
+          )}
         </EmptyState>
       ) : (
         <div className="defects-list">
@@ -210,14 +215,14 @@ export function DefectsPage({
               <div className="defect-card-head">
                 <div className="defect-badges">
                   <span className="pill-badge">{defect.sourceBadge}</span>
-                  <span className={`status-pill ${defect.status === 'resolved' ? 'status-pill--resolved' : 'status-pill--open'}`}>
+                  <span className={`status-pill ${defect.status === 'resolved' ? 'status-pill--done' : 'status-pill--fix'}`}>
                     {defect.status === 'resolved' ? 'تمت المعالجة' : 'مفتوحة'}
                   </span>
                 </div>
                 {defect.canEdit && defect.status === 'open' && resolvingKey !== defect.key && (
                   <button
                     type="button"
-                    className="button-link compact-btn"
+                    className="button-secondary compact-btn"
                     onClick={() => startResolve(defect)}
                   >
                     <Icon name="check" />

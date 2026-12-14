@@ -16,9 +16,11 @@ import type {
 import type { Person, ProjectRecord } from '../../../../shared/projects'
 import { EmptyState } from '../../../shared/components/EmptyState'
 import { Icon } from '../../../shared/components/Icon'
+import { SaveStatusBadge } from '../../../shared/components/SaveStatusBadge'
 import { api, errorMessage, uploadAttachmentFile } from '../../../shared/lib/api'
 import { formatSaudiDateTime, fromRiyadhInputValue, toRiyadhInputValue } from '../../../shared/lib/formatDateTime'
 import { formatNumber } from '../../../shared/lib/formatNumber'
+import { useUnsavedChangesGuard } from '../../../shared/lib/unsavedGuard'
 import { copyTextToClipboard, formatVisitWhatsAppSummary } from '../../../shared/lib/whatsappSummary'
 import { ObservationItemCard } from '../components/ObservationItemCard'
 import { PendingPhotoPicker } from '../components/PendingPhotoPicker'
@@ -113,6 +115,7 @@ export function DailyFollowUpPage({
 
   const [visitDraft, setVisitDraft] = useState<VisitDraft>(initialVisitDraft)
   const [hasUnsavedVisitDraft, setHasUnsavedVisitDraft] = useState<boolean>(() => Boolean(loadDraft<VisitDraft>(visitDraftKey)))
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(() => activeVisit?.updatedAt ?? activeVisit?.createdAt ?? null)
   const [visitPendingFiles, setVisitPendingFiles] = useState<File[]>([])
   const [savingVisit, setSavingVisit] = useState(false)
   const [uploadProgressText, setUploadProgressText] = useState('')
@@ -129,6 +132,15 @@ export function DailyFollowUpPage({
 
   const visitGalleryRef = useRef<HTMLInputElement>(null)
   const visitCameraRef = useRef<HTMLInputElement>(null)
+
+  const isFormDirty =
+    (activeVisit ? activeVisit.canEdit : project.assigned)
+    && (hasUnsavedVisitDraft || visitPendingFiles.length > 0 || hasItemDraft || pendingItemFiles.length > 0)
+
+  useUnsavedChangesGuard(
+    isFormDirty,
+    'لديك بيانات متابعة يومية أو صور غير محفوظة. هل تريد المغادرة وتجاهل التعديلات؟',
+  )
 
   function updateVisitDraft(patch: Partial<VisitDraft>) {
     setVisitDraft((prev) => {
@@ -173,7 +185,7 @@ export function DailyFollowUpPage({
     if (savingVisit) return
     const occurredAt = fromRiyadhInputValue(visitDraft.occurredAtLocal)
     if (!occurredAt) {
-      setVisitError('أدخل تاريخ ووقت الزيارة بصيغة صحيحة.')
+      setVisitError('اختر تاريخ ووقت الزيارة بصيغة صحيحة قبل الحفظ.')
       return
     }
     setSavingVisit(true)
@@ -212,6 +224,7 @@ export function DailyFollowUpPage({
         if (newFailures.length > 0) setFailedUploads((prev) => [...prev, ...newFailures])
         clearDraft(visitDraftKey)
         setHasUnsavedVisitDraft(false)
+        setLastSavedAt(new Date().toISOString())
         setVisitNotice(
           newFailures.length > 0
             ? 'تم حفظ المتابعة، وتعذّر رفع بعض الصور — يمكنك إعادة المحاولة أدناه دون فقدان النص.'
@@ -276,6 +289,7 @@ export function DailyFollowUpPage({
         if (newFailures.length > 0) setFailedUploads((prev) => [...prev, ...newFailures])
         clearDraft(visitDraftKey)
         setHasUnsavedVisitDraft(false)
+        setLastSavedAt(new Date().toISOString())
         navigate(`/projects/${encodeURIComponent(project.id)}/daily-followup/${encodeURIComponent(created.id)}`, { replace: true })
         onRefresh()
       }
@@ -291,7 +305,7 @@ export function DailyFollowUpPage({
     event.preventDefault()
     if (!activeVisit || savingItem) return
     if (!itemDraft.description.trim()) {
-      setItemError('أدخل وصف الأعمال التي تمت متابعتها.')
+      setItemError('أدخل تفاصيل الأعمال التي تمت متابعتها قبل الحفظ.')
       return
     }
     setSavingItem(true)
@@ -343,6 +357,7 @@ export function DailyFollowUpPage({
         }
       }
       if (newFailures.length > 0) setFailedUploads((prev) => [...prev, ...newFailures])
+      setLastSavedAt(new Date().toISOString())
       onRefresh()
     } catch (err) {
       setItemError(errorMessage(err))
@@ -389,15 +404,12 @@ export function DailyFollowUpPage({
           <h1>{activeVisit ? 'استكمال استمارة المتابعة اليومية' : 'استمارة المتابعة اليومية'}</h1>
         </div>
         <div className="field-item-badges">
-          {activeVisit ? (
-            hasUnsavedVisitDraft ? (
-              <span className="status-pill status-pill--draft"><Icon name="clock" />مسودة محلية لتعديلات غير محفوظة</span>
-            ) : (
-              <span className="status-pill status-pill--saved"><Icon name="check" />محفوظ في النظام</span>
-            )
-          ) : (
-            <span className="status-pill status-pill--draft"><Icon name="clock" />مسودة محلية</span>
-          )}
+          <SaveStatusBadge
+            dirty={isFormDirty}
+            saving={savingVisit || savingItem}
+            lastSavedAt={lastSavedAt}
+            isSavedRecord={Boolean(activeVisit)}
+          />
           {activeVisit && project.assigned && (
             <Link className="button-secondary compact-btn" to={`${base}/daily-followup`}>
               بدء متابعة جديدة

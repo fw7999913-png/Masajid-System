@@ -13,6 +13,8 @@ import type {
   AdminUserRecord,
   AssignableUserRole,
 } from '../../../../shared/admin'
+import { Icon } from '../../../shared/components/Icon'
+import { SlideOverDrawer } from '../../../shared/components/SlideOverDrawer'
 import { api, errorMessage } from '../../../shared/lib/api'
 import { formatSaudiDateTime } from '../../../shared/lib/formatDateTime'
 
@@ -67,7 +69,8 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
-  // Create user form
+  // Create user slide-over drawer
+  const [createUserOpen, setCreateUserOpen] = useState(false)
   const [newLogin, setNewLogin] = useState('')
   const [newName, setNewName] = useState('')
   const [newRole, setNewRole] = useState<AssignableUserRole>('supervisor')
@@ -77,7 +80,7 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
   // Inline role selection map per user
   const [roleDrafts, setRoleDrafts] = useState<Record<string, AssignableUserRole>>({})
 
-  // Reset password inline panel
+  // Reset password slide-over drawer
   const [resetTarget, setResetTarget] = useState<AdminUserRecord | null>(null)
   const [resetPassword, setResetPassword] = useState('')
 
@@ -169,6 +172,7 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
       setNewLogin('')
       setNewName('')
       setNewPassword('')
+      setCreateUserOpen(false)
       await refreshAll()
       setNotice(`تم إنشاء حساب «${created.displayName}» (${created.login}) بنجاح.`)
     } catch (err) {
@@ -281,9 +285,21 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
           <p className="eyebrow">إدارة النظام والأمان — للمدير فقط</p>
           <h1>لوحة المدير وحالة النظام</h1>
         </div>
-        <Link className="button-secondary compact-btn" to="/">
-          العودة للمشاريع
-        </Link>
+        <div className="form-actions">
+          {activeTab === 'users' && !loading && status && (
+            <button
+              type="button"
+              className="button-link"
+              onClick={() => { setError(''); setCreateUserOpen(true) }}
+            >
+              <Icon name="plus" />
+              إنشاء حساب جديد
+            </button>
+          )}
+          <Link className="button-secondary compact-btn" to="/">
+            العودة للمشاريع
+          </Link>
+        </div>
       </div>
 
       {notice && <p className="success-banner" role="status">{notice}</p>}
@@ -335,94 +351,9 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
           {/* Tab 1: User Account & Role Management */}
           {activeTab === 'users' && (
             <section className="detail-panel" aria-labelledby="users-mgmt-title">
-              <h2 id="users-mgmt-title">إدارة حسابات المستخدمين والصلاحيات ({users.length})</h2>
-
-              <form className="project-form admin-subform" onSubmit={(e) => void handleCreateUser(e)}>
-                <h3>إنشاء حساب جديد</h3>
-                <div className="form-grid-two">
-                  <div className="field-group">
-                    <label htmlFor="admin-new-login">اسم الدخول (إنجليزي وأرقام)</label>
-                    <input
-                      id="admin-new-login"
-                      type="text"
-                      dir="ltr"
-                      required
-                      minLength={3}
-                      maxLength={64}
-                      placeholder="supervisor.ahmed"
-                      value={newLogin}
-                      onChange={(e) => setNewLogin(e.target.value)}
-                    />
-                  </div>
-                  <div className="field-group">
-                    <label htmlFor="admin-new-name">الاسم الظاهر بالعربية</label>
-                    <input
-                      id="admin-new-name"
-                      type="text"
-                      required
-                      maxLength={120}
-                      placeholder="م. أحمد العتيبي"
-                      value={newName}
-                      onChange={(e) => setNewName(e.target.value)}
-                    />
-                  </div>
-                </div>
-                <div className="form-grid-two">
-                  <div className="field-group">
-                    <label htmlFor="admin-new-role">الصلاحية / الدور</label>
-                    <select
-                      id="admin-new-role"
-                      value={newRole}
-                      onChange={(e) => setNewRole(e.target.value as AssignableUserRole)}
-                    >
-                      <option value="supervisor">مشرف ميداني (supervisor)</option>
-                      <option value="employee">موظف (employee)</option>
-                      <option value="system_admin">مدير نظام (system_admin)</option>
-                    </select>
-                  </div>
-                  <div className="field-group">
-                    <label htmlFor="admin-new-pw">كلمة المرور المبدئية (10+ أحرف وأرقام)</label>
-                    <input
-                      id="admin-new-pw"
-                      type="password"
-                      dir="ltr"
-                      required
-                      minLength={10}
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                    />
-                  </div>
-                </div>
-                <div className="button-row">
-                  <button type="submit" className="button-link" disabled={userBusy}>
-                    {userBusy ? 'جارٍ الإنشاء…' : 'إنشاء الحساب'}
-                  </button>
-                </div>
-              </form>
-
-              {resetTarget && (
-                <form className="project-form admin-subform admin-reset-box" onSubmit={(e) => void handleResetPassword(e)}>
-                  <h3>إعادة تعيين كلمة مرور: {resetTarget.displayName}</h3>
-                  <div className="field-group">
-                    <label htmlFor="admin-reset-pw">كلمة المرور الجديدة (10+ أحرف وأرقام)</label>
-                    <input
-                      id="admin-reset-pw"
-                      type="password"
-                      dir="ltr"
-                      required
-                      minLength={10}
-                      value={resetPassword}
-                      onChange={(e) => setResetPassword(e.target.value)}
-                    />
-                  </div>
-                  <div className="button-row">
-                    <button type="submit" className="button-link" disabled={userBusy}>حفظ كلمة المرور الجديدة</button>
-                    <button type="button" className="button-secondary" onClick={() => { setResetTarget(null); setResetPassword('') }}>
-                      إلغاء
-                    </button>
-                  </div>
-                </form>
-              )}
+              <div className="field-item-head" style={{ marginBlockEnd: '14px' }}>
+                <h2 id="users-mgmt-title">إدارة حسابات المستخدمين والصلاحيات ({users.length})</h2>
+              </div>
 
               <div className="admin-users-list">
                 {users.map((u) => {
@@ -476,7 +407,7 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
                           type="button"
                           className="button-secondary compact-btn"
                           disabled={userBusy || !u.login}
-                          onClick={() => { setResetTarget(u); setResetPassword('') }}
+                          onClick={() => { setError(''); setResetTarget(u); setResetPassword('') }}
                         >
                           إعادة تعيين كلمة المرور
                         </button>
@@ -493,6 +424,108 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
                   )
                 })}
               </div>
+
+              {/* Slide-Over Drawer: Create User */}
+              <SlideOverDrawer
+                open={createUserOpen}
+                title="إنشاء حساب جديد"
+                subtitle="إضافة مشرف ميداني أو موظف أو مدير نظام بصلاحية محددة"
+                onClose={() => setCreateUserOpen(false)}
+              >
+                <form className="project-form inline-edit-form" onSubmit={(e) => void handleCreateUser(e)}>
+                  <div className="field-group">
+                    <label htmlFor="admin-new-login">اسم الدخول (إنجليزي وأرقام)</label>
+                    <input
+                      id="admin-new-login"
+                      type="text"
+                      dir="ltr"
+                      required
+                      minLength={3}
+                      maxLength={64}
+                      placeholder="supervisor.ahmed"
+                      value={newLogin}
+                      onChange={(e) => setNewLogin(e.target.value)}
+                    />
+                  </div>
+                  <div className="field-group">
+                    <label htmlFor="admin-new-name">الاسم الظاهر بالعربية</label>
+                    <input
+                      id="admin-new-name"
+                      type="text"
+                      required
+                      maxLength={120}
+                      placeholder="م. أحمد العتيبي"
+                      value={newName}
+                      onChange={(e) => setNewName(e.target.value)}
+                    />
+                  </div>
+                  <div className="field-group">
+                    <label htmlFor="admin-new-role">الصلاحية / الدور</label>
+                    <select
+                      id="admin-new-role"
+                      value={newRole}
+                      onChange={(e) => setNewRole(e.target.value as AssignableUserRole)}
+                    >
+                      <option value="supervisor">مشرف ميداني (supervisor)</option>
+                      <option value="employee">موظف (employee)</option>
+                      <option value="system_admin">مدير نظام (system_admin)</option>
+                    </select>
+                  </div>
+                  <div className="field-group">
+                    <label htmlFor="admin-new-pw">كلمة المرور المبدئية (10+ أحرف وأرقام)</label>
+                    <input
+                      id="admin-new-pw"
+                      type="password"
+                      dir="ltr"
+                      required
+                      minLength={10}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                    />
+                  </div>
+                  {error && <p className="field-error" role="alert">{error}</p>}
+                  <div className="form-actions">
+                    <button type="submit" className="button-link" disabled={userBusy}>
+                      {userBusy ? 'جارٍ الإنشاء…' : 'إنشاء الحساب'}
+                    </button>
+                    <button type="button" className="button-secondary" onClick={() => setCreateUserOpen(false)}>
+                      إلغاء
+                    </button>
+                  </div>
+                </form>
+              </SlideOverDrawer>
+
+              {/* Slide-Over Drawer: Reset User Password */}
+              <SlideOverDrawer
+                open={Boolean(resetTarget)}
+                title={resetTarget ? `إعادة تعيين كلمة مرور: ${resetTarget.displayName}` : 'إعادة تعيين كلمة المرور'}
+                subtitle={resetTarget?.login ? `الحساب: ${resetTarget.login}` : undefined}
+                onClose={() => { setResetTarget(null); setResetPassword('') }}
+              >
+                {resetTarget && (
+                  <form className="project-form inline-edit-form" onSubmit={(e) => void handleResetPassword(e)}>
+                    <div className="field-group">
+                      <label htmlFor="admin-reset-pw">كلمة المرور الجديدة (10+ أحرف وأرقام)</label>
+                      <input
+                        id="admin-reset-pw"
+                        type="password"
+                        dir="ltr"
+                        required
+                        minLength={10}
+                        value={resetPassword}
+                        onChange={(e) => setResetPassword(e.target.value)}
+                      />
+                    </div>
+                    {error && <p className="field-error" role="alert">{error}</p>}
+                    <div className="form-actions">
+                      <button type="submit" className="button-link" disabled={userBusy}>حفظ كلمة المرور الجديدة</button>
+                      <button type="button" className="button-secondary" onClick={() => { setResetTarget(null); setResetPassword('') }}>
+                        إلغاء
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </SlideOverDrawer>
             </section>
           )}
 

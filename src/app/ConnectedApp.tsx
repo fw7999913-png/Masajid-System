@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Link, Route, Routes, useParams } from 'react-router'
+import { useCallback, useEffect, useState } from 'react'
+import { Link, Route, Routes, useLocation, useParams } from 'react-router'
 import type { ProjectArchiveSummary } from '../../shared/archive'
 import type { ProjectDefectsResponse } from '../../shared/defects'
 import type { ObservationCategory, ObservationRecord, VisitRecord } from '../../shared/field'
@@ -11,6 +11,7 @@ import { ArchivePage } from '../features/archive/pages/ArchivePage'
 import { Login } from '../features/auth/Login'
 import { DefectsPage } from '../features/defects/pages/DefectsPage'
 import { FieldShortcuts } from '../features/field/components/FieldShortcuts'
+import { ProjectDashboard } from '../features/field/components/ProjectDashboard'
 import { DailyFollowUpPage } from '../features/field/pages/DailyFollowUpPage'
 import { ObservationsPage } from '../features/field/pages/ObservationsPage'
 import { VisitsPage } from '../features/field/pages/VisitsPage'
@@ -25,24 +26,40 @@ import { ProjectsPage } from '../features/projects/pages/ProjectsPage'
 import { ProjectPage } from '../features/projects/pages/ProjectPage'
 import { EditProject } from '../features/projects/pages/EditProject'
 import { CreateProject } from '../features/projects/pages/CreateProject'
-import { Breadcrumbs } from '../shared/components/Breadcrumbs'
+import { ContentTopBar } from '../shared/components/ContentTopBar'
+import { ReadOnlyBanner } from '../shared/components/ReadOnlyBanner'
 import { RemoteData } from '../shared/components/RemoteData'
 import { NotFoundPage } from '../shared/components/NotFoundPage'
 import { api, ApiError, errorMessage } from '../shared/lib/api'
+import { UnsavedChangesProvider } from '../shared/components/UnsavedChangesProvider'
 import { AppShell } from './AppShell'
-import { TopNav } from './TopNav'
+import { Sidebar } from './Sidebar'
 
-function ConnectedDetail({ user }: { user: Person }) {
+const SIDEBAR_STORAGE_KEY = 'masajid:sidebar-collapsed'
+
+function ConnectedDetail({ user, onProjectsChanged }: { user: Person; onProjectsChanged: () => void }) {
   const { projectId } = useParams()
   const [revision, setRevision] = useState(0)
   return (
     <RemoteData<ProjectRecord> key={projectId + ':' + revision} path={'projects/' + encodeURIComponent(projectId ?? '')} missing={<NotFoundPage project connected />}>
       {(project) => (
         <>
-          <Breadcrumbs items={[{ label: 'المشاريع', to: '/' }, { label: project.name }]} />
+          <ContentTopBar
+            breadcrumbs={[{ label: 'المشاريع', to: '/' }, { label: project.name }]}
+          />
+          <ReadOnlyBanner project={project} />
+          <ProjectDashboard project={project} />
           <ProjectPage project={project} supervisor={user}>
             <FieldShortcuts project={project} />
-            {project.canManage && <EditProject project={project} saved={() => setRevision(revision + 1)} />}
+            {project.canManage && (
+              <EditProject
+                project={project}
+                saved={() => {
+                  setRevision((r) => r + 1)
+                  onProjectsChanged()
+                }}
+              />
+            )}
           </ProjectPage>
         </>
       )}
@@ -58,11 +75,14 @@ function ConnectedDailyFollowUp({ user }: { user: Person }) {
     <RemoteData<ProjectRecord> key={`proj:${projectId}`} path={`projects/${encodedId}`} missing={<NotFoundPage project connected />}>
       {(project) => (
         <>
-          <Breadcrumbs items={[
-            { label: 'المشاريع', to: '/' },
-            { label: project.name, to: `/projects/${encodedId}` },
-            { label: 'المتابعة اليومية' },
-          ]} />
+          <ContentTopBar
+            breadcrumbs={[
+              { label: 'المشاريع', to: '/' },
+              { label: project.name, to: `/projects/${encodedId}` },
+              { label: 'المتابعة اليومية' },
+            ]}
+          />
+          <ReadOnlyBanner project={project} />
           <RemoteData<ObservationCategory[]> path="observation-categories">
             {(categories) => (
               <RemoteData<VisitRecord[]> key={`visits:${projectId}:${revision}`} path={`projects/${encodedId}/visits`}>
@@ -93,11 +113,14 @@ function ConnectedVisits() {
     <RemoteData<ProjectRecord> key={`proj:${projectId}`} path={`projects/${encodedId}`} missing={<NotFoundPage project connected />}>
       {(project) => (
         <>
-          <Breadcrumbs items={[
-            { label: 'المشاريع', to: '/' },
-            { label: project.name, to: `/projects/${encodedId}` },
-            { label: 'سجل الزيارات' },
-          ]} />
+          <ContentTopBar
+            breadcrumbs={[
+              { label: 'المشاريع', to: '/' },
+              { label: project.name, to: `/projects/${encodedId}` },
+              { label: 'سجل الزيارات' },
+            ]}
+          />
+          <ReadOnlyBanner project={project} />
           <RemoteData<VisitRecord[]> key={`visits:${projectId}`} path={`projects/${encodedId}/visits`}>
             {(visits) => <VisitsPage project={project} visits={visits} />}
           </RemoteData>
@@ -115,11 +138,14 @@ function ConnectedObservations({ user }: { user: Person }) {
     <RemoteData<ProjectRecord> key={`proj:${projectId}`} path={`projects/${encodedId}`} missing={<NotFoundPage project connected />}>
       {(project) => (
         <>
-          <Breadcrumbs items={[
-            { label: 'المشاريع', to: '/' },
-            { label: project.name, to: `/projects/${encodedId}` },
-            { label: 'الملاحظات والصور' },
-          ]} />
+          <ContentTopBar
+            breadcrumbs={[
+              { label: 'المشاريع', to: '/' },
+              { label: project.name, to: `/projects/${encodedId}` },
+              { label: 'الملاحظات والصور' },
+            ]}
+          />
+          <ReadOnlyBanner project={project} />
           <RemoteData<ObservationCategory[]> path="observation-categories">
             {(categories) => (
               <RemoteData<VisitRecord[]> key={`visits:${projectId}:${revision}`} path={`projects/${encodedId}/visits`}>
@@ -154,11 +180,14 @@ function ConnectedQuantities() {
     <RemoteData<ProjectRecord> key={`proj:${projectId}`} path={`projects/${encodedId}`} missing={<NotFoundPage project connected />}>
       {(project) => (
         <>
-          <Breadcrumbs items={[
-            { label: 'المشاريع', to: '/' },
-            { label: project.name, to: `/projects/${encodedId}` },
-            { label: 'المقاسات والكميات' },
-          ]} />
+          <ContentTopBar
+            breadcrumbs={[
+              { label: 'المشاريع', to: '/' },
+              { label: project.name, to: `/projects/${encodedId}` },
+              { label: 'المقاسات والكميات' },
+            ]}
+          />
+          <ReadOnlyBanner project={project} />
           <RemoteData<MeasurementRecord[]> key={`meas:${projectId}:${revision}`} path={`projects/${encodedId}/measurements`}>
             {(measurements) => (
               <RemoteData<QuantityItemRecord[]> key={`qty:${projectId}:${revision}`} path={`projects/${encodedId}/quantities`}>
@@ -192,11 +221,14 @@ function ConnectedCosts() {
     <RemoteData<ProjectRecord> key={`proj:${projectId}`} path={`projects/${encodedId}`} missing={<NotFoundPage project connected />}>
       {(project) => (
         <>
-          <Breadcrumbs items={[
-            { label: 'المشاريع', to: '/' },
-            { label: project.name, to: `/projects/${encodedId}` },
-            { label: 'التكاليف والمقارنة' },
-          ]} />
+          <ContentTopBar
+            breadcrumbs={[
+              { label: 'المشاريع', to: '/' },
+              { label: project.name, to: `/projects/${encodedId}` },
+              { label: 'التكاليف والمقارنة' },
+            ]}
+          />
+          <ReadOnlyBanner project={project} />
           <RemoteData<ProjectCostsResponse> key={`costs:${projectId}:${revision}`} path={`projects/${encodedId}/costs`}>
             {(costs) => (
               <RemoteData<QuantityItemRecord[]> key={`qty:${projectId}:${revision}`} path={`projects/${encodedId}/quantities`}>
@@ -225,11 +257,14 @@ function ConnectedFormsCatalog() {
     <RemoteData<ProjectRecord> key={`proj:${projectId}`} path={`projects/${encodedId}`} missing={<NotFoundPage project connected />}>
       {(project) => (
         <>
-          <Breadcrumbs items={[
-            { label: 'المشاريع', to: '/' },
-            { label: project.name, to: `/projects/${encodedId}` },
-            { label: 'الاستمارات الهندسية' },
-          ]} />
+          <ContentTopBar
+            breadcrumbs={[
+              { label: 'المشاريع', to: '/' },
+              { label: project.name, to: `/projects/${encodedId}` },
+              { label: 'الاستمارات الهندسية' },
+            ]}
+          />
+          <ReadOnlyBanner project={project} />
           <RemoteData<ProjectFormsCatalogResponse> key={`forms:${projectId}:${revision}`} path={`projects/${encodedId}/forms`}>
             {(catalog) => (
               <FormsCatalogPage
@@ -260,12 +295,15 @@ function ConnectedNewFormSubmission({ user }: { user: Person }) {
         >
           {(templateDetail) => (
             <>
-              <Breadcrumbs items={[
-                { label: 'المشاريع', to: '/' },
-                { label: project.name, to: `/projects/${encodedId}` },
-                { label: 'الاستمارات الهندسية', to: `/projects/${encodedId}/forms` },
-                { label: `${templateDetail.code} — تعبئة جديدة` },
-              ]} />
+              <ContentTopBar
+                breadcrumbs={[
+                  { label: 'المشاريع', to: '/' },
+                  { label: project.name, to: `/projects/${encodedId}` },
+                  { label: 'الاستمارات الهندسية', to: `/projects/${encodedId}/forms` },
+                  { label: `${templateDetail.code} — تعبئة جديدة` },
+                ]}
+              />
+              <ReadOnlyBanner project={project} />
               <RemoteData<VisitRecord[]> key={`visits:${projectId}`} path={`projects/${encodedId}/visits`}>
                 {(visits) => (
                   <FormSubmissionPage
@@ -302,12 +340,15 @@ function ConnectedEditFormSubmission({ user }: { user: Person }) {
         >
           {(submission) => (
             <>
-              <Breadcrumbs items={[
-                { label: 'المشاريع', to: '/' },
-                { label: project.name, to: `/projects/${encodedId}` },
-                { label: 'الاستمارات الهندسية', to: `/projects/${encodedId}/forms` },
-                { label: `${submission.templateCode} — ${submission.title || submission.templateTitle}` },
-              ]} />
+              <ContentTopBar
+                breadcrumbs={[
+                  { label: 'المشاريع', to: '/' },
+                  { label: project.name, to: `/projects/${encodedId}` },
+                  { label: 'الاستمارات الهندسية', to: `/projects/${encodedId}/forms` },
+                  { label: `${submission.templateCode} — ${submission.title || submission.templateTitle}` },
+                ]}
+              />
+              <ReadOnlyBanner project={project} />
               <RemoteData<FormTemplateDetail>
                 key={`tmpl:${projectId}:${submission.templateId}:${revision}`}
                 path={`projects/${encodedId}/forms/templates/${encodeURIComponent(submission.templateId)}`}
@@ -343,11 +384,14 @@ function ConnectedReports() {
     <RemoteData<ProjectRecord> key={`proj:${projectId}`} path={`projects/${encodedId}`} missing={<NotFoundPage project connected />}>
       {(project) => (
         <>
-          <Breadcrumbs items={[
-            { label: 'المشاريع', to: '/' },
-            { label: project.name, to: `/projects/${encodedId}` },
-            { label: 'التقارير الرسمية' },
-          ]} />
+          <ContentTopBar
+            breadcrumbs={[
+              { label: 'المشاريع', to: '/' },
+              { label: project.name, to: `/projects/${encodedId}` },
+              { label: 'التقارير الرسمية' },
+            ]}
+          />
+          <ReadOnlyBanner project={project} />
           <RemoteData<VisitRecord[]> key={`visits:${projectId}`} path={`projects/${encodedId}/visits`}>
             {(visits) => (
               <RemoteData<ProjectFormsCatalogResponse> key={`forms:${projectId}`} path={`projects/${encodedId}/forms`}>
@@ -370,11 +414,14 @@ function ConnectedDefects() {
     <RemoteData<ProjectRecord> key={`proj:${projectId}`} path={`projects/${encodedId}`} missing={<NotFoundPage project connected />}>
       {(project) => (
         <>
-          <Breadcrumbs items={[
-            { label: 'المشاريع', to: '/' },
-            { label: project.name, to: `/projects/${encodedId}` },
-            { label: 'العيوب المفتوحة' },
-          ]} />
+          <ContentTopBar
+            breadcrumbs={[
+              { label: 'المشاريع', to: '/' },
+              { label: project.name, to: `/projects/${encodedId}` },
+              { label: 'العيوب المفتوحة' },
+            ]}
+          />
+          <ReadOnlyBanner project={project} />
           <RemoteData<ProjectDefectsResponse> key={`defects:${projectId}`} path={`projects/${encodedId}/defects`}>
             {(data) => <DefectsPage project={project} initialData={data} />}
           </RemoteData>
@@ -391,11 +438,14 @@ function ConnectedArchive() {
     <RemoteData<ProjectRecord> key={`proj:${projectId}`} path={`projects/${encodedId}`} missing={<NotFoundPage project connected />}>
       {(project) => (
         <>
-          <Breadcrumbs items={[
-            { label: 'المشاريع', to: '/' },
-            { label: project.name, to: `/projects/${encodedId}` },
-            { label: 'الأرشفة والمزامنة' },
-          ]} />
+          <ContentTopBar
+            breadcrumbs={[
+              { label: 'المشاريع', to: '/' },
+              { label: project.name, to: `/projects/${encodedId}` },
+              { label: 'الأرشفة والمزامنة' },
+            ]}
+          />
+          <ReadOnlyBanner project={project} />
           <RemoteData<ProjectArchiveSummary> key={`archive:${projectId}`} path={`projects/${encodedId}/archive/summary`}>
             {(summary) => <ArchivePage project={project} summary={summary} />}
           </RemoteData>
@@ -405,80 +455,195 @@ function ConnectedArchive() {
   )
 }
 
+function ConnectedWorkspace({
+  user,
+  onLogout,
+}: {
+  user: Person
+  onLogout: () => void
+}) {
+  const { pathname } = useLocation()
+  const [sidebarProjects, setSidebarProjects] = useState<ProjectRecord[]>([])
+  const [projectsTick, setProjectsTick] = useState(0)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_STORAGE_KEY) === '1'
+    } catch {
+      return false
+    }
+  })
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
+
+  // Keep Quick Project Switcher synchronized with the user's real projects list
+  useEffect(() => {
+    const controller = new AbortController()
+    api<ProjectRecord[]>('projects', 'GET', undefined, controller.signal)
+      .then((list) => {
+        if (!controller.signal.aborted) setSidebarProjects(list)
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [user.id, projectsTick, pathname])
+
+  const handleToggleCollapse = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev
+      try {
+        localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? '1' : '0')
+      } catch {
+        // Ignore storage restrictions
+      }
+      return next
+    })
+  }, [])
+
+  const handleCloseMobile = useCallback(() => {
+    setMobileNavOpen(false)
+  }, [])
+
+  const bumpProjects = useCallback(() => {
+    setProjectsTick((t) => t + 1)
+  }, [])
+
+  return (
+    <AppShell
+      connected
+      sidebarCollapsed={sidebarCollapsed}
+      mobileNavOpen={mobileNavOpen}
+      onOpenMobileNav={() => setMobileNavOpen(true)}
+      sidebar={
+        <Sidebar
+          user={user}
+          projects={sidebarProjects}
+          collapsed={sidebarCollapsed}
+          mobileOpen={mobileNavOpen}
+          onToggleCollapse={handleToggleCollapse}
+          onCloseMobile={handleCloseMobile}
+          onLogout={onLogout}
+        />
+      }
+    >
+      <Routes key={user.id}>
+        <Route
+          path="/"
+          element={
+            <RemoteData<ProjectRecord[]> path="projects">
+              {(projects) => <ProjectsPage projects={projects} supervisor={user} connected />}
+            </RemoteData>
+          }
+        />
+        <Route
+          path="/calculator"
+          element={
+            <RemoteData<ProjectRecord[]> path="projects">
+              {(projects) => (
+                <>
+                  <ContentTopBar breadcrumbs={[{ label: 'المشاريع', to: '/' }, { label: 'الحاسبة الهندسية' }]} />
+                  <CalculatorPage projects={projects} />
+                </>
+              )}
+            </RemoteData>
+          }
+        />
+        <Route
+          path="/account"
+          element={
+            <>
+              <ContentTopBar breadcrumbs={[{ label: 'المشاريع', to: '/' }, { label: 'إعداداتي وتوقيعي' }]} />
+              <AccountSettingsPage userName={user.name} />
+            </>
+          }
+        />
+        <Route
+          path="/admin"
+          element={
+            <>
+              <ContentTopBar breadcrumbs={[{ label: 'المشاريع', to: '/' }, { label: 'لوحة المدير' }]} />
+              {user.isAdmin ? (
+                <AdminPage currentUserId={user.id} />
+              ) : (
+                <section className="detail-panel" role="alert">
+                  <h1>صلاحية غير متاحة</h1>
+                  <p className="muted-line">لوحة الإدارة وسجل التدقيق مخصصة لمدير النظام فقط.</p>
+                  <Link className="button-link" to="/">العودة إلى المشاريع</Link>
+                </section>
+              )}
+            </>
+          }
+        />
+        <Route
+          path="/projects/new"
+          element={
+            <RemoteData<FileChoice[]> path="project-files">
+              {(files) => (
+                <>
+                  <ContentTopBar breadcrumbs={[{ label: 'المشاريع', to: '/' }, { label: 'إنشاء مشروع جديد' }]} />
+                  <CreateProject user={user} files={files} />
+                </>
+              )}
+            </RemoteData>
+          }
+        />
+        <Route path="/projects/:projectId" element={<ConnectedDetail user={user} onProjectsChanged={bumpProjects} />} />
+        <Route path="/projects/:projectId/daily-followup" element={<ConnectedDailyFollowUp user={user} />} />
+        <Route path="/projects/:projectId/daily-followup/:visitId" element={<ConnectedDailyFollowUp user={user} />} />
+        <Route path="/projects/:projectId/visits" element={<ConnectedVisits />} />
+        <Route path="/projects/:projectId/observations" element={<ConnectedObservations user={user} />} />
+        <Route path="/projects/:projectId/forms" element={<ConnectedFormsCatalog />} />
+        <Route path="/projects/:projectId/forms/templates/:templateId/new" element={<ConnectedNewFormSubmission user={user} />} />
+        <Route path="/projects/:projectId/forms/submissions/:submissionId" element={<ConnectedEditFormSubmission user={user} />} />
+        <Route path="/projects/:projectId/quantities" element={<ConnectedQuantities />} />
+        <Route path="/projects/:projectId/costs" element={<ConnectedCosts />} />
+        <Route path="/projects/:projectId/defects" element={<ConnectedDefects />} />
+        <Route path="/projects/:projectId/reports" element={<ConnectedReports />} />
+        <Route path="/projects/:projectId/archive" element={<ConnectedArchive />} />
+        <Route path="*" element={<NotFoundPage connected />} />
+      </Routes>
+    </AppShell>
+  )
+}
+
 export function ConnectedApp() {
   const [user, setUser] = useState<Person | null>()
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
+
   useEffect(() => {
     const controller = new AbortController()
     const end = () => { setError(''); setUser(null) }
     window.addEventListener('masajid-session-ended', end)
     api<Person>('session', 'GET', undefined, controller.signal).then(
-      person => { if (!controller.signal.aborted) setUser(person) },
-      err => { if (!controller.signal.aborted && !(err instanceof ApiError && err.status === 401)) setError(errorMessage(err)) },
+      (person) => { if (!controller.signal.aborted) setUser(person) },
+      (err) => { if (!controller.signal.aborted && !(err instanceof ApiError && err.status === 401)) setError(errorMessage(err)) },
     )
     return () => { window.removeEventListener('masajid-session-ended', end); controller.abort() }
   }, [attempt])
+
   async function logout() {
     try { await api('logout', 'POST', {}); setError(''); setUser(null) }
     catch (err) { if (!(err instanceof ApiError && err.status === 401)) setError(errorMessage(err)) }
   }
-  return <AppShell connected actions={user && <TopNav user={user} onLogout={() => void logout()} />}>
-    {error && <section className="error-banner" role="alert"><p>{error}</p>
-      <button className="button-link" type="button" onClick={() => { setError(''); setAttempt(attempt + 1) }}>إعادة المحاولة</button>
-    </section>}
-    {user === undefined && !error && <p role="status">جارٍ التحقق من الجلسة…</p>}
-    {user === null && <Login onLogin={setUser} />}
-    {user && <Routes key={user.id}>
-      <Route path="/" element={<RemoteData<ProjectRecord[]> path="projects">{projects =>
-        <ProjectsPage projects={projects} supervisor={user} connected />}</RemoteData>} />
-      <Route path="/calculator" element={<RemoteData<ProjectRecord[]> path="projects">{projects =>
-        <>
-          <Breadcrumbs items={[{ label: 'المشاريع', to: '/' }, { label: 'الحاسبة الهندسية' }]} />
-          <CalculatorPage projects={projects} />
-        </>}</RemoteData>} />
-      <Route path="/account" element={
-        <>
-          <Breadcrumbs items={[{ label: 'المشاريع', to: '/' }, { label: 'إعداداتي وتوقيعي' }]} />
-          <AccountSettingsPage userName={user.name} />
-        </>
-      } />
-      <Route
-        path="/admin"
-        element={
-          <>
-            <Breadcrumbs items={[{ label: 'المشاريع', to: '/' }, { label: 'لوحة المدير' }]} />
-            {user.isAdmin ? (
-              <AdminPage currentUserId={user.id} />
-            ) : (
-              <section className="detail-panel" role="alert">
-                <h1>صلاحية غير متاحة</h1>
-                <p className="muted-line">لوحة الإدارة وسجل التدقيق مخصصة لمدير النظام فقط.</p>
-                <Link className="button-link" to="/">العودة إلى المشاريع</Link>
-              </section>
-            )}
-          </>
-        }
-      />
-      <Route path="/projects/new" element={<RemoteData<FileChoice[]> path="project-files">{files =>
-        <>
-          <Breadcrumbs items={[{ label: 'المشاريع', to: '/' }, { label: 'إنشاء مشروع جديد' }]} />
-          <CreateProject user={user} files={files} />
-        </>}</RemoteData>} />
-      <Route path="/projects/:projectId" element={<ConnectedDetail user={user} />} />
-      <Route path="/projects/:projectId/daily-followup" element={<ConnectedDailyFollowUp user={user} />} />
-      <Route path="/projects/:projectId/daily-followup/:visitId" element={<ConnectedDailyFollowUp user={user} />} />
-      <Route path="/projects/:projectId/visits" element={<ConnectedVisits />} />
-      <Route path="/projects/:projectId/observations" element={<ConnectedObservations user={user} />} />
-      <Route path="/projects/:projectId/forms" element={<ConnectedFormsCatalog />} />
-      <Route path="/projects/:projectId/forms/templates/:templateId/new" element={<ConnectedNewFormSubmission user={user} />} />
-      <Route path="/projects/:projectId/forms/submissions/:submissionId" element={<ConnectedEditFormSubmission user={user} />} />
-      <Route path="/projects/:projectId/quantities" element={<ConnectedQuantities />} />
-      <Route path="/projects/:projectId/costs" element={<ConnectedCosts />} />
-      <Route path="/projects/:projectId/defects" element={<ConnectedDefects />} />
-      <Route path="/projects/:projectId/reports" element={<ConnectedReports />} />
-      <Route path="/projects/:projectId/archive" element={<ConnectedArchive />} />
-      <Route path="*" element={<NotFoundPage connected />} />
-    </Routes>}
-  </AppShell>
+
+  if (user) {
+    return (
+      <UnsavedChangesProvider>
+        <ConnectedWorkspace user={user} onLogout={() => void logout()} />
+      </UnsavedChangesProvider>
+    )
+  }
+
+  return (
+    <AppShell connected actions={null}>
+      {error && (
+        <section className="error-banner" role="alert">
+          <p>{error}</p>
+          <button className="button-link" type="button" onClick={() => { setError(''); setAttempt(attempt + 1) }}>
+            إعادة المحاولة
+          </button>
+        </section>
+      )}
+      {user === undefined && !error && <p role="status">جارٍ التحقق من الجلسة…</p>}
+      {user === null && <Login onLogin={setUser} />}
+    </AppShell>
+  )
 }

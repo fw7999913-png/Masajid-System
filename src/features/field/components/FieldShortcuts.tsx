@@ -1,6 +1,6 @@
-// Project screen 2-tier navigation:
-// Tier 1: Prominent "أدوات العمل الميداني" (with Daily Follow-Up as the featured primary action)
-// Tier 2: Collapsible "السجلات والأرشيف" (collapsed by default to eliminate visual clutter while keeping every route intact)
+// Project screen tools & collapsible Records & Archive section.
+// Works alongside ProjectDashboard (which holds the phase stepper, KPIs, and single green primary CTA)
+// so this section displays calm neutral tool cards + collapsed-by-default Records & Archive.
 import { useState } from 'react'
 import { Link } from 'react-router'
 import type { ProjectRecord } from '../../../../shared/projects'
@@ -14,78 +14,66 @@ export function FieldShortcuts({ project }: { project: ProjectRecord }) {
     <section className="detail-panel field-shortcuts-panel" aria-labelledby="field-shortcuts-title">
       <div className="field-shortcuts-head">
         <div>
-          <p className="eyebrow">العمل اليومي</p>
+          <p className="eyebrow">أدوات المشروع</p>
           <h2 id="field-shortcuts-title">أدوات العمل الميداني</h2>
         </div>
-        {!project.assigned && (
-          <span className="status-pill status-pill--readonly">للقراءة فقط</span>
-        )}
       </div>
 
-      {/* Tier 1: Daily Field Tools */}
-      <div className="field-tools-tier">
-        {/* Featured primary card: المتابعة اليومية */}
-        <Link className="shortcut-hero" to={`${base}/daily-followup`}>
-          <span className="shortcut-hero-main">
-            <span className="shortcut-hero-icon"><Icon name="clipboard" /></span>
-            <span className="shortcut-hero-body">
-              <strong>المتابعة اليومية</strong>
-              <span>{project.assigned ? 'سجّل أعمال الزيارة الميدانية والتقط الصور فورًا في خطوة واحدة' : 'استعراض المتابعات اليومية المسجلة لهذا المشروع'}</span>
-            </span>
+      {/* Calm neutral tool shortcuts (Single green primary CTA lives in ProjectDashboard above) */}
+      <div className="field-tools-grid">
+        <Link className="shortcut-card" to={`${base}/daily-followup`}>
+          <span className="shortcut-icon"><Icon name="clipboard" /></span>
+          <span className="shortcut-body">
+            <strong>المتابعة اليومية</strong>
+            <span>{project.assigned ? 'تسجيل أعمال الزيارة والتصوير الفوري' : 'استعراض المتابعات اليومية المسجلة'}</span>
           </span>
-          <span className="shortcut-hero-cta">
-            <span>{project.assigned ? 'بدء / استكمال المتابعة' : 'فتح المتابعات'}</span>
-            <Icon name="arrow" />
-          </span>
+          <Icon name="arrow" />
         </Link>
 
-        {/* Secondary prominent engineering tools (5 cards) */}
-        <div className="field-tools-grid">
-          <Link className="shortcut-card" to={`${base}/forms`}>
-            <span className="shortcut-icon"><Icon name="layers" /></span>
-            <span className="shortcut-body">
-              <strong>الاستمارات الهندسية</strong>
-              <span>الـ 41 استمارة مع التكرار بالسياق والتصوير والتخصيص</span>
-            </span>
-            <Icon name="arrow" />
-          </Link>
+        <Link className="shortcut-card" to={`${base}/forms`}>
+          <span className="shortcut-icon"><Icon name="layers" /></span>
+          <span className="shortcut-body">
+            <strong>الاستمارات الهندسية</strong>
+            <span>الـ 41 استمارة مصنّفة حسب المراحل الإنشائية</span>
+          </span>
+          <Icon name="arrow" />
+        </Link>
 
-          <Link className="shortcut-card" to={`${base}/quantities`}>
-            <span className="shortcut-icon"><Icon name="ruler" /></span>
-            <span className="shortcut-body">
-              <strong>المقاسات والكميات</strong>
-              <span>حساب الأبعاد وبنود الحصر وربطها بالملاحظات</span>
-            </span>
-            <Icon name="arrow" />
-          </Link>
+        <Link className="shortcut-card" to={`${base}/quantities`}>
+          <span className="shortcut-icon"><Icon name="ruler" /></span>
+          <span className="shortcut-body">
+            <strong>المقاسات والكميات</strong>
+            <span>حساب الأبعاد وبنود الحصر وربطها بالملاحظات</span>
+          </span>
+          <Icon name="arrow" />
+        </Link>
 
-          <Link className="shortcut-card" to={`${base}/costs`}>
-            <span className="shortcut-icon"><Icon name="coins" /></span>
-            <span className="shortcut-body">
-              <strong>التكاليف</strong>
-              <span>التكلفة التقديرية والفعلية والمقارنة المالية</span>
-            </span>
-            <Icon name="arrow" />
-          </Link>
+        <Link className="shortcut-card" to={`${base}/costs`}>
+          <span className="shortcut-icon"><Icon name="coins" /></span>
+          <span className="shortcut-body">
+            <strong>التكاليف</strong>
+            <span>التكلفة التقديرية والفعلية والمقارنة المالية</span>
+          </span>
+          <Icon name="arrow" />
+        </Link>
 
-          <Link className="shortcut-card" to={`/calculator?projectId=${encodeURIComponent(project.id)}`}>
-            <span className="shortcut-icon"><Icon name="calculator" /></span>
-            <span className="shortcut-body">
-              <strong>الحاسبة الهندسية</strong>
-              <span>حساب فوري للمساحات والأحجام مع الحفظ في المشروع</span>
-            </span>
-            <Icon name="arrow" />
-          </Link>
+        <Link className="shortcut-card" to={`/calculator?projectId=${encodeURIComponent(project.id)}`}>
+          <span className="shortcut-icon"><Icon name="calculator" /></span>
+          <span className="shortcut-body">
+            <strong>الحاسبة الهندسية</strong>
+            <span>حساب فوري للمساحات والأحجام مع الحفظ في المشروع</span>
+          </span>
+          <Icon name="arrow" />
+        </Link>
 
-          <Link className="shortcut-card" to={`${base}/reports`}>
-            <span className="shortcut-icon"><Icon name="report" /></span>
-            <span className="shortcut-body">
-              <strong>التقارير</strong>
-              <span>تصدير تقارير PDF وExcel رسمية بشعار الجمعية</span>
-            </span>
-            <Icon name="arrow" />
-          </Link>
-        </div>
+        <Link className="shortcut-card" to={`${base}/reports`}>
+          <span className="shortcut-icon"><Icon name="report" /></span>
+          <span className="shortcut-body">
+            <strong>التقارير</strong>
+            <span>تصدير تقارير PDF وExcel رسمية بشعار الجمعية</span>
+          </span>
+          <Icon name="arrow" />
+        </Link>
       </div>
 
       {/* Tier 2: Records & Archive (collapsed by default) */}

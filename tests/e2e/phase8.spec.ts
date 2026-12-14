@@ -10,24 +10,28 @@ async function login(page: Page, name: string, password: string) {
   await page.getByRole('button', { name: 'دخول', exact: true }).click()
 }
 
+async function openSidebarIfMobile(page: Page) {
+  const mobileToggle = page.getByRole('button', { name: 'فتح القائمة الجانبية' })
+  if (await mobileToggle.isVisible()) {
+    const expanded = await mobileToggle.getAttribute('aria-expanded')
+    if (expanded !== 'true') await mobileToggle.click()
+  }
+}
+
 test('Phase 8 UX: Mark All Done (only in forms, NOT daily follow-up), annotate photo, defects before/after, WhatsApp copy, signatures, and archive.zip', async ({ page }) => {
   test.setTimeout(60_000)
   const projectId = process.env.E2E_OWN_PROJECT!
   await page.goto(`/projects/${projectId}/daily-followup`)
   await login(page, 'supervisor1', process.env.E2E_PASSWORD!)
 
-  // 1. Verify Daily Follow-Up has WhatsApp copy button and strictly NO "تحديد الكل: مطابق" button!
-  await expect(page.getByRole('heading', { name: 'المتابعة اليومية', level: 1 })).toBeVisible()
+  // 1. Verify Daily Follow-Up has strictly NO "تحديد الكل: مطابق" button!
+  await expect(page.getByRole('heading', { name: /المتابعة اليومية/, level: 1 })).toBeVisible()
   await expect(page.getByRole('button', { name: 'تحديد الكل: مطابق' })).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 
-  // 2. Upload personal saved signature & verify watermark toggle on /account via Account dropdown
-  const mobileToggle = page.getByRole('button', { name: 'القائمة' })
-  if (await mobileToggle.isVisible()) {
-    await mobileToggle.click()
-  }
-  await page.locator('header .nav-trigger--account').click()
-  await page.getByRole('menuitem', { name: 'إعداداتي وتوقيعي' }).click()
+  // 2. Upload personal saved signature & verify watermark toggle on /account via RTL Sidebar
+  await openSidebarIfMobile(page)
+  await page.locator('aside.app-sidebar').getByRole('link', { name: 'إعداداتي' }).click()
   await expect(page.getByRole('heading', { level: 1, name: /توقيعي المحفوظ/ })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   await page.locator('input[type="file"]').setInputFiles({

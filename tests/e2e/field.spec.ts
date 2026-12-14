@@ -12,25 +12,27 @@ async function login(page: Page, name: string, password: string) {
   await page.getByRole('button', { name: 'دخول', exact: true }).click()
 }
 
-test('daily follow-up draft recovery, immediate photos before save, multiple items with per-item photos, upload retry, and visits log', async ({ page }, info) => {
+test('project mini-dashboard, daily follow-up unsaved guard, live save badge, immediate photos before save, multiple items, upload retry, and visits log', async ({ page }, info) => {
   const projectId = process.env.E2E_OWN_PROJECT!
   const tag = info.project.name
   await page.goto(`/projects/${projectId}`)
   await login(page, 'supervisor1', process.env.E2E_PASSWORD!)
 
-  // Verify 2-tier Project Detail: Field Tools hero/grid, collapsed-by-default Records & Archive, and NO upcoming notice bar.
-  const dailyShortcut = page.getByRole('link', { name: /المتابعة اليومية/ })
+  // Verify Round 2 Project Home Live Mini-Dashboard: phase stepper + 4 real KPI cards + single green primary CTA + collapsed Records & Archive.
+  await expect(page.locator('.phase-stepper')).toBeVisible()
+  await expect(page.locator('.project-kpi-card')).toHaveCount(4)
+  const dailyShortcut = page.getByRole('main').getByRole('link', { name: /متابعة يومية/ }).first()
   await expect(dailyShortcut).toBeVisible()
   expect((await dailyShortcut.boundingBox())!.height).toBeGreaterThanOrEqual(44)
   await expect(page.getByText('أقسام قادمة (غير متاحة في هذه المرحلة):')).toHaveCount(0)
-  const recordsToggle = page.getByRole('button', { name: /السجلات والأرشيف/ })
+  const recordsToggle = page.getByRole('main').getByRole('button', { name: /السجلات والأرشيف/ })
   await expect(recordsToggle).toHaveAttribute('aria-expanded', 'false')
   await recordsToggle.click()
   await expect(recordsToggle).toHaveAttribute('aria-expanded', 'true')
-  await expect(page.getByRole('link', { name: /سجل الزيارات/ })).toBeVisible()
+  await expect(page.getByRole('main').getByRole('link', { name: /سجل الزيارات/ })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 
-  // Open Daily Follow-up, verify breadcrumbs + 4-item summary + char counter + immediate photo selection BEFORE save!
+  // Open Daily Follow-up, verify breadcrumbs + 4-item summary + char counter + live save badge + immediate photo selection BEFORE save!
   await dailyShortcut.click()
   await expect(page.getByRole('navigation', { name: 'مسار التنقل' })).toBeVisible()
   await expect(page.getByRole('heading', { level: 1, name: 'استمارة المتابعة اليومية' })).toBeVisible()
@@ -42,6 +44,19 @@ test('daily follow-up draft recovery, immediate photos before save, multiple ite
   await page.getByLabel(/الأعمال التي تمت متابعتها/).fill(`بند أولي قبل الحفظ ${tag}`)
   await page.getByLabel(/الأعمال المطلوبة للمتابعة القادمة/).fill(draftAction)
   await page.getByLabel(/ملاحظات عامة للزيارة/).fill(`ملاحظة زيارة ${tag}`)
+
+  // Live Save Badge must switch to amber "تعديلات غير محفوظة" immediately!
+  await expect(page.getByText('تعديلات غير محفوظة', { exact: true })).toBeVisible()
+
+  // Verify Unsaved-Changes Guard intercepts internal SPA navigation while dirty!
+  await page.getByRole('main').getByRole('link', { name: 'سجل الزيارات' }).click()
+  await expect(page.getByRole('dialog', { name: 'توجد تعديلات غير محفوظة' })).toBeVisible()
+  await page.getByRole('button', { name: 'البقاء في الصفحة' }).click()
+  await expect(page.getByRole('dialog', { name: 'توجد تعديلات غير محفوظة' })).toHaveCount(0)
+  await expect(page.getByLabel(/الأعمال المطلوبة للمتابعة القادمة/)).toHaveValue(draftAction)
+
+  // Reload recovers localStorage draft cleanly (accept native beforeunload dialog)
+  page.once('dialog', (dialog) => dialog.accept())
   await page.reload()
   await expect(page.getByLabel(/الأعمال المطلوبة للمتابعة القادمة/)).toHaveValue(draftAction)
 
@@ -54,7 +69,7 @@ test('daily follow-up draft recovery, immediate photos before save, multiple ite
   await expect(page.locator('.pending-thumb-card')).toHaveCount(1)
 
   await page.getByRole('button', { name: 'حفظ المتابعة اليومية' }).click()
-  await expect(page.getByText('محفوظ في النظام')).toBeVisible()
+  await expect(page.getByText(/تم الحفظ — \d{2}:\d{2}|محفوظ في النظام/)).toBeVisible()
   await expect(page.getByText(/بتوقيت السعودية/).first()).toBeVisible()
   await expect(page.getByRole('article', { name: `بند أولي قبل الحفظ ${tag}` }).locator('.photo-thumb-btn')).toHaveCount(1)
 
@@ -120,7 +135,7 @@ test('daily follow-up draft recovery, immediate photos before save, multiple ite
 
   // Verify no horizontal overflow on mobile or desktop and check Visits Log.
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
-  await page.getByRole('link', { name: 'سجل الزيارات' }).click()
+  await page.getByRole('main').getByRole('link', { name: 'سجل الزيارات' }).click()
   await expect(page.getByRole('heading', { level: 1 })).toContainText('سجل الزيارات الميدانية')
   await expect(page.getByText(draftAction)).toBeVisible()
 })
@@ -147,9 +162,9 @@ test('quick observation shortcut works and read-only supervisor cannot edit othe
   await card.getByRole('button', { name: 'حفظ التعديل' }).click()
   await expect(card).toContainText('منجز')
 
-  // Open another supervisor's project in read-only mode: no create/edit controls.
+  // Open another supervisor's project in read-only mode: calm ReadOnlyBanner visible, zero write controls.
   await page.goto(`/projects/${readonlyProjectId}/daily-followup`)
-  await expect(page.getByText(/للقراءة فقط/)).toBeVisible()
+  await expect(page.getByText(/وضع القراءة فقط — بإشراف/)).toBeVisible()
   await expect(page.getByRole('button', { name: 'حفظ المتابعة اليومية' })).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 })

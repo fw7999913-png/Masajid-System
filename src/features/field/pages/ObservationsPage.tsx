@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import type {
   AttachmentRecord,
@@ -14,6 +14,7 @@ import { api, errorMessage, uploadAttachmentFile } from '../../../shared/lib/api
 import { formatSaudiDateTime } from '../../../shared/lib/formatDateTime'
 import { formatNumber } from '../../../shared/lib/formatNumber'
 import { ObservationItemCard } from '../components/ObservationItemCard'
+import { PendingPhotoPicker } from '../components/PendingPhotoPicker'
 import { createRequestId, observationStatusLabels } from '../domain/observationStatus'
 import { clearDraft, loadDraft, saveDraft } from '../lib/drafts'
 
@@ -79,9 +80,6 @@ export function ObservationsPage({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [failedUploads, setFailedUploads] = useState<FailedQuickUpload[]>([])
-
-  const cameraRef = useRef<HTMLInputElement>(null)
-  const galleryRef = useRef<HTMLInputElement>(null)
 
   function updateDraft(patch: Partial<QuickObsDraft>) {
     setDraft((prev) => {
@@ -325,55 +323,13 @@ export function ObservationsPage({
               />
             </label>
 
-            <div className="photo-actions">
-              <input
-                ref={cameraRef}
-                className="visually-hidden"
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                capture="environment"
-                onChange={(e) => {
-                  if (e.target.files) setPendingFiles((prev) => [...prev, ...Array.from(e.target.files!)])
-                  e.target.value = ''
-                }}
-              />
-              <input
-                ref={galleryRef}
-                className="visually-hidden"
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                multiple
-                onChange={(e) => {
-                  if (e.target.files) setPendingFiles((prev) => [...prev, ...Array.from(e.target.files!)])
-                  e.target.value = ''
-                }}
-              />
-              <button type="button" className="button-secondary photo-btn" onClick={() => cameraRef.current?.click()}>
-                <Icon name="camera" />
-                <span>التقاط صورة</span>
-              </button>
-              <button type="button" className="button-secondary photo-btn" onClick={() => galleryRef.current?.click()}>
-                <Icon name="photo" />
-                <span>إرفاق صور</span>
-              </button>
-            </div>
-
-            {pendingFiles.length > 0 && (
-              <ul className="pending-files-list">
-                {pendingFiles.map((file, idx) => (
-                  <li key={`${file.name}-${idx}`}>
-                    <span>{file.name}</span>
-                    <button
-                      type="button"
-                      className="button-secondary compact-btn"
-                      onClick={() => setPendingFiles((prev) => prev.filter((_, i) => i !== idx))}
-                    >
-                      إزالة
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <PendingPhotoPicker
+              files={pendingFiles}
+              onAdd={(added) => setPendingFiles((prev) => [...prev, ...added])}
+              onRemove={(idx) => setPendingFiles((prev) => prev.filter((_, i) => i !== idx))}
+              label="صور الملاحظة السريعة"
+              disabled={saving}
+            />
 
             {error && <p role="alert">{error}</p>}
             <div className="form-actions">

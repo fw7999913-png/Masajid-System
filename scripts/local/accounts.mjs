@@ -19,6 +19,9 @@ export async function provision(db, login, displayName) {
     await db.query('INSERT INTO app.workspaces(owner_id) VALUES($1)', [id])
     await db.query('INSERT INTO internal.local_credentials VALUES($1,$2,$3)', [id, login, hash])
   }
+  if (login.trim().toLowerCase() === 'admin') {
+    await db.query("INSERT INTO app.user_roles(user_id,role) VALUES($1,'system_admin') ON CONFLICT DO NOTHING", [id])
+  }
   return { id, login, password }
 }
 
@@ -44,7 +47,12 @@ export async function seed(db) {
     const row = await db.query('SELECT app.create_project($1,$2,$3,$4) AS id', [project.name, project.type, links, managers])
     projectIds.set(project.id, row.rows[0].id)
   }
-  return { accounts: Array.from(accounts.values()), projectIds }
+  // Automatically seed a default 'admin' account holding both system_admin and supervisor roles.
+  const defaultAdmin = await provision(db, 'admin', 'مدير النظام')
+  await db.query(`INSERT INTO app.mosque_files(workspace_id,name,created_by)
+    SELECT w.id,'ملف المسجد الافتراضي',w.owner_id FROM app.workspaces w
+    WHERE w.owner_id=$1 AND NOT EXISTS(SELECT 1 FROM app.mosque_files WHERE workspace_id=w.id)`, [defaultAdmin.id])
+  return { accounts: [...accounts.values(), defaultAdmin], projectIds }
 }
 
 export async function initializeAccounts(ownerURL, newAccount) {

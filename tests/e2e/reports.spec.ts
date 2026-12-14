@@ -60,7 +60,7 @@ test('official association branding renders without overflow and exports project
   await page.getByRole('searchbox', { name: 'ابحث في الاستمارات الهندسية' }).fill('F01')
   await page.getByRole('link', { name: 'تعبئة استمارة جديدة' }).first().click()
   await page.getByLabel(/عنوان \/ نطاق الاستمارة/).fill(`تصدير استمارة ${info.project.name}`)
-  await page.getByRole('button', { name: 'حفظ الاستمارة والبدء بالتصوير' }).click()
+  await page.getByRole('button', { name: /^حفظ الاستمارة/ }).click()
   await expect(page).toHaveURL(/\/forms\/submissions\//)
 
   const [formPdf] = await Promise.all([

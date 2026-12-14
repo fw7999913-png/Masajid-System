@@ -6,6 +6,15 @@ async function login(page: Page, name: string, password: string) {
   await page.getByRole('button', { name: 'دخول', exact: true }).click()
 }
 
+async function logout(page: Page) {
+  const mobileToggle = page.getByRole('button', { name: 'القائمة' })
+  if (await mobileToggle.isVisible()) {
+    await mobileToggle.click()
+  }
+  await page.locator('header .nav-trigger--account').click()
+  await page.getByRole('menuitem', { name: 'تسجيل الخروج' }).click()
+}
+
 test('login protects deep links; create, edit and reopen an independent project', async ({ page }, info) => {
   const name = 'مشروع مستقل ' + info.project.name
   await page.goto('/projects/new')
@@ -25,7 +34,7 @@ test('login protects deep links; create, edit and reopen an independent project'
   await expect(page.getByText('قيد التنفيذ', { exact: true })).toBeVisible()
   await page.reload()
   await expect(page.getByText('قيد التنفيذ', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'تسجيل الخروج' }).click()
+  await logout(page)
   await page.reload()
   await expect(page.getByRole('heading', { name: 'تسجيل الدخول' })).toBeVisible()
 })
@@ -43,7 +52,7 @@ test('both supervisors open one shared project linked to their own file', async 
   await page.getByRole('button', { name: 'حفظ المشروع' }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(name)
   const detail = page.url()
-  await page.getByRole('button', { name: 'تسجيل الخروج' }).click()
+  await logout(page)
   await login(page, 'supervisor2', process.env.E2E_PARTNER_PASSWORD!)
   await expect(page.getByRole('button', { name: 'تعديل بيانات المشروع' })).toBeVisible()
   await page.getByRole('link', { name: 'العودة إلى المشاريع' }).click()

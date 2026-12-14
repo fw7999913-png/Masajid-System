@@ -22,22 +22,22 @@ export function AppShell({ children, actions, connected }: { children: ReactNode
         <div className="container header-content">
           <Link className="brand" to="/" aria-label="جمعية عمارة بيوت الله — مساجد — صفحة المشاريع">
             <span className="brand-logo-wrap">
-              <img className="brand-logo" src={associationLogo} alt="شعار جمعية عمارة بيوت الله" width={54} height={54} />
+              <img className="brand-logo" src={associationLogo} alt="شعار جمعية عمارة بيوت الله" width={48} height={48} />
             </span>
             <span>
               <strong>جمعية عمارة بيوت الله</strong>
               <span className="brand-subtitle">نظام مساجد · إدارة المشاريع الميدانية</span>
             </span>
           </Link>
-          {actions ?? <span className="demo-badge"><span className="demo-dot" />نسخة تجريبية</span>}
+          {actions ?? <span className="demo-badge"><span className="demo-dot" />معاينة تفاعلية</span>}
         </div>
       </header>
       <main className="container main-content" id="main-content" tabIndex={-1} ref={mainRef}>
         {children}
       </main>
       <footer className="container site-footer">
-        <span>جمعية عمارة بيوت الله <span aria-hidden="true">/</span> نظام مساجد لإدارة المشاريع الميدانية.</span>
-        <span>{connected ? 'بيئة تطوير محلية · بيانات تجريبية' : 'بيانات افتراضية فقط · لا تُحفظ أي تغييرات'}</span>
+        <span>جمعية عمارة بيوت الله <span aria-hidden="true">/</span> نظام مساجد لإدارة المشاريع الميدانية</span>
+        <span>{connected ? 'واجهة متصلة ومحمية · التوقيت بتوقيت السعودية (Asia/Riyadh)' : 'بيانات افتراضية للمعاينة فقط · لا تُحفظ أي تغييرات'}</span>
       </footer>
     </>
   )

@@ -144,34 +144,64 @@ export function AccountSettingsPage({ userName }: { userName: string }) {
         <section className="detail-panel"><p className="muted-line">جارٍ تحميل الإعدادات…</p></section>
       ) : (
         <>
-          <section className="detail-panel" aria-labelledby="saved-sig-title">
-            <h2 id="saved-sig-title">توقيعي المحفوظ</h2>
-            <p className="muted-line">
-              يمكنك <strong>رسم توقيعك بالإصبع مباشرة</strong> أو <strong>رفع صورة توقيع جاهزة</strong> (PNG أو JPEG أو WebP حتى 2 ميجابايت) ليُدرج بضغطة واحدة في تقارير PDF الرسمية.
-            </p>
+          <div className="desktop-two-col">
+            <section className="detail-panel" aria-labelledby="saved-sig-title">
+              <h2 id="saved-sig-title">توقيعي المحفوظ</h2>
+              <p className="muted-line">
+                يمكنك <strong>رسم توقيعك بالإصبع مباشرة</strong> أو <strong>رفع صورة توقيع جاهزة</strong> (PNG أو JPEG أو WebP حتى 2 ميجابايت) ليُدرج بضغطة واحدة في تقارير PDF الرسمية.
+              </p>
 
-            <input
-              ref={fileRef}
-              type="file"
-              accept="image/png,image/jpeg,image/webp"
-              className="visually-hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0]
-                e.target.value = ''
-                if (file) void handleUploadSignature(file).catch(() => {})
-              }}
-            />
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="visually-hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  e.target.value = ''
+                  if (file) void handleUploadSignature(file).catch(() => {})
+                }}
+              />
 
-            {signature ? (
-              <div className="saved-sig-preview">
-                <img
-                  src={`/api/me/signature/content?v=${sigCacheBust}`}
-                  alt="توقيعي المحفوظ"
-                  className="signature-thumb signature-thumb--large"
-                />
-                <p className="muted-line">
-                  {signature.originalFilename ?? 'توقيع محفوظ'} · أُضيف في {formatSaudiDateTime(signature.createdAt)}
-                </p>
+              {signature ? (
+                <div className="saved-sig-preview">
+                  <img
+                    src={`/api/me/signature/content?v=${sigCacheBust}`}
+                    alt="توقيعي المحفوظ"
+                    className="signature-thumb signature-thumb--large"
+                  />
+                  <p className="muted-line">
+                    {signature.originalFilename ?? 'توقيع محفوظ'} · أُضيف في {formatSaudiDateTime(signature.createdAt)}
+                  </p>
+                  <div className="button-row">
+                    <button
+                      type="button"
+                      className="button-link"
+                      disabled={busy}
+                      onClick={() => setShowDrawPad(true)}
+                    >
+                      <Icon name="pen" />
+                      <span>رسم التوقيع بالإصبع وحفظه</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="button-secondary"
+                      disabled={busy}
+                      onClick={() => fileRef.current?.click()}
+                    >
+                      استبدال بصورة جاهزة
+                    </button>
+                    <button
+                      type="button"
+                      className="button-secondary"
+                      disabled={busy}
+                      onClick={() => void handleRemoveSignature()}
+                    >
+                      إزالة التوقيع المحفوظ
+                    </button>
+                  </div>
+                </div>
+              ) : (
                 <div className="button-row">
                   <button
                     type="button"
@@ -188,96 +218,68 @@ export function AccountSettingsPage({ userName }: { userName: string }) {
                     disabled={busy}
                     onClick={() => fileRef.current?.click()}
                   >
-                    استبدال بصورة جاهزة
-                  </button>
-                  <button
-                    type="button"
-                    className="button-secondary"
-                    disabled={busy}
-                    onClick={() => void handleRemoveSignature()}
-                  >
-                    إزالة التوقيع المحفوظ
+                    <span>رفع صورة توقيع جاهزة</span>
                   </button>
                 </div>
-              </div>
-            ) : (
-              <div className="button-row">
-                <button
-                  type="button"
-                  className="button-link"
-                  disabled={busy}
-                  onClick={() => setShowDrawPad(true)}
-                >
-                  <Icon name="pen" />
-                  <span>رسم التوقيع بالإصبع وحفظه</span>
-                </button>
-                <button
-                  type="button"
-                  className="button-secondary"
-                  disabled={busy}
-                  onClick={() => fileRef.current?.click()}
-                >
-                  <span>رفع صورة توقيع جاهزة</span>
-                </button>
-              </div>
-            )}
-          </section>
+              )}
+            </section>
 
-          <section className="detail-panel" aria-labelledby="pw-change-title">
-            <h2 id="pw-change-title">تغيير كلمة المرور</h2>
-            <p className="muted-line">
-              اختر كلمة مرور قوية من 10 أحرف على الأقل تتضمن حروفًا وأرقامًا. عند التغيير تبقى جلستك الحالية فعالة وتُغلق أي جلسات أخرى على أجهزة ثانية.
-            </p>
-            {pwNotice && <p className="success-banner" role="status">{pwNotice}</p>}
-            {pwError && <p className="field-error" role="alert">{pwError}</p>}
-            <form className="project-form" onSubmit={(e) => void handleChangePassword(e)}>
-              <div className="field-group">
-                <label htmlFor="cur-pw">كلمة المرور الحالية</label>
-                <input
-                  id="cur-pw"
-                  type="password"
-                  dir="ltr"
-                  autoComplete="current-password"
-                  required
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                />
-              </div>
-              <div className="form-grid-two">
+            <section className="detail-panel" aria-labelledby="pw-change-title">
+              <h2 id="pw-change-title">تغيير كلمة المرور</h2>
+              <p className="muted-line">
+                اختر كلمة مرور قوية من 10 أحرف على الأقل تتضمن حروفًا وأرقامًا. عند التغيير تبقى جلستك الحالية فعالة وتُغلق أي جلسات أخرى على أجهزة ثانية.
+              </p>
+              {pwNotice && <p className="success-banner" role="status">{pwNotice}</p>}
+              {pwError && <p className="field-error" role="alert">{pwError}</p>}
+              <form className="project-form" onSubmit={(e) => void handleChangePassword(e)}>
                 <div className="field-group">
-                  <label htmlFor="new-pw">كلمة المرور الجديدة</label>
+                  <label htmlFor="cur-pw">كلمة المرور الحالية</label>
                   <input
-                    id="new-pw"
+                    id="cur-pw"
                     type="password"
                     dir="ltr"
-                    autoComplete="new-password"
+                    autoComplete="current-password"
                     required
-                    minLength={10}
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
                   />
                 </div>
-                <div className="field-group">
-                  <label htmlFor="confirm-pw">تأكيد كلمة المرور الجديدة</label>
-                  <input
-                    id="confirm-pw"
-                    type="password"
-                    dir="ltr"
-                    autoComplete="new-password"
-                    required
-                    minLength={10}
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                  />
+                <div className="form-grid-two">
+                  <div className="field-group">
+                    <label htmlFor="new-pw">كلمة المرور الجديدة</label>
+                    <input
+                      id="new-pw"
+                      type="password"
+                      dir="ltr"
+                      autoComplete="new-password"
+                      required
+                      minLength={10}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                    />
+                  </div>
+                  <div className="field-group">
+                    <label htmlFor="confirm-pw">تأكيد كلمة المرور الجديدة</label>
+                    <input
+                      id="confirm-pw"
+                      type="password"
+                      dir="ltr"
+                      autoComplete="new-password"
+                      required
+                      minLength={10}
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                    />
+                  </div>
                 </div>
-              </div>
-              <div className="button-row">
-                <button type="submit" className="button-link" disabled={pwBusy}>
-                  {pwBusy ? 'جارٍ التحديث…' : 'تحديث كلمة المرور'}
-                </button>
-              </div>
-            </form>
-          </section>
+                <div className="button-row">
+                  <button type="submit" className="button-link" disabled={pwBusy}>
+                    {pwBusy ? 'جارٍ التحديث…' : 'تحديث كلمة المرور'}
+                  </button>
+                </div>
+              </form>
+            </section>
+          </div>
 
           <section className="detail-panel" aria-labelledby="wm-pref-title">
             <h2 id="wm-pref-title">الختم التلقائي على الصور الميدانية (Watermark)</h2>

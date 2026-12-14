@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import type { VisitRecord } from '../../../../shared/field'
 import type { ProjectFormsCatalogResponse } from '../../../../shared/forms'
@@ -20,6 +20,10 @@ export function ReportsPage({
   visits: readonly VisitRecord[]
   formsCatalog: ProjectFormsCatalogResponse
 }) {
+  useEffect(() => {
+    document.title = `التقارير الرسمية — ${project.name} | مساجد`
+  }, [project.name])
+
   const [selectedVisitId, setSelectedVisitId] = useState('')
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
@@ -66,7 +70,7 @@ export function ReportsPage({
           <p className="eyebrow">جمعية عمارة بيوت الله · {project.mosqueName} · {project.name}</p>
           <h1>التقارير الرسمية (PDF وExcel)</h1>
           <p className="page-intro">
-            صدّر تقارير رسمية جاهزة للطباعة والاعتماد بشعار جمعية عمارة بيوت الله بصيغتي PDF (A4 عربي متصل) وExcel (RTL).
+            صدّر تقارير رسمية جاهزة للطباعة والاعتماد بشعار جمعية عمارة بيوت الله بصيغتي PDF (A4 عربي متصل بروابط صور داخلية) وExcel (RTL).
           </p>
         </div>
         {!project.assigned && <span className="status-pill status-pill--readonly">للقراءة فقط (يُسمح بالتنزيل)</span>}
@@ -78,61 +82,107 @@ export function ReportsPage({
         <Link className="button-secondary compact-btn" to={`${base}/costs`}>التكاليف والمقارنة</Link>
       </nav>
 
-      {error && <p role="alert">{error}</p>}
-      {statusMsg && <p role="status" className="field-item-notes"><strong>{statusMsg}</strong></p>}
+      {error && <p className="field-error" role="alert">{error}</p>}
+      {statusMsg && <p className="success-banner" role="status">{statusMsg}</p>}
 
-      {/* 1. Executive Summary Report */}
-      <section className="detail-panel field-stack" aria-labelledby="rep-summary-title">
-        <div className="field-item-head">
+      <div className="desktop-two-col">
+        {/* 1. Executive Summary Report */}
+        <section className="detail-panel field-stack" aria-labelledby="rep-summary-title">
+          <div className="field-item-head">
+            <div>
+              <h2 id="rep-summary-title">التقرير الشامل للمشروع (الملخص التنفيذي)</h2>
+              <p className="view-description">
+                يجمع بطاقة المسجد والمشروع، وملخص الاستمارات الهندسية المعبّأة وحالاتها، والملاحظات المفتوحة، والملخص المالي لكل عملة.
+              </p>
+            </div>
+          </div>
+          <div className="form-actions">
+            <button
+              type="button"
+              className="button-link"
+              disabled={busyKey !== null}
+              onClick={() =>
+                void triggerDownload(
+                  'summary-pdf',
+                  `projects/${pid}/reports/summary?format=pdf`,
+                  `executive-summary-${project.id.slice(0, 8)}.pdf`,
+                  'التقرير الشامل (PDF)',
+                )
+              }
+            >
+              <Icon name="download" />
+              {busyKey === 'summary-pdf' ? 'جارٍ إعداد PDF…' : 'تنزيل PDF — الملخص التنفيذي'}
+            </button>
+            <button
+              type="button"
+              className="button-secondary"
+              disabled={busyKey !== null}
+              onClick={() =>
+                void triggerDownload(
+                  'summary-xlsx',
+                  `projects/${pid}/reports/summary?format=xlsx`,
+                  `executive-summary-${project.id.slice(0, 8)}.xlsx`,
+                  'التقرير الشامل (Excel)',
+                )
+              }
+            >
+              <Icon name="download" />
+              {busyKey === 'summary-xlsx' ? 'جارٍ إعداد Excel…' : 'تنزيل Excel — الملخص التنفيذي'}
+            </button>
+          </div>
+        </section>
+
+        {/* 3. Measurements, Quantities & Costs Financial Report */}
+        <section className="detail-panel field-stack" aria-labelledby="rep-costs-title">
           <div>
-            <h2 id="rep-summary-title">التقرير الشامل للمشروع (الملخص التنفيذي)</h2>
+            <h2 id="rep-costs-title">تقرير حصر الكميات والمقاسات والتكاليف والمقارنة المالية</h2>
             <p className="view-description">
-              يجمع بطاقة المسجد والمشروع، وملخص الاستمارات الهندسية المعبّأة وحالاتها، والملاحظات المفتوحة، والملخص المالي لكل عملة.
+              يفصل التكلفة التقديرية عن الفعلية لكل عملة، ويعرض القيم غير المسعّرة كـ «لم يُحدد» دون تحويلها أبدًا إلى صفر، ويمنع تضاعف الأرقام في المشاريع المشتركة.
             </p>
           </div>
-        </div>
-        <div className="form-actions">
-          <button
-            type="button"
-            className="button-link"
-            disabled={busyKey !== null}
-            onClick={() =>
-              void triggerDownload(
-                'summary-pdf',
-                `projects/${pid}/reports/summary?format=pdf`,
-                `executive-summary-${project.id.slice(0, 8)}.pdf`,
-                'التقرير الشامل (PDF)',
-              )
-            }
-          >
-            <Icon name="download" />
-            {busyKey === 'summary-pdf' ? 'جارٍ إعداد PDF…' : 'تنزيل PDF — الملخص التنفيذي'}
-          </button>
-          <button
-            type="button"
-            className="button-secondary"
-            disabled={busyKey !== null}
-            onClick={() =>
-              void triggerDownload(
-                'summary-xlsx',
-                `projects/${pid}/reports/summary?format=xlsx`,
-                `executive-summary-${project.id.slice(0, 8)}.xlsx`,
-                'التقرير الشامل (Excel)',
-              )
-            }
-          >
-            <Icon name="download" />
-            {busyKey === 'summary-xlsx' ? 'جارٍ إعداد Excel…' : 'تنزيل Excel — الملخص التنفيذي'}
-          </button>
-        </div>
-      </section>
+          <div className="form-actions">
+            <button
+              type="button"
+              className="button-link"
+              disabled={busyKey !== null}
+              onClick={() =>
+                void triggerDownload(
+                  'costs-pdf',
+                  `projects/${pid}/reports/costs?format=pdf`,
+                  `costs-report-${project.id.slice(0, 8)}.pdf`,
+                  'تقرير الكميات والتكاليف (PDF)',
+                )
+              }
+            >
+              <Icon name="download" />
+              {busyKey === 'costs-pdf' ? 'جارٍ إعداد PDF…' : 'تنزيل PDF — الكميات والتكاليف'}
+            </button>
+            <button
+              type="button"
+              className="button-secondary"
+              disabled={busyKey !== null}
+              onClick={() =>
+                void triggerDownload(
+                  'costs-xlsx',
+                  `projects/${pid}/reports/costs?format=xlsx`,
+                  `costs-report-${project.id.slice(0, 8)}.xlsx`,
+                  'تقرير الكميات والتكاليف (Excel)',
+                )
+              }
+            >
+              <Icon name="download" />
+              {busyKey === 'costs-xlsx' ? 'جارٍ إعداد Excel…' : 'تنزيل Excel — الكميات والتكاليف'}
+            </button>
+          </div>
+        </section>
+      </div>
 
       {/* 2. Daily Follow-up, Visits & Observations Report */}
       <section className="detail-panel field-stack" aria-labelledby="rep-visits-title">
         <div>
           <h2 id="rep-visits-title">تقرير المتابعة اليومية والزيارات والملاحظات</h2>
           <p className="view-description">
-            يعرض الزيارات بتوقيت السعودية وبنود المتابعة والملاحظات مع الصور الموثّقة لكل بند، ويمكن تصفيته بفترة زمنية أو زيارة محددة.
+            يعرض الزيارات بتوقيت السعودية وبنود المتابعة والملاحظات مع روابط صور داخلية تقفز مباشرة لكل صورة موثّقة، ويمكن تصفيته بفترة زمنية أو زيارة محددة.
           </p>
         </div>
 
@@ -203,56 +253,12 @@ export function ReportsPage({
         </div>
       </section>
 
-      {/* 3. Measurements, Quantities & Costs Financial Report */}
-      <section className="detail-panel field-stack" aria-labelledby="rep-costs-title">
-        <div>
-          <h2 id="rep-costs-title">تقرير حصر الكميات والمقاسات والتكاليف والمقارنة المالية</h2>
-          <p className="view-description">
-            يفصل التكلفة التقديرية عن الفعلية لكل عملة، ويعرض القيم غير المسعّرة كـ «لم يُحدد» دون تحويلها أبدًا إلى صفر، ويمنع تضاعف الأرقام في المشاريع المشتركة.
-          </p>
-        </div>
-        <div className="form-actions">
-          <button
-            type="button"
-            className="button-link"
-            disabled={busyKey !== null}
-            onClick={() =>
-              void triggerDownload(
-                'costs-pdf',
-                `projects/${pid}/reports/costs?format=pdf`,
-                `costs-report-${project.id.slice(0, 8)}.pdf`,
-                'تقرير الكميات والتكاليف (PDF)',
-              )
-            }
-          >
-            <Icon name="download" />
-            {busyKey === 'costs-pdf' ? 'جارٍ إعداد PDF…' : 'تنزيل PDF — الكميات والتكاليف'}
-          </button>
-          <button
-            type="button"
-            className="button-secondary"
-            disabled={busyKey !== null}
-            onClick={() =>
-              void triggerDownload(
-                'costs-xlsx',
-                `projects/${pid}/reports/costs?format=xlsx`,
-                `costs-report-${project.id.slice(0, 8)}.xlsx`,
-                'تقرير الكميات والتكاليف (Excel)',
-              )
-            }
-          >
-            <Icon name="download" />
-            {busyKey === 'costs-xlsx' ? 'جارٍ إعداد Excel…' : 'تنزيل Excel — الكميات والتكاليف'}
-          </button>
-        </div>
-      </section>
-
       {/* 4. Contractor Defects Report (PDF — strictly zero financial data) */}
       <section className="detail-panel field-stack" aria-labelledby="rep-defects-title">
         <div>
           <h2 id="rep-defects-title">تقرير العيوب والملاحظات للمقاول (قبل / بعد)</h2>
           <p className="view-description">
-            تقرير مخصص لإرساله للمقاول يعرض العيوب ومواقعها وصور «قبل / بعد» فقط دون أي تكاليف أو أسعار داخلية.
+            تقرير مخصص لإرساله للمقاول يعرض العيوب ومواقعها وروابط صور التوثيق (قبل / بعد) فقط دون أي تكاليف أو أسعار داخلية.
           </p>
         </div>
         <div className="form-actions">

@@ -563,9 +563,22 @@ export function createApi(
           await admin.setUserActive(actor, adminActiveUserId, await body(req))
           return send(204)
         }
+        const adminRoleUserId = reqPath.match(/^\/api\/admin\/users\/([^/]+)\/role$/)?.[1]
+        if (adminRoleUserId && method === 'PATCH') {
+          await admin.setUserRole(actor, adminRoleUserId, await body(req))
+          return send(204)
+        }
         const adminResetUserId = reqPath.match(/^\/api\/admin\/users\/([^/]+)\/reset-password$/)?.[1]
         if (adminResetUserId && method === 'POST') {
           await admin.resetUserPassword(actor, adminResetUserId, await body(req))
+          return send(204)
+        }
+        if (reqPath === '/api/admin/projects' && method === 'GET') {
+          return send(200, await admin.listProjects(actor))
+        }
+        const adminProjectMembersId = reqPath.match(/^\/api\/admin\/projects\/([^/]+)\/members$/)?.[1]
+        if (adminProjectMembersId && method === 'POST') {
+          await admin.assignProjectMember(actor, adminProjectMembersId, await body(req))
           return send(204)
         }
         if (reqPath === '/api/admin/audit-logs' && method === 'GET') {

@@ -6,6 +6,8 @@ import type { Pool } from 'pg'
 import type {
   AdminAuditEventRecord,
   AdminCreateUserResponse,
+  AdminProjectMember,
+  AdminProjectSummary,
   AdminSystemStatus,
   AdminUserRecord,
   AssignableUserRole,
@@ -304,5 +306,61 @@ export class AdminService {
         occurredAt: r.occurred_at instanceof Date ? r.occurred_at.toISOString() : String(r.occurred_at),
       }))
     })
+  }
+
+  async setUserRole(session: TrustedSession, targetUserId: string, input: unknown): Promise<void> {
+    const uid = uuid(targetUserId, 'userId')
+    const obj = inputObject(input, ['role'])
+    const role = typeof obj.role === 'string' && ALLOWED_ROLES.has(obj.role as AssignableUserRole)
+      ? (obj.role as AssignableUserRole)
+      : null
+    if (!role) {
+      throw new ValidationError('role: expected supervisor, employee, or system_admin')
+    }
+    const ok = await withActor(this.pool, session, async (db) => {
+      const row = (await db.query<{ ok: boolean }>(
+        'SELECT app.admin_set_user_role($1,$2) AS ok',
+        [uid, role],
+      )).rows[0]
+      return Boolean(row?.ok)
+    })
+    if (!ok) throw new NotFoundError('User not found')
+  }
+
+  async listProjects(session: TrustedSession): Promise<AdminProjectSummary[]> {
+    return withActor(this.pool, session, async (db) => {
+      const rows = (await db.query<{
+        id: string
+        name: string
+        kind: 'independent' | 'shared'
+        status: string
+        members: AdminProjectMember[]
+      }>('SELECT * FROM app.admin_list_projects()')).rows
+      return rows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        kind: r.kind,
+        status: r.status,
+        members: Array.isArray(r.members) ? r.members : [],
+      }))
+    })
+  }
+
+  async assignProjectMember(session: TrustedSession, projectId: string, input: unknown): Promise<void> {
+    const pid = uuid(projectId, 'projectId')
+    const obj = inputObject(input, ['userId', 'role'])
+    const uid = uuid(obj.userId, 'userId')
+    const role = obj.role === 'responsible' ? 'responsible' : obj.role === 'member' ? 'member' : null
+    if (!role) {
+      throw new ValidationError('role: expected member or responsible')
+    }
+    const ok = await withActor(this.pool, session, async (db) => {
+      const row = (await db.query<{ ok: boolean }>(
+        'SELECT app.admin_assign_project_member($1,$2,$3) AS ok',
+        [pid, uid, role],
+      )).rows[0]
+      return Boolean(row?.ok)
+    })
+    if (!ok) throw new NotFoundError('Project not found')
   }
 }

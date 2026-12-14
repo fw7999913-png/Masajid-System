@@ -1,9 +1,14 @@
-// Phase 9 Admin Dashboard (/admin): strictly restricted to system_admin users.
-// Shows system & backup health, read-only audit log with filters, and user account management.
+// Phase 9 + Full UX Overhaul Admin Dashboard (/admin): strictly restricted to system_admin users.
+// Clean 4-tab workspace synced with ?tab=users|projects|status|audit:
+// 1. إدارة المستخدمين (create user, change role, toggle active, reset password)
+// 2. ربط المشرفين بالمشاريع (assign active users as responsible/member to projects)
+// 3. حالة النظام والنسخ الاحتياطي (DB status, KPIs, backup status, scheduling commands)
+// 4. سجل التدقيق (read-only filtered audit trail)
 import { useEffect, useState, type FormEvent } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import type {
   AdminAuditEventRecord,
+  AdminProjectSummary,
   AdminSystemStatus,
   AdminUserRecord,
   AssignableUserRole,
@@ -11,11 +16,18 @@ import type {
 import { api, errorMessage } from '../../../shared/lib/api'
 import { formatSaudiDateTime } from '../../../shared/lib/formatDateTime'
 
+type AdminTab = 'users' | 'projects' | 'status' | 'audit'
+
 const ROLE_LABELS: Record<string, string> = {
   system_admin: 'مدير النظام',
   supervisor: 'مشرف ميداني',
   employee: 'موظف',
   lesson_approver: 'معتمد دروس',
+}
+
+const PROJECT_ROLE_LABELS: Record<string, string> = {
+  responsible: 'مشرف مسؤول',
+  member: 'مشرف مشارك',
 }
 
 const OP_LABELS: Record<string, string> = {
@@ -32,9 +44,24 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} م.ب`
 }
 
+function parseTab(raw: string | null): AdminTab {
+  if (raw === 'projects' || raw === 'status' || raw === 'audit') return raw
+  return 'users'
+}
+
+function primaryRoleForUser(u: AdminUserRecord): AssignableUserRole {
+  if (u.roles.includes('system_admin')) return 'system_admin'
+  if (u.roles.includes('supervisor')) return 'supervisor'
+  return 'employee'
+}
+
 export function AdminPage({ currentUserId }: { currentUserId: string }) {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const activeTab = parseTab(searchParams.get('tab'))
+
   const [status, setStatus] = useState<AdminSystemStatus | null>(null)
   const [users, setUsers] = useState<AdminUserRecord[]>([])
+  const [projects, setProjects] = useState<AdminProjectSummary[]>([])
   const [audits, setAudits] = useState<AdminAuditEventRecord[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -47,9 +74,18 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
   const [newPassword, setNewPassword] = useState('')
   const [userBusy, setUserBusy] = useState(false)
 
-  // Reset password inline modal/row
+  // Inline role selection map per user
+  const [roleDrafts, setRoleDrafts] = useState<Record<string, AssignableUserRole>>({})
+
+  // Reset password inline panel
   const [resetTarget, setResetTarget] = useState<AdminUserRecord | null>(null)
   const [resetPassword, setResetPassword] = useState('')
+
+  // Project member assignment form
+  const [assignProjectId, setAssignProjectId] = useState('')
+  const [assignUserId, setAssignUserId] = useState('')
+  const [assignRole, setAssignRole] = useState<'member' | 'responsible'>('member')
+  const [assignBusy, setAssignBusy] = useState(false)
 
   // Audit filter
   const [opFilter, setOpFilter] = useState('')
@@ -58,15 +94,29 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
   const [toDate, setToDate] = useState('')
   const [auditBusy, setAuditBusy] = useState(false)
 
+  function syncRoleDrafts(userList: AdminUserRecord[]) {
+    const next: Record<string, AssignableUserRole> = {}
+    for (const u of userList) {
+      next[u.id] = primaryRoleForUser(u)
+    }
+    setRoleDrafts(next)
+  }
+
   async function refreshAll() {
-    const [st, us, au] = await Promise.all([
+    const [st, us, pr, au] = await Promise.all([
       api<AdminSystemStatus>('admin/status'),
       api<AdminUserRecord[]>('admin/users'),
+      api<AdminProjectSummary[]>('admin/projects'),
       api<AdminAuditEventRecord[]>('admin/audit-logs?limit=50'),
     ])
     setStatus(st)
     setUsers(us)
+    syncRoleDrafts(us)
+    setProjects(pr)
     setAudits(au)
+    if (!assignProjectId && pr[0]) setAssignProjectId(pr[0].id)
+    const firstActive = us.find((u) => u.active)
+    if (!assignUserId && firstActive) setAssignUserId(firstActive.id)
   }
 
   useEffect(() => {
@@ -75,13 +125,19 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
     Promise.all([
       api<AdminSystemStatus>('admin/status'),
       api<AdminUserRecord[]>('admin/users'),
+      api<AdminProjectSummary[]>('admin/projects'),
       api<AdminAuditEventRecord[]>('admin/audit-logs?limit=50'),
     ])
-      .then(([st, us, au]) => {
+      .then(([st, us, pr, au]) => {
         if (!active) return
         setStatus(st)
         setUsers(us)
+        syncRoleDrafts(us)
+        setProjects(pr)
         setAudits(au)
+        if (pr[0]) setAssignProjectId(pr[0].id)
+        const firstActive = us.find((u) => u.active)
+        if (firstActive) setAssignUserId(firstActive.id)
       })
       .catch((err) => {
         if (active) setError(errorMessage(err))
@@ -91,6 +147,12 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
       })
     return () => { active = false }
   }, [])
+
+  function selectTab(next: AdminTab) {
+    setSearchParams({ tab: next }, { replace: true })
+    setError('')
+    setNotice('')
+  }
 
   async function handleCreateUser(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -109,6 +171,22 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
       setNewPassword('')
       await refreshAll()
       setNotice(`تم إنشاء حساب «${created.displayName}» (${created.login}) بنجاح.`)
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setUserBusy(false)
+    }
+  }
+
+  async function handleUpdateRole(u: AdminUserRecord) {
+    const targetRole = roleDrafts[u.id] ?? primaryRoleForUser(u)
+    setError('')
+    setNotice('')
+    setUserBusy(true)
+    try {
+      await api(`admin/users/${encodeURIComponent(u.id)}/role`, 'PATCH', { role: targetRole })
+      await refreshAll()
+      setNotice(`تم تحديث صلاحية «${u.displayName}» إلى «${ROLE_LABELS[targetRole] ?? targetRole}».`)
     } catch (err) {
       setError(errorMessage(err))
     } finally {
@@ -151,6 +229,30 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
     }
   }
 
+  async function handleAssignMember(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (!assignProjectId || !assignUserId) return
+    setError('')
+    setNotice('')
+    setAssignBusy(true)
+    try {
+      await api(`admin/projects/${encodeURIComponent(assignProjectId)}/members`, 'POST', {
+        userId: assignUserId,
+        role: assignRole,
+      })
+      const proj = projects.find((p) => p.id === assignProjectId)
+      const usr = users.find((u) => u.id === assignUserId)
+      await refreshAll()
+      setNotice(
+        `تم ربط «${usr?.displayName ?? 'المشرف'}» بمشروع «${proj?.name ?? ''}» بصلاحية «${PROJECT_ROLE_LABELS[assignRole]}».`,
+      )
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setAssignBusy(false)
+    }
+  }
+
   async function handleFilterAudits(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     setAuditBusy(true)
@@ -170,6 +272,8 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
     }
   }
 
+  const activeUsersList = users.filter((u) => u.active)
+
   return (
     <div className="page-stack">
       <div className="subpage-header">
@@ -186,270 +290,438 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
       {error && <p className="field-error" role="alert">{error}</p>}
 
       {loading ? (
-        <section className="detail-panel"><p className="muted-line">جارٍ تحميل حالة النظام وسجل التدقيق…</p></section>
+        <section className="detail-panel"><p className="muted-line">جارٍ تحميل بيانات لوحة المدير…</p></section>
       ) : !status ? (
         <section className="detail-panel">
           <p className="muted-line">يتعذر عرض لوحة المدير. تأكد من امتلاك حسابك صلاحية مدير النظام.</p>
         </section>
       ) : (
         <>
-          {/* 1. System Health & Backup Overview */}
-          <section className="detail-panel" aria-labelledby="sys-status-title">
-            <div className="section-title-row">
-              <h2 id="sys-status-title">حالة النظام والنسخ الاحتياطي</h2>
-              <span className="status-pill status-pill--done">
-                {status.databaseConnected ? 'قاعدة البيانات متصلة' : 'غير متصل'}
-              </span>
-            </div>
+          <div className="admin-tabs" role="tablist" aria-label="أقسام لوحة المدير">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'users'}
+              onClick={() => selectTab('users')}
+            >
+              إدارة المستخدمين ({users.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'projects'}
+              onClick={() => selectTab('projects')}
+            >
+              ربط المشرفين بالمشاريع ({projects.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'status'}
+              onClick={() => selectTab('status')}
+            >
+              حالة النظام والنسخ الاحتياطي
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'audit'}
+              onClick={() => selectTab('audit')}
+            >
+              سجل التدقيق ({status.counts.auditEvents})
+            </button>
+          </div>
 
-            <div className="admin-kpi-grid">
-              <div className="admin-kpi-card">
-                <span className="muted-line">المشاريع</span>
-                <strong>{status.counts.projects}</strong>
-              </div>
-              <div className="admin-kpi-card">
-                <span className="muted-line">المستخدمون النشطون</span>
-                <strong>{status.counts.activeUsers} / {status.counts.users}</strong>
-              </div>
-              <div className="admin-kpi-card">
-                <span className="muted-line">الزيارات والاستمارات</span>
-                <strong>{status.counts.visits} · {status.counts.formSubmissions}</strong>
-              </div>
-              <div className="admin-kpi-card">
-                <span className="muted-line">ملفات التخزين</span>
-                <strong>{status.storage.fileCount} ({formatBytes(status.storage.totalBytes)})</strong>
-              </div>
-            </div>
+          {/* Tab 1: User Account & Role Management */}
+          {activeTab === 'users' && (
+            <section className="detail-panel" aria-labelledby="users-mgmt-title">
+              <h2 id="users-mgmt-title">إدارة حسابات المستخدمين والصلاحيات ({users.length})</h2>
 
-            <div className="backup-status-box">
-              <h3>حالة النسخ الاحتياطي</h3>
-              {status.latestBackup ? (
-                <p>
-                  <strong>آخر نسخة احتياطية:</strong>{' '}
-                  <span dir="ltr">{status.latestBackup.name}</span> · {status.latestBackup.createdAtSaudi} ·{' '}
-                  {formatBytes(status.latestBackup.totalBytes)} ({status.latestBackup.attachmentCount} مرفق) ·{' '}
-                  {status.latestBackup.manifestValid ? 'فهرس التحقق سليم' : 'تحقق من سلامة الفهرس'} — إجمالي النسخ المحفوظة: {status.backupCount}
-                </p>
-              ) : (
-                <p className="muted-line">
-                  لم تُسجَّل نسخة احتياطية بعد في مجلد <code>backups/</code>. نفّذ الأمر <code>npm run backup</code> لأخذ أول نسخة احتياطية كاملة.
-                </p>
-              )}
-              <details className="ops-instructions">
-                <summary>إرشادات الجدولة التلقائية للنسخ الاحتياطي (Windows وLinux)</summary>
-                <div className="ops-instructions-body">
-                  <p><strong>تشغيل يدوي فوري:</strong></p>
-                  <pre className="code-block" dir="ltr">npm run backup</pre>
-                  <p><strong>على Windows (مجدول المهام Task Scheduler — يوميًا الساعة 2 صباحًا):</strong></p>
-                  <pre className="code-block" dir="ltr">powershell.exe -ExecutionPolicy Bypass -File scripts\windows\backup-masajid.ps1</pre>
-                  <p><strong>على Linux (جدولة cron يومية الساعة 2 صباحًا):</strong></p>
-                  <pre className="code-block" dir="ltr">0 2 * * * cd /opt/masajid-system &amp;&amp; npm run backup -- --keep 14 &gt;&gt; /var/log/masajid-backup.log 2&gt;&amp;1</pre>
+              <form className="project-form admin-subform" onSubmit={(e) => void handleCreateUser(e)}>
+                <h3>إنشاء حساب جديد</h3>
+                <div className="form-grid-two">
+                  <div className="field-group">
+                    <label htmlFor="admin-new-login">اسم الدخول (إنجليزي وأرقام)</label>
+                    <input
+                      id="admin-new-login"
+                      type="text"
+                      dir="ltr"
+                      required
+                      minLength={3}
+                      maxLength={64}
+                      placeholder="supervisor.ahmed"
+                      value={newLogin}
+                      onChange={(e) => setNewLogin(e.target.value)}
+                    />
+                  </div>
+                  <div className="field-group">
+                    <label htmlFor="admin-new-name">الاسم الظاهر بالعربية</label>
+                    <input
+                      id="admin-new-name"
+                      type="text"
+                      required
+                      maxLength={120}
+                      placeholder="م. أحمد العتيبي"
+                      value={newName}
+                      onChange={(e) => setNewName(e.target.value)}
+                    />
+                  </div>
                 </div>
-              </details>
-            </div>
-          </section>
-
-          {/* 2. User Account Management */}
-          <section className="detail-panel" aria-labelledby="users-mgmt-title">
-            <h2 id="users-mgmt-title">إدارة حسابات المستخدمين ({users.length})</h2>
-
-            <form className="project-form admin-subform" onSubmit={(e) => void handleCreateUser(e)}>
-              <h3>إنشاء حساب جديد</h3>
-              <div className="form-grid-two">
-                <div className="field-group">
-                  <label htmlFor="admin-new-login">اسم الدخول (إنجليزي وأرقام)</label>
-                  <input
-                    id="admin-new-login"
-                    type="text"
-                    dir="ltr"
-                    required
-                    minLength={3}
-                    maxLength={64}
-                    placeholder="supervisor.ahmed"
-                    value={newLogin}
-                    onChange={(e) => setNewLogin(e.target.value)}
-                  />
-                </div>
-                <div className="field-group">
-                  <label htmlFor="admin-new-name">الاسم الظاهر بالعربية</label>
-                  <input
-                    id="admin-new-name"
-                    type="text"
-                    required
-                    maxLength={120}
-                    placeholder="م. أحمد العتيبي"
-                    value={newName}
-                    onChange={(e) => setNewName(e.target.value)}
-                  />
-                </div>
-              </div>
-              <div className="form-grid-two">
-                <div className="field-group">
-                  <label htmlFor="admin-new-role">الصلاحية / الدور</label>
-                  <select
-                    id="admin-new-role"
-                    value={newRole}
-                    onChange={(e) => setNewRole(e.target.value as AssignableUserRole)}
-                  >
-                    <option value="supervisor">مشرف ميداني (supervisor)</option>
-                    <option value="employee">موظف (employee)</option>
-                    <option value="system_admin">مدير نظام (system_admin)</option>
-                  </select>
-                </div>
-                <div className="field-group">
-                  <label htmlFor="admin-new-pw">كلمة المرور المبدئية (10+ أحرف وأرقام)</label>
-                  <input
-                    id="admin-new-pw"
-                    type="password"
-                    dir="ltr"
-                    required
-                    minLength={10}
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                  />
-                </div>
-              </div>
-              <div className="button-row">
-                <button type="submit" className="button-link" disabled={userBusy}>
-                  {userBusy ? 'جارٍ الإنشاء…' : 'إنشاء الحساب'}
-                </button>
-              </div>
-            </form>
-
-            {resetTarget && (
-              <form className="project-form admin-subform admin-reset-box" onSubmit={(e) => void handleResetPassword(e)}>
-                <h3>إعادة تعيين كلمة مرور: {resetTarget.displayName}</h3>
-                <div className="field-group">
-                  <label htmlFor="admin-reset-pw">كلمة المرور الجديدة (10+ أحرف وأرقام)</label>
-                  <input
-                    id="admin-reset-pw"
-                    type="password"
-                    dir="ltr"
-                    required
-                    minLength={10}
-                    value={resetPassword}
-                    onChange={(e) => setResetPassword(e.target.value)}
-                  />
+                <div className="form-grid-two">
+                  <div className="field-group">
+                    <label htmlFor="admin-new-role">الصلاحية / الدور</label>
+                    <select
+                      id="admin-new-role"
+                      value={newRole}
+                      onChange={(e) => setNewRole(e.target.value as AssignableUserRole)}
+                    >
+                      <option value="supervisor">مشرف ميداني (supervisor)</option>
+                      <option value="employee">موظف (employee)</option>
+                      <option value="system_admin">مدير نظام (system_admin)</option>
+                    </select>
+                  </div>
+                  <div className="field-group">
+                    <label htmlFor="admin-new-pw">كلمة المرور المبدئية (10+ أحرف وأرقام)</label>
+                    <input
+                      id="admin-new-pw"
+                      type="password"
+                      dir="ltr"
+                      required
+                      minLength={10}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                    />
+                  </div>
                 </div>
                 <div className="button-row">
-                  <button type="submit" className="button-link" disabled={userBusy}>حفظ كلمة المرور الجديدة</button>
-                  <button type="button" className="button-secondary" onClick={() => { setResetTarget(null); setResetPassword('') }}>
-                    إلغاء
+                  <button type="submit" className="button-link" disabled={userBusy}>
+                    {userBusy ? 'جارٍ الإنشاء…' : 'إنشاء الحساب'}
                   </button>
                 </div>
               </form>
-            )}
 
-            <div className="admin-users-list">
-              {users.map((u) => {
-                const isSelf = u.id === currentUserId
-                return (
-                  <article key={u.id} className="admin-user-card">
+              {resetTarget && (
+                <form className="project-form admin-subform admin-reset-box" onSubmit={(e) => void handleResetPassword(e)}>
+                  <h3>إعادة تعيين كلمة مرور: {resetTarget.displayName}</h3>
+                  <div className="field-group">
+                    <label htmlFor="admin-reset-pw">كلمة المرور الجديدة (10+ أحرف وأرقام)</label>
+                    <input
+                      id="admin-reset-pw"
+                      type="password"
+                      dir="ltr"
+                      required
+                      minLength={10}
+                      value={resetPassword}
+                      onChange={(e) => setResetPassword(e.target.value)}
+                    />
+                  </div>
+                  <div className="button-row">
+                    <button type="submit" className="button-link" disabled={userBusy}>حفظ كلمة المرور الجديدة</button>
+                    <button type="button" className="button-secondary" onClick={() => { setResetTarget(null); setResetPassword('') }}>
+                      إلغاء
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              <div className="admin-users-list">
+                {users.map((u) => {
+                  const isSelf = u.id === currentUserId
+                  const currentPrimary = primaryRoleForUser(u)
+                  const draftedRole = roleDrafts[u.id] ?? currentPrimary
+                  const roleChanged = draftedRole !== currentPrimary
+                  return (
+                    <article key={u.id} className="admin-user-card">
+                      <div className="admin-user-info">
+                        <strong>{u.displayName}</strong>
+                        <span className="muted-line" dir="ltr">{u.login ?? '—'}</span>
+                        <div className="badge-row">
+                          <span className={`status-pill ${u.active ? 'status-pill--done' : 'status-pill--fix'}`}>
+                            {u.active ? 'نشط' : 'معطّل'}
+                          </span>
+                          {u.roles.map((r) => (
+                            <span key={r} className="role-chip">{ROLE_LABELS[r] ?? r}</span>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="button-row">
+                        <label className="visually-hidden" htmlFor={`role-select-${u.id}`}>
+                          تغيير دور {u.displayName}
+                        </label>
+                        <select
+                          id={`role-select-${u.id}`}
+                          aria-label={`دور ${u.displayName}`}
+                          value={draftedRole}
+                          disabled={userBusy || isSelf}
+                          onChange={(e) =>
+                            setRoleDrafts((prev) => ({
+                              ...prev,
+                              [u.id]: e.target.value as AssignableUserRole,
+                            }))
+                          }
+                        >
+                          <option value="supervisor">مشرف ميداني</option>
+                          <option value="employee">موظف</option>
+                          <option value="system_admin">مدير نظام</option>
+                        </select>
+                        <button
+                          type="button"
+                          className="button-secondary compact-btn"
+                          disabled={userBusy || isSelf || !roleChanged}
+                          onClick={() => void handleUpdateRole(u)}
+                        >
+                          حفظ الدور
+                        </button>
+                        <button
+                          type="button"
+                          className="button-secondary compact-btn"
+                          disabled={userBusy || !u.login}
+                          onClick={() => { setResetTarget(u); setResetPassword('') }}
+                        >
+                          إعادة تعيين كلمة المرور
+                        </button>
+                        <button
+                          type="button"
+                          className="button-secondary compact-btn"
+                          disabled={userBusy || (isSelf && u.active)}
+                          onClick={() => void handleToggleActive(u)}
+                        >
+                          {u.active ? 'تعطيل الحساب' : 'تفعيل الحساب'}
+                        </button>
+                      </div>
+                    </article>
+                  )
+                })}
+              </div>
+            </section>
+          )}
+
+          {/* Tab 2: Assign Supervisors & Members to Projects */}
+          {activeTab === 'projects' && (
+            <section className="detail-panel" aria-labelledby="projects-assign-title">
+              <h2 id="projects-assign-title">ربط المشرفين بالمشاريع ({projects.length})</h2>
+              <p className="muted-line">
+                أضف مشرفًا أو عضوًا مشاركًا إلى أي مشروع قائم دون إنشاء نسخ مكررة. إضافة «مشرف مسؤول» إضافي متاحة للمشاريع المشتركة فقط.
+              </p>
+
+              <form className="project-form admin-subform" onSubmit={(e) => void handleAssignMember(e)}>
+                <h3>ربط مشرف بمشروع</h3>
+                <div className="form-grid-two">
+                  <div className="field-group">
+                    <label htmlFor="assign-project">المشروع</label>
+                    <select
+                      id="assign-project"
+                      value={assignProjectId}
+                      onChange={(e) => setAssignProjectId(e.target.value)}
+                      required
+                    >
+                      {projects.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} ({p.kind === 'shared' ? 'مشترك' : 'مستقل'})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="field-group">
+                    <label htmlFor="assign-user">المستخدم النشط</label>
+                    <select
+                      id="assign-user"
+                      value={assignUserId}
+                      onChange={(e) => setAssignUserId(e.target.value)}
+                      required
+                    >
+                      {activeUsersList.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.displayName} ({u.login ?? '—'})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <div className="field-group">
+                  <label htmlFor="assign-role">دور المشرف في المشروع</label>
+                  <select
+                    id="assign-role"
+                    value={assignRole}
+                    onChange={(e) => setAssignRole(e.target.value as 'member' | 'responsible')}
+                  >
+                    <option value="member">مشرف مشارك (member)</option>
+                    <option value="responsible">مشرف مسؤول (responsible)</option>
+                  </select>
+                </div>
+                <div className="button-row">
+                  <button
+                    type="submit"
+                    className="button-link"
+                    disabled={assignBusy || !assignProjectId || !assignUserId}
+                  >
+                    {assignBusy ? 'جارٍ الربط…' : 'ربط بالمشروع'}
+                  </button>
+                </div>
+              </form>
+
+              <div className="admin-users-list">
+                {projects.map((p) => (
+                  <article key={p.id} className="admin-user-card">
                     <div className="admin-user-info">
-                      <strong>{u.displayName}</strong>
-                      <span className="muted-line" dir="ltr">{u.login ?? '—'}</span>
+                      <strong>
+                        <Link to={`/projects/${encodeURIComponent(p.id)}`}>{p.name}</Link>
+                      </strong>
                       <div className="badge-row">
-                        <span className={`status-pill ${u.active ? 'status-pill--done' : 'status-pill--fix'}`}>
-                          {u.active ? 'نشط' : 'معطّل'}
+                        <span className={`badge ${p.kind === 'shared' ? 'badge-shared' : 'badge-independent'}`}>
+                          {p.kind === 'shared' ? 'مشروع مشترك' : 'مشروع مستقل'}
                         </span>
-                        {u.roles.map((r) => (
-                          <span key={r} className="role-chip">{ROLE_LABELS[r] ?? r}</span>
-                        ))}
+                        {p.members.length === 0 ? (
+                          <span className="muted-line">لا يوجد مشرفون مكلّفون</span>
+                        ) : (
+                          p.members.map((m) => (
+                            <span key={m.userId} className="role-chip">
+                              {m.displayName} — {PROJECT_ROLE_LABELS[m.role] ?? m.role}
+                            </span>
+                          ))
+                        )}
                       </div>
                     </div>
                     <div className="button-row">
-                      <button
-                        type="button"
-                        className="button-secondary compact-btn"
-                        disabled={userBusy || !u.login}
-                        onClick={() => { setResetTarget(u); setResetPassword('') }}
-                      >
-                        إعادة تعيين كلمة المرور
-                      </button>
-                      <button
-                        type="button"
-                        className="button-secondary compact-btn"
-                        disabled={userBusy || (isSelf && u.active)}
-                        onClick={() => void handleToggleActive(u)}
-                      >
-                        {u.active ? 'تعطيل الحساب' : 'تفعيل الحساب'}
-                      </button>
+                      <Link className="button-secondary compact-btn" to={`/projects/${encodeURIComponent(p.id)}`}>
+                        فتح المشروع
+                      </Link>
                     </div>
                   </article>
-                )
-              })}
-            </div>
-          </section>
-
-          {/* 3. Read-Only Audit Log */}
-          <section className="detail-panel" aria-labelledby="audit-log-title">
-            <h2 id="audit-log-title">سجل التدقيق (للقراءة فقط)</h2>
-            <p className="muted-line">
-              إجمالي الأحداث المسجّلة: {status.counts.auditEvents}. يعرض أحدث السجلات بتوقيت السعودية (`Asia/Riyadh`).
-            </p>
-
-            <form className="audit-filter-bar" onSubmit={(e) => void handleFilterAudits(e)}>
-              <label>
-                <span>المستخدم</span>
-                <select value={actorFilter} onChange={(e) => setActorFilter(e.target.value)}>
-                  <option value="">جميع المستخدمين</option>
-                  {users.map((u) => (
-                    <option key={u.id} value={u.id}>{u.displayName}</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                <span>نوع العملية</span>
-                <select value={opFilter} onChange={(e) => setOpFilter(e.target.value)}>
-                  <option value="">كل العمليات</option>
-                  <option value="INSERT">إنشاء (INSERT)</option>
-                  <option value="UPDATE">تعديل (UPDATE)</option>
-                  <option value="PASSWORD_CHANGE">تغيير كلمة مرور</option>
-                  <option value="PASSWORD_RESET">إعادة تعيين كلمة مرور</option>
-                </select>
-              </label>
-              <label>
-                <span>من تاريخ</span>
-                <input type="date" dir="ltr" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
-              </label>
-              <label>
-                <span>إلى تاريخ</span>
-                <input type="date" dir="ltr" value={toDate} onChange={(e) => setToDate(e.target.value)} />
-              </label>
-              <button type="submit" className="button-link compact-btn" disabled={auditBusy}>
-                {auditBusy ? 'جارٍ التصفية…' : 'تصفية'}
-              </button>
-            </form>
-
-            {audits.length === 0 ? (
-              <p className="muted-line">لا توجد أحداث تدقيق مطابقة للتصفية المحددة.</p>
-            ) : (
-              <div className="audit-table-wrap">
-                <table className="audit-table">
-                  <thead>
-                    <tr>
-                      <th>الوقت (السعودية)</th>
-                      <th>المستخدم</th>
-                      <th>العملية</th>
-                      <th>الجدول</th>
-                      <th>معرّف السجل</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {audits.map((ev) => (
-                      <tr key={ev.id}>
-                        <td>{formatSaudiDateTime(ev.occurredAt)}</td>
-                        <td>{ev.actorName}</td>
-                        <td>{OP_LABELS[ev.operation] ?? ev.operation}</td>
-                        <td dir="ltr">{ev.tableName}</td>
-                        <td dir="ltr">{ev.recordId.slice(0, 14)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                ))}
               </div>
-            )}
-          </section>
+            </section>
+          )}
+
+          {/* Tab 3: System Health & Backup Overview */}
+          {activeTab === 'status' && (
+            <section className="detail-panel" aria-labelledby="sys-status-title">
+              <div className="section-title-row">
+                <h2 id="sys-status-title">حالة النظام والنسخ الاحتياطي</h2>
+                <span className="status-pill status-pill--done">
+                  {status.databaseConnected ? 'قاعدة البيانات متصلة' : 'غير متصل'}
+                </span>
+              </div>
+
+              <div className="admin-kpi-grid">
+                <div className="admin-kpi-card">
+                  <span className="muted-line">المشاريع</span>
+                  <strong>{status.counts.projects}</strong>
+                </div>
+                <div className="admin-kpi-card">
+                  <span className="muted-line">المستخدمون النشطون</span>
+                  <strong>{status.counts.activeUsers} / {status.counts.users}</strong>
+                </div>
+                <div className="admin-kpi-card">
+                  <span className="muted-line">الزيارات والاستمارات</span>
+                  <strong>{status.counts.visits} · {status.counts.formSubmissions}</strong>
+                </div>
+                <div className="admin-kpi-card">
+                  <span className="muted-line">ملفات التخزين</span>
+                  <strong>{status.storage.fileCount} ({formatBytes(status.storage.totalBytes)})</strong>
+                </div>
+              </div>
+
+              <div className="backup-status-box">
+                <h3>حالة النسخ الاحتياطي</h3>
+                {status.latestBackup ? (
+                  <p>
+                    <strong>آخر نسخة احتياطية:</strong>{' '}
+                    <span dir="ltr">{status.latestBackup.name}</span> · {status.latestBackup.createdAtSaudi} ·{' '}
+                    {formatBytes(status.latestBackup.totalBytes)} ({status.latestBackup.attachmentCount} مرفق) ·{' '}
+                    {status.latestBackup.manifestValid ? 'فهرس التحقق سليم' : 'تحقق من سلامة الفهرس'} — إجمالي النسخ المحفوظة: {status.backupCount}
+                  </p>
+                ) : (
+                  <p className="muted-line">
+                    لم تُسجَّل نسخة احتياطية بعد في مجلد <code>backups/</code>. نفّذ الأمر <code>npm run backup</code> لأخذ أول نسخة احتياطية كاملة.
+                  </p>
+                )}
+                <details className="ops-instructions">
+                  <summary>إرشادات الجدولة التلقائية للنسخ الاحتياطي (Windows وLinux)</summary>
+                  <div className="ops-instructions-body">
+                    <p><strong>تشغيل يدوي فوري:</strong></p>
+                    <pre className="code-block" dir="ltr">npm run backup</pre>
+                    <p><strong>على Windows (مجدول المهام Task Scheduler — يوميًا الساعة 2 صباحًا):</strong></p>
+                    <pre className="code-block" dir="ltr">powershell.exe -ExecutionPolicy Bypass -File scripts\windows\backup-masajid.ps1</pre>
+                    <p><strong>على Linux (جدولة cron يومية الساعة 2 صباحًا):</strong></p>
+                    <pre className="code-block" dir="ltr">0 2 * * * cd /opt/masajid-system &amp;&amp; npm run backup -- --keep 14 &gt;&gt; /var/log/masajid-backup.log 2&gt;&amp;1</pre>
+                  </div>
+                </details>
+              </div>
+            </section>
+          )}
+
+          {/* Tab 4: Read-Only Audit Log */}
+          {activeTab === 'audit' && (
+            <section className="detail-panel" aria-labelledby="audit-log-title">
+              <h2 id="audit-log-title">سجل التدقيق (للقراءة فقط)</h2>
+              <p className="muted-line">
+                إجمالي الأحداث المسجّلة: {status.counts.auditEvents}. يعرض أحدث السجلات بتوقيت السعودية (`Asia/Riyadh`).
+              </p>
+
+              <form className="audit-filter-bar" onSubmit={(e) => void handleFilterAudits(e)}>
+                <label>
+                  <span>المستخدم</span>
+                  <select value={actorFilter} onChange={(e) => setActorFilter(e.target.value)}>
+                    <option value="">جميع المستخدمين</option>
+                    {users.map((u) => (
+                      <option key={u.id} value={u.id}>{u.displayName}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <span>نوع العملية</span>
+                  <select value={opFilter} onChange={(e) => setOpFilter(e.target.value)}>
+                    <option value="">كل العمليات</option>
+                    <option value="INSERT">إنشاء (INSERT)</option>
+                    <option value="UPDATE">تعديل (UPDATE)</option>
+                    <option value="PASSWORD_CHANGE">تغيير كلمة مرور</option>
+                    <option value="PASSWORD_RESET">إعادة تعيين كلمة مرور</option>
+                  </select>
+                </label>
+                <label>
+                  <span>من تاريخ</span>
+                  <input type="date" dir="ltr" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
+                </label>
+                <label>
+                  <span>إلى تاريخ</span>
+                  <input type="date" dir="ltr" value={toDate} onChange={(e) => setToDate(e.target.value)} />
+                </label>
+                <button type="submit" className="button-link compact-btn" disabled={auditBusy}>
+                  {auditBusy ? 'جارٍ التصفية…' : 'تصفية'}
+                </button>
+              </form>
+
+              {audits.length === 0 ? (
+                <p className="muted-line">لا توجد أحداث تدقيق مطابقة للتصفية المحددة.</p>
+              ) : (
+                <div className="audit-table-wrap">
+                  <table className="audit-table">
+                    <thead>
+                      <tr>
+                        <th>الوقت (السعودية)</th>
+                        <th>المستخدم</th>
+                        <th>العملية</th>
+                        <th>الجدول</th>
+                        <th>معرّف السجل</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {audits.map((ev) => (
+                        <tr key={ev.id}>
+                          <td>{formatSaudiDateTime(ev.occurredAt)}</td>
+                          <td>{ev.actorName}</td>
+                          <td>{OP_LABELS[ev.operation] ?? ev.operation}</td>
+                          <td dir="ltr">{ev.tableName}</td>
+                          <td dir="ltr">{ev.recordId.slice(0, 14)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          )}
         </>
       )}
     </div>

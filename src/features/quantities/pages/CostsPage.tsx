@@ -52,6 +52,7 @@ export function CostsPage({
   const [requestId, setRequestId] = useState(() => createRequestId())
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
 
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editError, setEditError] = useState('')
@@ -72,6 +73,7 @@ export function CostsPage({
     const canonicalVal = toCanonicalDecimal(parsed.value)
     setSaving(true)
     setError('')
+    setNotice('')
     try {
       await api(`projects/${encodeURIComponent(project.id)}/costs`, 'POST', {
         quantityId,
@@ -86,6 +88,7 @@ export function CostsPage({
       setPriceValue('')
       setNotes('')
       setRequestId(createRequestId())
+      setNotice('تم حفظ بند التكلفة بنجاح.')
       onRefresh()
     } catch (err) {
       setError(errorMessage(err))
@@ -107,6 +110,7 @@ export function CostsPage({
     const canonicalVal = toCanonicalDecimal(parsed.value)
     setBusyId(item.id)
     setEditError('')
+    setNotice('')
     try {
       await api(`projects/${encodeURIComponent(project.id)}/costs/${encodeURIComponent(item.id)}`, 'PATCH', {
         unitPrice: mode === 'unit' ? canonicalVal : null,
@@ -115,6 +119,7 @@ export function CostsPage({
         notes: String(form.get('notes') ?? '').trim(),
       })
       setEditingId(null)
+      setNotice('تم تحديث بند التكلفة بنجاح.')
       onRefresh()
     } catch (err) {
       setEditError(errorMessage(err))
@@ -125,8 +130,10 @@ export function CostsPage({
 
   async function archiveCost(costId: string) {
     setBusyId(costId)
+    setNotice('')
     try {
       await api(`projects/${encodeURIComponent(project.id)}/costs/${encodeURIComponent(costId)}/archive`, 'POST', {})
+      setNotice('تمت أرشفة بند التكلفة بنجاح.')
       onRefresh()
     } catch (err) {
       setError(errorMessage(err))
@@ -158,6 +165,8 @@ export function CostsPage({
         <Link className="button-secondary compact-btn" to={`/calculator?projectId=${encodeURIComponent(project.id)}`}>الحاسبة الهندسية</Link>
         <Link className="button-secondary compact-btn" to={`${base}/daily-followup`}>المتابعة اليومية</Link>
       </nav>
+
+      {notice && <p className="success-banner" role="status">{notice}</p>}
 
       <section className="detail-panel field-stack" aria-labelledby="cost-summary-title">
         <h2 id="cost-summary-title">ملخص المقارنة المالية للمشروع</h2>

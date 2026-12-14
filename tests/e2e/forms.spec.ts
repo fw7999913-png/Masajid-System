@@ -63,8 +63,8 @@ test('41 engineering forms search, repeatable context, per-field photos isolatio
     .getByRole('button', { name: 'يحتاج معالجة' })
     .click()
 
-  // Save submission to enable per-field photo attachments.
-  await page.getByRole('button', { name: 'حفظ الاستمارة والبدء بالتصوير' }).click()
+  // Save submission and continue with per-field photo attachments.
+  await page.getByRole('button', { name: /^حفظ الاستمارة/ }).click()
   await expect(page).toHaveURL(/\/forms\/submissions\//)
   await expect(page.getByText('محفوظ في النظام', { exact: true })).toBeVisible()
 

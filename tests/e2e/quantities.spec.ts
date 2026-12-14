@@ -30,8 +30,13 @@ test('standalone calculator saves to project, manages measurements, estimated/ac
   expect((await calcShortcut.boundingBox())!.height).toBeGreaterThanOrEqual(44)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 
-  // Open standalone engineering calculator via top navigation link.
-  await page.locator('header').getByRole('link', { name: 'الحاسبة الهندسية' }).click()
+  // Open standalone engineering calculator via top dropdown navigation.
+  const mobileToggle = page.getByRole('button', { name: 'القائمة' })
+  if (await mobileToggle.isVisible()) {
+    await mobileToggle.click()
+  }
+  await page.locator('header').getByRole('button', { name: /الأدوات الهندسية/ }).click()
+  await page.getByRole('menuitem', { name: 'الحاسبة الهندسية' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'الحاسبة الهندسية' })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 
@@ -52,8 +57,11 @@ test('standalone calculator saves to project, manages measurements, estimated/ac
   await expect(resultBox).toContainText('4 م²')
   await expect(resultBox).toContainText('1,650 ريال')
 
-  // Save result into our fresh project.
-  await page.getByRole('button', { name: 'حفظ النتيجة في مشروع' }).click()
+  // Save result into our fresh project (panel auto-opens when navigating from an active project).
+  const openSaveBtn = page.getByRole('button', { name: 'حفظ النتيجة في مشروع' })
+  if (await openSaveBtn.isVisible()) {
+    await openSaveBtn.click()
+  }
   const projectSelect = page.getByLabel('المشروع المستهدف')
   const projectOptionValue = await projectSelect.locator('option', { hasText: projectName }).first().getAttribute('value')
   expect(projectOptionValue).toBeTruthy()

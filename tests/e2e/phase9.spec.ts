@@ -10,7 +10,21 @@ async function loginAs(page: Page, login: string, password: string) {
   await page.getByLabel('اسم الدخول').fill(login)
   await page.getByLabel('كلمة المرور').fill(password)
   await page.getByRole('button', { name: 'دخول' }).click()
-  await expect(page.getByRole('button', { name: 'تسجيل الخروج' })).toBeVisible({ timeout: 15_000 })
+  await expect(page.locator('header nav[aria-label="التنقل الرئيسي"]')).toBeVisible({ timeout: 15_000 })
+}
+
+async function openNavDrawerIfMobile(page: Page) {
+  const mobileToggle = page.getByRole('button', { name: 'القائمة' })
+  if (await mobileToggle.isVisible()) {
+    const expanded = await mobileToggle.getAttribute('aria-expanded')
+    if (expanded !== 'true') await mobileToggle.click()
+  }
+}
+
+async function logout(page: Page) {
+  await openNavDrawerIfMobile(page)
+  await page.locator('header .nav-trigger--account').click()
+  await page.getByRole('menuitem', { name: 'تسجيل الخروج' }).click()
 }
 
 async function assertNoHorizontalOverflow(page: Page) {
@@ -18,7 +32,7 @@ async function assertNoHorizontalOverflow(page: Page) {
   expect(overflow).toBe(false)
 }
 
-test.describe('Phase 9: Account finger-signature, password change, and Admin dashboard', () => {
+test.describe('Phase 9 + UX Overhaul: Account finger-signature, password change, and tabbed Admin dashboard', () => {
   test.setTimeout(60_000)
 
   test('regular supervisor can draw personal signature and change password in /account, and is blocked from /admin', async ({ page }, testInfo) => {
@@ -29,8 +43,8 @@ test.describe('Phase 9: Account finger-signature, password change, and Admin das
     await page.setViewportSize(isMobile ? { width: 360, height: 800 } : { width: 1440, height: 1000 })
     await loginAs(page, p9Login, p9Password)
 
-    // Regular supervisor must NOT see Admin shortcut
-    await expect(page.getByRole('link', { name: 'لوحة المدير' })).toHaveCount(0)
+    // Regular supervisor must NOT see Admin menu
+    await expect(page.locator('header').getByRole('button', { name: /الإدارة/ })).toHaveCount(0)
 
     // Visiting /admin directly shows access denied message
     await page.goto(origin + '/admin')
@@ -67,12 +81,12 @@ test.describe('Phase 9: Account finger-signature, password change, and Admin das
     await expect(page.getByText('تم تغيير كلمة المرور بنجاح')).toBeVisible({ timeout: 10_000 })
 
     // Logout and verify new password logs in cleanly
-    await page.getByRole('button', { name: 'تسجيل الخروج' }).click()
+    await logout(page)
     await expect(page.getByRole('heading', { name: 'تسجيل الدخول' })).toBeVisible()
     await loginAs(page, p9Login, nextPassword)
   })
 
-  test('system_admin accesses /admin on desktop and mobile, views status & audit logs, and creates a user', async ({ page }, testInfo) => {
+  test('system_admin accesses tabbed /admin on desktop and mobile, manages users & projects, views status & audit logs', async ({ page }, testInfo) => {
     const isMobile = testInfo.project.name.includes('mobile')
     const createdLogin = isMobile ? 'e2e.mob.sup' : 'e2e.desk.sup'
     const createdName = isMobile ? 'مشرف جوال من اللوحة' : 'مشرف مكتب من اللوحة'
@@ -80,22 +94,35 @@ test.describe('Phase 9: Account finger-signature, password change, and Admin das
     await page.setViewportSize({ width: 1440, height: 1000 })
     await loginAs(page, adminLogin, adminPassword)
 
-    // Admin sees header link and opens /admin
-    const adminLink = page.getByRole('link', { name: 'لوحة المدير' })
-    await expect(adminLink).toBeVisible()
-    await adminLink.click()
+    // Verify Projects view switcher (بطاقات | جدول مضغوط) on home page
+    await page.getByRole('tab', { name: /جميع المشاريع/ }).click()
+    await page.getByRole('button', { name: 'جدول مضغوط' }).click()
+    await expect(page.locator('.projects-table')).toBeVisible()
+    await page.getByRole('button', { name: 'بطاقات' }).click()
+
+    // Admin sees header dropdown "الإدارة" and opens /admin
+    await page.locator('header').getByRole('button', { name: /الإدارة/ }).click()
+    await page.getByRole('menuitem', { name: 'لوحة المدير — المستخدمون' }).click()
     await expect(page.getByRole('heading', { level: 1, name: 'لوحة المدير وحالة النظام' })).toBeVisible()
-    await expect(page.getByText('قاعدة البيانات متصلة')).toBeVisible()
     await assertNoHorizontalOverflow(page)
 
-    // Create a new user from Admin dashboard
+    // Tab 1: Create a new user from Admin dashboard
     await page.getByLabel('اسم الدخول (إنجليزي وأرقام)').fill(createdLogin)
     await page.getByLabel('الاسم الظاهر بالعربية').fill(createdName)
     await page.getByLabel('كلمة المرور المبدئية (10+ أحرف وأرقام)').fill('AdminCreated2026!')
     await page.getByRole('button', { name: 'إنشاء الحساب' }).click()
     await expect(page.getByText(createdName).first()).toBeVisible({ timeout: 10_000 })
 
-    // Filter read-only audit log
+    // Tab 2: Supervisor-to-Project Assignment
+    await page.getByRole('tab', { name: /ربط المشرفين بالمشاريع/ }).click()
+    await expect(page.getByRole('heading', { name: /ربط المشرفين بالمشاريع/ })).toBeVisible()
+
+    // Tab 3: System Status & Backup
+    await page.getByRole('tab', { name: /حالة النظام والنسخ الاحتياطي/ }).click()
+    await expect(page.getByText('قاعدة البيانات متصلة')).toBeVisible()
+
+    // Tab 4: Filter read-only audit log
+    await page.getByRole('tab', { name: /سجل التدقيق/ }).click()
     await page.getByRole('button', { name: 'تصفية' }).click()
     await expect(page.locator('.audit-table tbody tr').first()).toBeVisible()
 
@@ -104,7 +131,7 @@ test.describe('Phase 9: Account finger-signature, password change, and Admin das
     await assertNoHorizontalOverflow(page)
 
     // Sanity check regular supervisor1 still cannot hit /api/admin/status
-    await page.getByRole('button', { name: 'تسجيل الخروج' }).click()
+    await logout(page)
     await loginAs(page, 'supervisor1', supPassword)
     const forbiddenStatus = await page.evaluate(async () => {
       const r = await fetch('/api/admin/status')

@@ -261,6 +261,44 @@ describe('Phase 7 — Official PDF & Excel Reports, Branding, Arabic Numerals & 
       expect(buf.subarray(0, 5).toString('ascii')).toBe('%PDF-')
       expect(buf.length).toBeGreaterThan(15000)
     }
+
+    // Verify clickable internal PDF photo links (#form-photo-N / #visit-photo-N) jump to matching numbered photo cards.
+    const { buildFormSubmissionPdfHtml, buildVisitsReportPdfHtml } = await import('../../server/services/reports/templates.ts')
+    const projRes = await apiJson(`projects/${sharedProjectId}`, 'GET', supA.cookie)
+    expect(projRes.status).toBe(200)
+    const proj = await projRes.json() as import('../../shared/projects.ts').ProjectRecord
+    const sub = await formsService.getSubmission({ userId: supA.id }, sharedProjectId, formWithPhotosId)
+    const photoMap = new Map(sub.attachments.map((att) => [att.id, { attachment: att, dataUri: 'data:image/png;base64,AA==' }]))
+    const formHtml = buildFormSubmissionPdfHtml({
+      project: proj,
+      submission: sub,
+      customization: null,
+      photos: photoMap,
+      generatedByName: supA.displayName,
+      generatedAtIso: new Date().toISOString(),
+    })
+    expect(formHtml).toContain('class="pdf-photo-link" href="#form-photo-1"')
+    expect(formHtml).toContain('id="form-photo-1"')
+    expect(formHtml).toContain('class="pdf-photo-link" href="#form-photo-2"')
+    expect(formHtml).toContain('id="form-photo-2"')
+
+    const visitsList = await fieldService.listVisits({ userId: supA.id }, sharedProjectId)
+    const visitPhotos = new Map(
+      visitsList.flatMap((v) => [...v.attachments, ...v.observations.flatMap((o) => o.attachments)]).map((att) => [
+        att.id,
+        { attachment: att, dataUri: 'data:image/png;base64,AA==' },
+      ]),
+    )
+    const visitsHtml = buildVisitsReportPdfHtml({
+      project: proj,
+      visits: visitsList,
+      photos: visitPhotos,
+      filterLabel: 'الاختبار',
+      generatedByName: supA.displayName,
+      generatedAtIso: new Date().toISOString(),
+    })
+    expect(visitsHtml).toContain('class="pdf-photo-link" href="#visit-photo-1"')
+    expect(visitsHtml).toContain('id="visit-photo-1"')
   }, 30_000)
 
   it('generates valid RTL Excel (.xlsx) workbooks preserving NULL as لم يُحدد and preventing shared-project cost duplication', async () => {

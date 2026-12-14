@@ -143,7 +143,7 @@ export function ReportsPage({
           <div className="form-actions">
             <button
               type="button"
-              className="button-link"
+              className="button-secondary"
               disabled={busyKey !== null}
               onClick={() =>
                 void triggerDownload(
@@ -220,7 +220,7 @@ export function ReportsPage({
         <div className="form-actions">
           <button
             type="button"
-            className="button-link"
+            className="button-secondary"
             disabled={busyKey !== null}
             onClick={() =>
               void triggerDownload(
@@ -264,7 +264,7 @@ export function ReportsPage({
         <div className="form-actions">
           <button
             type="button"
-            className="button-link"
+            className="button-secondary"
             disabled={busyKey !== null}
             onClick={() =>
               void triggerDownload(
@@ -317,14 +317,14 @@ export function ReportsPage({
                 <div className="field-item-head">
                   <div className="field-item-badges">
                     <span className="form-code-badge" dir="ltr">{sub.templateCode}</span>
-                    <span className={`status-pill status-pill--${sub.status}`}>{submissionStatusLabels[sub.status]}</span>
+                    <span className={`status-pill ${sub.status === 'completed' ? 'status-pill--done' : 'status-pill--neutral'}`}>{submissionStatusLabels[sub.status]}</span>
                     <span className="meta-chip">إصدار {formatNumber(sub.templateVersion)}</span>
                     <span className="meta-chip">صور: {formatNumber(sub.attachmentCount)}</span>
                   </div>
                   <div className="form-actions">
                     <button
                       type="button"
-                      className="button-link compact-btn"
+                      className="button-secondary compact-btn"
                       disabled={busyKey !== null}
                       onClick={() =>
                         void triggerDownload(

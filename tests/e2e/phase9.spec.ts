@@ -10,11 +10,11 @@ async function loginAs(page: Page, login: string, password: string) {
   await page.getByLabel('اسم الدخول').fill(login)
   await page.getByLabel('كلمة المرور').fill(password)
   await page.getByRole('button', { name: 'دخول' }).click()
-  await expect(page.locator('header nav[aria-label="التنقل الرئيسي"]')).toBeVisible({ timeout: 15_000 })
+  await expect(page.locator('aside.app-sidebar')).toBeAttached({ timeout: 15_000 })
 }
 
-async function openNavDrawerIfMobile(page: Page) {
-  const mobileToggle = page.getByRole('button', { name: 'القائمة' })
+async function openSidebarIfMobile(page: Page) {
+  const mobileToggle = page.getByRole('button', { name: 'فتح القائمة الجانبية' })
   if (await mobileToggle.isVisible()) {
     const expanded = await mobileToggle.getAttribute('aria-expanded')
     if (expanded !== 'true') await mobileToggle.click()
@@ -22,9 +22,8 @@ async function openNavDrawerIfMobile(page: Page) {
 }
 
 async function logout(page: Page) {
-  await openNavDrawerIfMobile(page)
-  await page.locator('header .nav-trigger--account').click()
-  await page.getByRole('menuitem', { name: 'تسجيل الخروج' }).click()
+  await openSidebarIfMobile(page)
+  await page.locator('aside.app-sidebar').getByRole('button', { name: 'تسجيل الخروج' }).click()
 }
 
 async function assertNoHorizontalOverflow(page: Page) {
@@ -32,7 +31,7 @@ async function assertNoHorizontalOverflow(page: Page) {
   expect(overflow).toBe(false)
 }
 
-test.describe('Phase 9 + UX Overhaul: Account finger-signature, password change, and tabbed Admin dashboard', () => {
+test.describe('Phase 9 + UX Round 2: Sidebar, Account finger-signature, password change, and tabbed Admin with SlideOverDrawer', () => {
   test.setTimeout(60_000)
 
   test('regular supervisor can draw personal signature and change password in /account, and is blocked from /admin', async ({ page }, testInfo) => {
@@ -43,8 +42,8 @@ test.describe('Phase 9 + UX Overhaul: Account finger-signature, password change,
     await page.setViewportSize(isMobile ? { width: 360, height: 800 } : { width: 1440, height: 1000 })
     await loginAs(page, p9Login, p9Password)
 
-    // Regular supervisor must NOT see Admin menu
-    await expect(page.locator('header').getByRole('button', { name: /الإدارة/ })).toHaveCount(0)
+    // Regular supervisor must NOT see Admin link in Sidebar
+    await expect(page.locator('aside.app-sidebar').getByRole('link', { name: 'لوحة المدير' })).toHaveCount(0)
 
     // Visiting /admin directly shows access denied message
     await page.goto(origin + '/admin')
@@ -80,13 +79,13 @@ test.describe('Phase 9 + UX Overhaul: Account finger-signature, password change,
     await page.getByRole('button', { name: 'تحديث كلمة المرور' }).click()
     await expect(page.getByText('تم تغيير كلمة المرور بنجاح')).toBeVisible({ timeout: 10_000 })
 
-    // Logout and verify new password logs in cleanly
+    // Logout via Sidebar and verify new password logs in cleanly
     await logout(page)
     await expect(page.getByRole('heading', { name: 'تسجيل الدخول' })).toBeVisible()
     await loginAs(page, p9Login, nextPassword)
   })
 
-  test('system_admin accesses tabbed /admin on desktop and mobile, manages users & projects, views status & audit logs', async ({ page }, testInfo) => {
+  test('system_admin accesses collapsible sidebar, desktop table default, tabbed /admin with SlideOverDrawer on desktop and mobile', async ({ page }, testInfo) => {
     const isMobile = testInfo.project.name.includes('mobile')
     const createdLogin = isMobile ? 'e2e.mob.sup' : 'e2e.desk.sup'
     const createdName = isMobile ? 'مشرف جوال من اللوحة' : 'مشرف مكتب من اللوحة'
@@ -94,23 +93,35 @@ test.describe('Phase 9 + UX Overhaul: Account finger-signature, password change,
     await page.setViewportSize({ width: 1440, height: 1000 })
     await loginAs(page, adminLogin, adminPassword)
 
-    // Verify Projects view switcher (بطاقات | جدول مضغوط) on home page
+    // Verify collapsible desktop RTL Sidebar toggles between expanded and collapsed cleanly
+    const collapseBtn = page.getByRole('button', { name: 'طي القائمة الجانبية' })
+    await expect(collapseBtn).toBeVisible()
+    await collapseBtn.click()
+    await expect(page.locator('aside.app-sidebar.is-collapsed')).toBeVisible()
+    await page.getByRole('button', { name: 'توسيع القائمة الجانبية' }).click()
+    await expect(page.locator('aside.app-sidebar.is-collapsed')).toHaveCount(0)
+
+    // Verify Projects defaults to compact table on desktop 1440px, and switches cleanly to cards & back
     await page.getByRole('tab', { name: /جميع المشاريع/ }).click()
-    await page.getByRole('button', { name: 'جدول مضغوط' }).click()
     await expect(page.locator('.projects-table')).toBeVisible()
     await page.getByRole('button', { name: 'بطاقات' }).click()
+    await expect(page.locator('article.project-card').first()).toBeVisible()
+    await page.getByRole('button', { name: 'جدول مضغوط' }).click()
+    await expect(page.locator('.projects-table')).toBeVisible()
 
-    // Admin sees header dropdown "الإدارة" and opens /admin
-    await page.locator('header').getByRole('button', { name: /الإدارة/ }).click()
-    await page.getByRole('menuitem', { name: 'لوحة المدير — المستخدمون' }).click()
+    // Admin sees "لوحة المدير" in RTL Sidebar and opens /admin
+    await page.locator('aside.app-sidebar').getByRole('link', { name: 'لوحة المدير' }).click()
     await expect(page.getByRole('heading', { level: 1, name: 'لوحة المدير وحالة النظام' })).toBeVisible()
     await assertNoHorizontalOverflow(page)
 
-    // Tab 1: Create a new user from Admin dashboard
-    await page.getByLabel('اسم الدخول (إنجليزي وأرقام)').fill(createdLogin)
-    await page.getByLabel('الاسم الظاهر بالعربية').fill(createdName)
-    await page.getByLabel('كلمة المرور المبدئية (10+ أحرف وأرقام)').fill('AdminCreated2026!')
-    await page.getByRole('button', { name: 'إنشاء الحساب' }).click()
+    // Tab 1: Create a new user via Slide-over Drawer
+    await page.getByRole('button', { name: 'إنشاء حساب جديد' }).click()
+    const createDrawer = page.getByRole('dialog', { name: 'إنشاء حساب جديد' })
+    await expect(createDrawer).toBeVisible()
+    await createDrawer.getByLabel('اسم الدخول (إنجليزي وأرقام)').fill(createdLogin)
+    await createDrawer.getByLabel('الاسم الظاهر بالعربية').fill(createdName)
+    await createDrawer.getByLabel('كلمة المرور المبدئية (10+ أحرف وأرقام)').fill('AdminCreated2026!')
+    await createDrawer.getByRole('button', { name: 'إنشاء الحساب' }).click()
     await expect(page.getByText(createdName).first()).toBeVisible({ timeout: 10_000 })
 
     // Tab 2: Supervisor-to-Project Assignment

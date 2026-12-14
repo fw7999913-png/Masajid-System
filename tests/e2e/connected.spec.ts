@@ -6,16 +6,24 @@ async function login(page: Page, name: string, password: string) {
   await page.getByRole('button', { name: 'دخول', exact: true }).click()
 }
 
-async function logout(page: Page) {
-  const mobileToggle = page.getByRole('button', { name: 'القائمة' })
+async function openSidebarIfMobile(page: Page) {
+  const mobileToggle = page.getByRole('button', { name: 'فتح القائمة الجانبية' })
   if (await mobileToggle.isVisible()) {
-    await mobileToggle.click()
+    const expanded = await mobileToggle.getAttribute('aria-expanded')
+    if (expanded !== 'true') await mobileToggle.click()
   }
-  await page.locator('header .nav-trigger--account').click()
-  await page.getByRole('menuitem', { name: 'تسجيل الخروج' }).click()
 }
 
-test('login protects deep links; create, edit and reopen an independent project', async ({ page }, info) => {
+async function logout(page: Page) {
+  await openSidebarIfMobile(page)
+  await page.locator('aside.app-sidebar').getByRole('button', { name: 'تسجيل الخروج' }).click()
+}
+
+function projectItems(page: Page) {
+  return page.locator('.projects-table tbody tr, article.project-card')
+}
+
+test('login protects deep links; create, edit, sidebar project switcher and reopen an independent project', async ({ page }, info) => {
   const name = 'مشروع مستقل ' + info.project.name
   await page.goto('/projects/new')
   await expect(page.getByRole('heading', { name: 'تسجيل الدخول' })).toBeVisible()
@@ -27,13 +35,22 @@ test('login protects deep links; create, edit and reopen an independent project'
   await page.getByLabel(/ملف المسجد/).selectOption({ index: 1 })
   await page.getByRole('button', { name: 'حفظ المشروع' }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(name)
-  await expect(page.getByText('مخطط', { exact: true })).toBeVisible()
+  await expect(page.locator('.project-facts').getByText('مخطط', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'تعديل بيانات المشروع' }).click()
   await page.getByLabel('حالة المشروع').selectOption('active')
   await page.getByRole('button', { name: 'حفظ التعديلات' }).click()
-  await expect(page.getByText('قيد التنفيذ', { exact: true })).toBeVisible()
+  await expect(page.locator('.project-facts').getByText('قيد التنفيذ', { exact: true })).toBeVisible()
   await page.reload()
-  await expect(page.getByText('قيد التنفيذ', { exact: true })).toBeVisible()
+  await expect(page.locator('.project-facts').getByText('قيد التنفيذ', { exact: true })).toBeVisible()
+
+  // Verify Quick Project Switcher inside RTL Sidebar switches cleanly to another project in 1 click
+  await openSidebarIfMobile(page)
+  const switcher = page.locator('aside.app-sidebar').getByLabel('التبديل السريع بين المشاريع')
+  await expect(switcher).toBeVisible()
+  const ownProjectId = process.env.E2E_OWN_PROJECT!
+  await switcher.selectOption(ownProjectId)
+  await expect(page).toHaveURL(new RegExp(`/projects/${ownProjectId}`))
+
   await logout(page)
   await page.reload()
   await expect(page.getByRole('heading', { name: 'تسجيل الدخول' })).toBeVisible()
@@ -43,7 +60,7 @@ test('both supervisors open one shared project linked to their own file', async 
   const name = 'مشروع مشترك ' + info.project.name
   await page.goto('/')
   await login(page, 'supervisor1', process.env.E2E_PASSWORD!)
-  await page.getByRole('link', { name: 'إنشاء مشروع' }).click()
+  await page.getByRole('main').getByRole('link', { name: 'إنشاء مشروع' }).click()
   await page.getByLabel('اسم المشروع').fill(name)
   await page.getByLabel('نوع المشروع').selectOption('shared')
   await page.getByRole('checkbox', { name: 'المشرف الثاني' }).check()
@@ -58,7 +75,7 @@ test('both supervisors open one shared project linked to their own file', async 
   await page.getByRole('link', { name: 'العودة إلى المشاريع' }).click()
   await page.getByRole('tab', { name: /المشاريع المشتركة/ }).click()
   await page.getByRole('searchbox').fill(name)
-  await expect(page.getByRole('article')).toHaveCount(1)
+  await expect(projectItems(page)).toHaveCount(1)
   await page.getByRole('link', { name: /فتح مشروع/ }).click()
   expect(new URL(page.url()).pathname).toBe(new URL(detail).pathname)
 })
@@ -69,5 +86,5 @@ test('shows retry after a failed project read and restores the project list', as
   await login(page, 'supervisor1', process.env.E2E_PASSWORD!)
   await expect(page.getByRole('alert')).toContainText('تعذّر تحميل المشاريع')
   await page.getByRole('button', { name: 'إعادة المحاولة' }).click()
-  await expect(page.getByRole('article').first()).toBeVisible()
+  await expect(projectItems(page).first()).toBeVisible()
 })

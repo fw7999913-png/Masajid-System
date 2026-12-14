@@ -10,9 +10,11 @@ import type {
 import type { Person, ProjectRecord } from '../../../../shared/projects'
 import { EmptyState } from '../../../shared/components/EmptyState'
 import { Icon } from '../../../shared/components/Icon'
+import { SaveStatusBadge } from '../../../shared/components/SaveStatusBadge'
 import { api, errorMessage, uploadAttachmentFile } from '../../../shared/lib/api'
 import { formatSaudiDateTime } from '../../../shared/lib/formatDateTime'
 import { formatNumber } from '../../../shared/lib/formatNumber'
+import { useUnsavedChangesGuard } from '../../../shared/lib/unsavedGuard'
 import { ObservationItemCard } from '../components/ObservationItemCard'
 import { PendingPhotoPicker } from '../components/PendingPhotoPicker'
 import { createRequestId, observationStatusLabels } from '../domain/observationStatus'
@@ -76,10 +78,17 @@ export function ObservationsPage({
     }
   })
   const [hasDraft, setHasDraft] = useState<boolean>(() => Boolean(loadDraft<QuickObsDraft>(draftKey)))
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null)
   const [pendingFiles, setPendingFiles] = useState<File[]>([])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [failedUploads, setFailedUploads] = useState<FailedQuickUpload[]>([])
+
+  const isDirty = project.assigned && (hasDraft || pendingFiles.length > 0)
+  useUnsavedChangesGuard(
+    isDirty,
+    'لديك ملاحظة ميدانية أو صور غير محفوظة. هل تريد المغادرة وتجاهل التعديلات؟',
+  )
 
   function updateDraft(patch: Partial<QuickObsDraft>) {
     setDraft((prev) => {
@@ -94,7 +103,7 @@ export function ObservationsPage({
     event.preventDefault()
     if (saving) return
     if (!draft.description.trim()) {
-      setError('أدخل نص الملاحظة.')
+      setError('أدخل تفاصيل الملاحظة الميدانية قبل الحفظ.')
       return
     }
     setSaving(true)
@@ -132,6 +141,7 @@ export function ObservationsPage({
       const filesToUpload = [...pendingFiles]
       clearDraft(draftKey)
       setHasDraft(false)
+      setLastSavedAt(new Date().toISOString())
       setDraft({
         visitId: targetVisitId,
         description: '',
@@ -246,7 +256,7 @@ export function ObservationsPage({
         <section className="detail-panel field-stack" aria-labelledby="quick-obs-title">
           <div className="field-item-head">
             <h2 id="quick-obs-title">إضافة ملاحظة سريعة</h2>
-            {hasDraft && <span className="status-pill status-pill--draft"><Icon name="clock" />مسودة محلية</span>}
+            <SaveStatusBadge dirty={isDirty} saving={saving} lastSavedAt={lastSavedAt} />
           </div>
 
           <form className="project-form inline-edit-form" onSubmit={submitObservation}>
@@ -401,7 +411,12 @@ export function ObservationsPage({
         </div>
       ) : (
         <EmptyState title="لا توجد ملاحظات في هذا العرض">
-          <p>{project.assigned ? 'أضف ملاحظة ميدانية سريعة أو ابدأ متابعة يومية جديدة.' : 'لا توجد ملاحظات مسجلة حاليًا.'}</p>
+          <p>{project.assigned ? 'سجّل ملاحظة ميدانية سريعة مرفقة بالصور لمتابعة معالجتها داخل المشروع.' : 'لا توجد ملاحظات مسجلة حاليًا.'}</p>
+          {project.assigned && !showForm && (
+            <button type="button" className="button-link compact-btn" onClick={() => setShowForm(true)}>
+              إضافة أول ملاحظة سريعة
+            </button>
+          )}
         </EmptyState>
       )}
     </div>

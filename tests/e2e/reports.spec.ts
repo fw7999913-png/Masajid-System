@@ -18,14 +18,17 @@ test('official association branding renders without overflow and exports project
 
   await login(page, 'supervisor1', process.env.E2E_PASSWORD!)
 
-  // Verify official logo in AppShell header & zero horizontal overflow.
-  const headerLogo = page.locator('.brand-logo')
-  await expect(headerLogo).toBeVisible()
-  expect(await headerLogo.evaluate((img: HTMLImageElement) => img.naturalWidth > 0)).toBe(true)
+  // Verify official logo in Sidebar (desktop) or compact mobile header & zero horizontal overflow.
+  const isDesktop = (page.viewportSize()?.width ?? 1280) >= 1024
+  const shellLogo = isDesktop
+    ? page.locator('aside.app-sidebar img[alt="شعار جمعية عمارة بيوت الله"]')
+    : page.locator('header.mobile-shell-bar img[alt="شعار جمعية عمارة بيوت الله"]')
+  await expect(shellLogo).toBeVisible()
+  expect(await shellLogo.evaluate((img: HTMLImageElement) => img.naturalWidth > 0)).toBe(true)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 
   // Verify Reports shortcut exists with >=44px touch target and opens Reports page.
-  const reportsShortcut = page.getByRole('link', { name: /التقارير/ })
+  const reportsShortcut = page.getByRole('main').getByRole('link', { name: /التقارير/ }).first()
   await expect(reportsShortcut).toBeVisible()
   expect((await reportsShortcut.boundingBox())!.height).toBeGreaterThanOrEqual(44)
   await reportsShortcut.click()
@@ -56,7 +59,7 @@ test('official association branding renders without overflow and exports project
   expect(xlsxBytes.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]))).toBe(true)
 
   // Create a form submission and download PDF & Excel directly from FormSubmissionPage.
-  await page.getByRole('link', { name: 'الاستمارات الهندسية', exact: true }).click()
+  await page.getByRole('main').getByRole('link', { name: 'الاستمارات الهندسية', exact: true }).click()
   await page.getByRole('searchbox', { name: 'ابحث في الاستمارات الهندسية' }).fill('F01')
   await page.getByRole('link', { name: 'تعبئة استمارة جديدة' }).first().click()
   await page.getByLabel(/عنوان \/ نطاق الاستمارة/).fill(`تصدير استمارة ${info.project.name}`)
@@ -84,7 +87,7 @@ test('read-only supervisor can open Reports page and download Excel report for a
   await login(page, 'supervisor1', process.env.E2E_PASSWORD!)
 
   await expect(page.getByRole('heading', { level: 1, name: 'التقارير الرسمية (PDF وExcel)' })).toBeVisible()
-  await expect(page.getByText('للقراءة فقط (يُسمح بالتنزيل)', { exact: true })).toBeVisible()
+  await expect(page.getByText(/وضع القراءة فقط — بإشراف/)).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 
   const [download] = await Promise.all([

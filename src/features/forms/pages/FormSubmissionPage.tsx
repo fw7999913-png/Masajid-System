@@ -13,9 +13,11 @@ import type {
 } from '../../../../shared/forms'
 import type { Person, ProjectRecord } from '../../../../shared/projects'
 import { Icon } from '../../../shared/components/Icon'
+import { SaveStatusBadge } from '../../../shared/components/SaveStatusBadge'
 import { api, errorMessage, uploadAttachmentFile } from '../../../shared/lib/api'
 import { formatSaudiDateTime } from '../../../shared/lib/formatDateTime'
 import { formatNumber } from '../../../shared/lib/formatNumber'
+import { useUnsavedChangesGuard } from '../../../shared/lib/unsavedGuard'
 import { PendingPhotoPicker } from '../../field/components/PendingPhotoPicker'
 import { PhotoAttachments } from '../../field/components/PhotoAttachments'
 import { createRequestId } from '../../field/domain/observationStatus'
@@ -82,6 +84,8 @@ export function FormSubmissionPage({
     initializePayloadForSchema(schema, initialDraft?.payload ?? submission?.payload),
   )
   const [hasUnsavedLocal, setHasUnsavedLocal] = useState<boolean>(() => Boolean(initialDraft) || !submission)
+  const [hasEdited, setHasEdited] = useState<boolean>(() => Boolean(initialDraft))
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(() => submission?.updatedAt ?? null)
   const [clientRequestId, setClientRequestId] = useState<string>(() => createRequestId())
   const [showCustomization, setShowCustomization] = useState(false)
   const [showHiddenData, setShowHiddenData] = useState(false)
@@ -94,6 +98,15 @@ export function FormSubmissionPage({
   const [savedMsg, setSavedMsg] = useState('')
   const [pendingFieldPhotos, setPendingFieldPhotos] = useState<Record<string, File[]>>({})
   const [pendingGeneralPhotos, setPendingGeneralPhotos] = useState<File[]>([])
+
+  const pendingPhotosCount =
+    pendingGeneralPhotos.length + Object.values(pendingFieldPhotos).reduce((sum, arr) => sum + arr.length, 0)
+  const isDirty = canEdit && (hasEdited || pendingPhotosCount > 0)
+
+  useUnsavedChangesGuard(
+    isDirty,
+    'لديك بيانات أو صور غير محفوظة في هذه الاستمارة الهندسية. هل تريد المغادرة وتجاهل التعديلات؟',
+  )
 
   // Persist local draft automatically whenever the user edits fields.
   useEffect(() => {
@@ -115,6 +128,7 @@ export function FormSubmissionPage({
 
   function markDirty() {
     setHasUnsavedLocal(true)
+    setHasEdited(true)
     setSavedMsg('')
     setError('')
   }
@@ -229,6 +243,8 @@ export function FormSubmissionPage({
         setPendingGeneralPhotos([])
         clearFormDraft(draftKey)
         setHasUnsavedLocal(false)
+        setHasEdited(false)
+        setLastSavedAt(new Date().toISOString())
         setClientRequestId(createRequestId())
         void navigate(`${base}/forms/submissions/${encodeURIComponent(created.id)}`, { replace: true })
       } else {
@@ -248,6 +264,8 @@ export function FormSubmissionPage({
         )
         clearFormDraft(draftKey)
         setHasUnsavedLocal(false)
+        setHasEdited(false)
+        setLastSavedAt(new Date().toISOString())
         setSavedMsg(targetStatus === 'completed' ? 'تم حفظ الاستمارة كمكتملة في النظام.' : 'تم حفظ التعديلات كمسودة في النظام.')
         onRefresh()
       }
@@ -540,7 +558,7 @@ export function FormSubmissionPage({
                   </div>
                 )}
 
-                <div className="field-stack project-form inline-edit-form" style={{ maxWidth: '100%' }}>
+                <div className="form-fields-grid project-form inline-edit-form" style={{ maxWidth: '100%' }}>
                   {fieldsToRender.map((field) =>
                     renderFieldInput(
                       section.key,
@@ -625,13 +643,15 @@ export function FormSubmissionPage({
         <div className="field-item-badges">
           {!canEdit && <span className="status-pill status-pill--readonly">للقراءة فقط</span>}
           {canEdit && (
-            <span className={`status-pill ${hasUnsavedLocal ? 'status-pill--draft' : 'status-pill--completed'}`}>
-              <Icon name={hasUnsavedLocal ? 'clock' : 'check'} />
-              {hasUnsavedLocal ? 'مسودة محلية' : 'محفوظ في النظام'}
-            </span>
+            <SaveStatusBadge
+              dirty={isDirty}
+              saving={saving}
+              lastSavedAt={lastSavedAt}
+              isSavedRecord={Boolean(submission)}
+            />
           )}
           {submission && (
-            <span className={`status-pill status-pill--${submission.status}`}>
+            <span className={`status-pill ${submission.status === 'completed' ? 'status-pill--done' : 'status-pill--neutral'}`}>
               {submissionStatusLabels[submission.status]}
             </span>
           )}
@@ -643,7 +663,7 @@ export function FormSubmissionPage({
           <>
             <button
               type="button"
-              className="button-link compact-btn"
+              className={canEdit ? 'button-secondary compact-btn' : 'button-link compact-btn'}
               disabled={saving}
               onClick={async () => {
                 setError('')

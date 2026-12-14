@@ -5,6 +5,7 @@ import type { ProjectRecord } from '../../../../shared/projects'
 import type { MeasurementMethod, MeasurementRecord, MeasurementUnit, QuantityItemRecord } from '../../../../shared/quantities'
 import { EmptyState } from '../../../shared/components/EmptyState'
 import { Icon } from '../../../shared/components/Icon'
+import { SlideOverDrawer } from '../../../shared/components/SlideOverDrawer'
 import { api, errorMessage } from '../../../shared/lib/api'
 import { formatSaudiDateTime } from '../../../shared/lib/formatDateTime'
 import { formatNumber } from '../../../shared/lib/formatNumber'
@@ -37,6 +38,11 @@ export function QuantitiesPage({
     document.title = `المقاسات والكميات — ${project.name} | مساجد`
   }, [project.name])
 
+  // Slide-over drawer state ('measurement' | 'direct' | 'edit' | null)
+  const [drawerMode, setDrawerMode] = useState<'measurement' | 'direct' | 'edit' | null>(
+    () => (preselectedObsId && project.assigned ? 'measurement' : null),
+  )
+
   // Measurement form state
   const [method, setMethod] = useState<MeasurementMethod>('area')
   const [label, setLabel] = useState('')
@@ -54,7 +60,6 @@ export function QuantitiesPage({
   const [notice, setNotice] = useState('')
 
   // Direct quantity item form state
-  const [showDirectForm, setShowDirectForm] = useState(false)
   const [qDesc, setQDesc] = useState('')
   const [qKey, setQKey] = useState('')
   const [qUnit, setQUnit] = useState<MeasurementUnit>('m2')
@@ -65,8 +70,8 @@ export function QuantitiesPage({
   const [savingQ, setSavingQ] = useState(false)
   const [qError, setQError] = useState('')
 
-  // Inline edit state
-  const [editingQId, setEditingQId] = useState<string | null>(null)
+  // Edit quantity drawer state
+  const [editingItem, setEditingItem] = useState<QuantityItemRecord | null>(null)
   const [editQError, setEditQError] = useState('')
   const [busyId, setBusyId] = useState<string | null>(null)
 
@@ -78,6 +83,27 @@ export function QuantitiesPage({
     count: itemCount,
     deductionArea: method === 'area' ? deduction : undefined,
   })
+
+  function openMeasurementDrawer() {
+    setMError('')
+    setDrawerMode('measurement')
+  }
+
+  function openDirectDrawer() {
+    setQError('')
+    setDrawerMode('direct')
+  }
+
+  function openEditDrawer(item: QuantityItemRecord) {
+    setEditQError('')
+    setEditingItem(item)
+    setDrawerMode('edit')
+  }
+
+  function closeDrawer() {
+    setDrawerMode(null)
+    setEditingItem(null)
+  }
 
   async function submitMeasurement(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -115,6 +141,7 @@ export function QuantitiesPage({
       setDeduction('')
       setMNotes('')
       setMRequestId(createRequestId())
+      setDrawerMode(null)
       setNotice('تم حفظ المقاس الميداني بنجاح.')
       onRefresh()
     } catch (err) {
@@ -127,6 +154,10 @@ export function QuantitiesPage({
   async function submitDirectQuantity(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (savingQ) return
+    if (!qDesc.trim()) {
+      setQError('أدخل وصف بند الحصر قبل الحفظ.')
+      return
+    }
     const parsedQty = parseDecimal(qQty)
     if (!parsedQty.ok) {
       setQError(parsedQty.error)
@@ -150,7 +181,7 @@ export function QuantitiesPage({
       setQQty('')
       setQNotes('')
       setQRequestId(createRequestId())
-      setShowDirectForm(false)
+      setDrawerMode(null)
       setNotice('تم حفظ بند الكمية المباشرة بنجاح.')
       onRefresh()
     } catch (err) {
@@ -165,6 +196,10 @@ export function QuantitiesPage({
     const form = new FormData(event.currentTarget)
     const desc = String(form.get('description') ?? '').trim()
     const notes = String(form.get('notes') ?? '').trim()
+    if (!desc) {
+      setEditQError('أدخل وصف بند الحصر قبل حفظ التعديل.')
+      return
+    }
     const payload: Record<string, unknown> = { description: desc, notes }
     if (!item.measurementId) {
       const rawQty = String(form.get('quantity') ?? '')
@@ -180,7 +215,7 @@ export function QuantitiesPage({
     setNotice('')
     try {
       await api(`projects/${encodeURIComponent(project.id)}/quantities/${encodeURIComponent(item.id)}`, 'PATCH', payload)
-      setEditingQId(null)
+      closeDrawer()
       setNotice('تم تحديث بند الحصر بنجاح.')
       onRefresh()
     } catch (err) {
@@ -208,190 +243,34 @@ export function QuantitiesPage({
 
   return (
     <div className="field-stack">
-      <Link className="back-link" to={base}>
-        <Icon name="arrow" />
-        العودة إلى المشروع
-      </Link>
-
       <header className="field-page-header">
         <div>
           <p className="eyebrow">{project.mosqueName} · {project.name}</p>
           <h1>المقاسات وحصر الكميات</h1>
         </div>
-        {!project.assigned && <span className="status-pill status-pill--readonly">للقراءة فقط</span>}
+        <div className="form-actions">
+          {project.assigned && (
+            <>
+              <button type="button" className="button-link" onClick={openMeasurementDrawer}>
+                <Icon name="plus" />
+                إضافة مقاس ميداني
+              </button>
+              <button type="button" className="button-secondary compact-btn" onClick={openDirectDrawer}>
+                + بند كمية مباشر
+              </button>
+            </>
+          )}
+          <Link className="button-secondary compact-btn" to={`${base}/costs`}>التكاليف والمقارنة</Link>
+          <Link className="button-secondary compact-btn" to={`/calculator?projectId=${encodeURIComponent(project.id)}`}>الحاسبة الهندسية</Link>
+        </div>
       </header>
-
-      <nav className="field-subnav" aria-label="التنقل داخل المشروع">
-        <Link className="button-secondary compact-btn" to={`${base}/costs`}>التكاليف والمقارنة</Link>
-        <Link className="button-secondary compact-btn" to={`/calculator?projectId=${encodeURIComponent(project.id)}`}>الحاسبة الهندسية</Link>
-        <Link className="button-secondary compact-btn" to={`${base}/daily-followup`}>المتابعة اليومية</Link>
-      </nav>
 
       {notice && <p className="success-banner" role="status">{notice}</p>}
 
-      {project.assigned && (
-        <section className="detail-panel field-stack" aria-labelledby="add-measurement-title">
-          <div className="field-item-head">
-            <h2 id="add-measurement-title">إضافة مقاس ميداني جديد</h2>
-            <button
-              type="button"
-              className="button-secondary compact-btn"
-              onClick={() => setShowDirectForm((v) => !v)}
-            >
-              {showDirectForm ? 'إخفاء بند الكمية المباشرة' : '+ إضافة بند كمية مباشر'}
-            </button>
-          </div>
-
-          <form className="project-form inline-edit-form" onSubmit={submitMeasurement}>
-            <div className="form-grid-2">
-              <label>
-                طريقة الحساب
-                <select value={method} onChange={(e) => setMethod(e.target.value as MeasurementMethod)}>
-                  {(Object.entries(measurementMethodLabels) as [MeasurementMethod, string][]).map(([key, txt]) => (
-                    <option key={key} value={key}>{txt}</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                وصف / عنوان المقاس
-                <input
-                  maxLength={200}
-                  value={label}
-                  onChange={(e) => setLabel(e.target.value)}
-                  placeholder="مثال: دهان الجدار الشرقي"
-                  required={alsoCreateQuantity}
-                />
-              </label>
-            </div>
-
-            <div className="form-grid-2">
-              {method !== 'count' && (
-                <label>
-                  الطول (م)
-                  <input inputMode="decimal" dir="ltr" value={length} onChange={(e) => setLength(e.target.value)} placeholder="10" />
-                </label>
-              )}
-              {(method === 'area' || method === 'volume') && (
-                <label>
-                  {method === 'area' ? 'العرض / الارتفاع (م)' : 'العرض (م)'}
-                  <input inputMode="decimal" dir="ltr" value={width} onChange={(e) => setWidth(e.target.value)} placeholder="3.5" />
-                </label>
-              )}
-              {method === 'volume' && (
-                <label>
-                  الارتفاع / السماكة (م)
-                  <input inputMode="decimal" dir="ltr" value={height} onChange={(e) => setHeight(e.target.value)} placeholder="0.2" />
-                </label>
-              )}
-              <label>
-                {method === 'count' ? 'العدد' : 'العدد / التكرار (اختياري)'}
-                <input inputMode="decimal" dir="ltr" value={itemCount} onChange={(e) => setItemCount(e.target.value)} placeholder="1" />
-              </label>
-              {method === 'area' && (
-                <label>
-                  مساحة فتحات مطروحة م² (اختياري)
-                  <input inputMode="decimal" dir="ltr" value={deduction} onChange={(e) => setDeduction(e.target.value)} placeholder="0" />
-                </label>
-              )}
-            </div>
-
-            <div className="form-grid-2">
-              <label>
-                ربط بملاحظة داخل المشروع (اختياري)
-                <select value={observationId} onChange={(e) => setObservationId(e.target.value)}>
-                  <option value="">بدون ربط بملاحظة</option>
-                  {observations.map((obs) => (
-                    <option key={obs.id} value={obs.id}>{obs.description.slice(0, 70)}</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                ملاحظات إضافية (اختياري)
-                <input maxLength={5000} value={mNotes} onChange={(e) => setMNotes(e.target.value)} />
-              </label>
-            </div>
-
-            <label className="check-row">
-              <input
-                type="checkbox"
-                checked={alsoCreateQuantity}
-                onChange={(e) => setAlsoCreateQuantity(e.target.checked)}
-              />
-              إنشاء بند حصر كميات فريد مرتبط بهذا المقاس تلقائيًا
-            </label>
-
-            <div className="calc-result-box" aria-live="polite">
-              {liveCalc.ok ? (
-                <span>
-                  الناتج المحسوب:{' '}
-                  <strong>{formatDecimalDisplay(liveCalc.netQuantity, 4)} {measurementUnitShort[liveCalc.unit]}</strong>
-                </span>
-              ) : (
-                <span className="view-description">{liveCalc.error}</span>
-              )}
-            </div>
-
-            {mError && <p role="alert">{mError}</p>}
-            <div className="form-actions">
-              <button className="button-link" disabled={savingM || !liveCalc.ok}>
-                {savingM ? 'جارٍ الحفظ…' : 'حفظ المقاس'}
-              </button>
-            </div>
-          </form>
-
-          {showDirectForm && (
-            <form className="project-form inline-edit-form" onSubmit={submitDirectQuantity} style={{ paddingBlockStart: '16px', borderBlockStart: '1px solid var(--color-border)' }}>
-              <h3>إضافة بند كمية مباشر (دون أبعاد)</h3>
-              <div className="form-grid-2">
-                <label>
-                  وصف بند الحصر
-                  <input required maxLength={500} value={qDesc} onChange={(e) => setQDesc(e.target.value)} placeholder="مثال: توريد كشافات LED" />
-                </label>
-                <label>
-                  رمز البند الفريد (اختياري)
-                  <input dir="ltr" maxLength={100} value={qKey} onChange={(e) => setQKey(e.target.value)} placeholder="يُولّد تلقائيًا" />
-                </label>
-              </div>
-              <div className="form-grid-2">
-                <label>
-                  الوحدة
-                  <select value={qUnit} onChange={(e) => setQUnit(e.target.value as MeasurementUnit)}>
-                    {(Object.entries(measurementUnitLabels) as [MeasurementUnit, string][]).map(([k, lbl]) => (
-                      <option key={k} value={k}>{lbl}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  الكمية (اتركها فارغة إن لم تُحدد بعد)
-                  <input inputMode="decimal" dir="ltr" value={qQty} onChange={(e) => setQQty(e.target.value)} placeholder="لم يُحدد" />
-                </label>
-              </div>
-              <div className="form-grid-2">
-                <label>
-                  ربط بملاحظة (اختياري)
-                  <select value={qObsId} onChange={(e) => setQObsId(e.target.value)}>
-                    <option value="">بدون ربط بملاحظة</option>
-                    {observations.map((obs) => (
-                      <option key={obs.id} value={obs.id}>{obs.description.slice(0, 70)}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  ملاحظات (اختياري)
-                  <input maxLength={5000} value={qNotes} onChange={(e) => setQNotes(e.target.value)} />
-                </label>
-              </div>
-              {qError && <p role="alert">{qError}</p>}
-              <div className="form-actions">
-                <button className="button-link" disabled={savingQ}>{savingQ ? 'جارٍ الحفظ…' : 'حفظ بند الكمية'}</button>
-              </div>
-            </form>
-          )}
-        </section>
-      )}
-
       <section className="detail-panel field-stack" aria-labelledby="quantities-list-title">
-        <h2 id="quantities-list-title">بنود الحصر والكميات ({formatNumber(quantities.length)})</h2>
+        <div className="field-item-head">
+          <h2 id="quantities-list-title">بنود الحصر والكميات ({formatNumber(quantities.length)})</h2>
+        </div>
         {quantities.length > 0 ? (
           <div className="field-stack">
             {quantities.map((item) => (
@@ -399,7 +278,7 @@ export function QuantitiesPage({
                 <div className="field-item-head">
                   <div className="field-item-badges">
                     <span className="meta-chip" dir="ltr">{item.itemKey}</span>
-                    <span className="status-pill status-pill--saved">
+                    <span className="status-pill status-pill--done">
                       {item.resolvedQuantity !== null
                         ? `${formatDecimalDisplay(item.resolvedQuantity, 4)} ${measurementUnitShort[item.unit]}`
                         : `لم يُحدد (${measurementUnitShort[item.unit]})`}
@@ -412,9 +291,9 @@ export function QuantitiesPage({
                         تسعير البند
                       </Link>
                     )}
-                    {item.canEdit && editingQId !== item.id && (
+                    {item.canEdit && (
                       <>
-                        <button type="button" className="button-secondary compact-btn" onClick={() => { setEditQError(''); setEditingQId(item.id) }}>
+                        <button type="button" className="button-secondary compact-btn" onClick={() => openEditDrawer(item)}>
                           تعديل
                         </button>
                         <button
@@ -430,47 +309,32 @@ export function QuantitiesPage({
                   </div>
                 </div>
 
-                {editingQId !== item.id ? (
-                  <>
-                    <h3 className="field-item-title">{item.description}</h3>
-                    {item.linkedObservationDescriptions.length > 0 && (
-                      <p className="view-description">الملاحظات المرتبطة: {item.linkedObservationDescriptions.join(' · ')}</p>
-                    )}
-                    {item.notes && <p className="field-item-notes">{item.notes}</p>}
-                    <div className="field-item-meta">
-                      <span>المنشئ: <strong>{item.createdByName}</strong></span>
-                      <span>التاريخ: {formatSaudiDateTime(item.createdAt)}</span>
-                    </div>
-                  </>
-                ) : (
-                  <form className="project-form inline-edit-form" onSubmit={(e) => void saveQuantityEdit(item, e)}>
-                    <label>
-                      وصف البند
-                      <input name="description" required defaultValue={item.description} maxLength={500} />
-                    </label>
-                    {!item.measurementId && (
-                      <label>
-                        الكمية (اتركها فارغة لـ «لم يُحدد»)
-                        <input name="quantity" inputMode="decimal" dir="ltr" defaultValue={item.quantity ?? ''} />
-                      </label>
-                    )}
-                    <label>
-                      ملاحظات
-                      <input name="notes" defaultValue={item.notes} maxLength={5000} />
-                    </label>
-                    {editQError && <p role="alert">{editQError}</p>}
-                    <div className="form-actions">
-                      <button className="button-link" disabled={busyId === item.id}>حفظ</button>
-                      <button type="button" className="button-secondary" onClick={() => setEditingQId(null)}>إلغاء</button>
-                    </div>
-                  </form>
+                <h3 className="field-item-title">{item.description}</h3>
+                {item.linkedObservationDescriptions.length > 0 && (
+                  <p className="view-description">الملاحظات المرتبطة: {item.linkedObservationDescriptions.join(' · ')}</p>
                 )}
+                {item.notes && <p className="field-item-notes">{item.notes}</p>}
+                <div className="field-item-meta">
+                  <span>المنشئ: <strong>{item.createdByName}</strong></span>
+                  <span>التاريخ: {formatSaudiDateTime(item.createdAt)}</span>
+                </div>
               </article>
             ))}
           </div>
         ) : (
           <EmptyState title="لا توجد بنود كميات مسجلة بعد">
-            <p>{project.assigned ? 'سجّل مقاسًا أعلاه أو أضف بند كمية مباشرًا.' : 'لم يُضف المشرفون بنود كميات لهذا المشروع بعد.'}</p>
+            <p>{project.assigned ? 'ابدأ بإضافة مقاس ميداني محسوب أو بند كمية مباشر لهذا المشروع.' : 'لم يُضف المشرفون بنود كميات لهذا المشروع بعد.'}</p>
+            {project.assigned && (
+              <div className="form-actions" style={{ justifyContent: 'center' }}>
+                <button type="button" className="button-link" onClick={openMeasurementDrawer}>
+                  <Icon name="plus" />
+                  إضافة أول مقاس ميداني
+                </button>
+                <button type="button" className="button-secondary" onClick={openDirectDrawer}>
+                  + بند كمية مباشر
+                </button>
+              </div>
+            )}
           </EmptyState>
         )}
       </section>
@@ -484,7 +348,7 @@ export function QuantitiesPage({
                 <div className="field-item-head">
                   <div className="field-item-badges">
                     <span className="meta-chip">{measurementMethodLabels[m.method]}</span>
-                    <span className="status-pill status-pill--saved">
+                    <span className="status-pill status-pill--done">
                       {m.computedQuantity !== null
                         ? `${formatDecimalDisplay(m.computedQuantity, 4)} ${measurementUnitShort[m.unit]}`
                         : 'لم يُحدد'}
@@ -520,10 +384,203 @@ export function QuantitiesPage({
           </div>
         ) : (
           <EmptyState title="لا توجد مقاسات مسجلة بعد">
-            <p>استخدم نموذج المقاسات أعلاه أو الحاسبة الهندسية لحفظ المقاسات.</p>
+            <p>{project.assigned ? 'يمكنك تسجيل مقاس ميداني جديد أو حفظ نتيجة من الحاسبة الهندسية.' : 'لم تُسجّل مقاسات ميدانية لهذا المشروع بعد.'}</p>
+            {project.assigned && (
+              <button type="button" className="button-secondary" onClick={openMeasurementDrawer}>
+                <Icon name="plus" />
+                إضافة مقاس ميداني
+              </button>
+            )}
           </EmptyState>
         )}
       </section>
+
+      {/* Slide-Over Drawer: Add Field Measurement */}
+      <SlideOverDrawer
+        open={drawerMode === 'measurement'}
+        title="إضافة مقاس ميداني جديد"
+        subtitle={`${project.mosqueName} · ${project.name}`}
+        onClose={closeDrawer}
+      >
+        <form className="project-form inline-edit-form" onSubmit={submitMeasurement}>
+          <label>
+            طريقة الحساب
+            <select value={method} onChange={(e) => setMethod(e.target.value as MeasurementMethod)}>
+              {(Object.entries(measurementMethodLabels) as [MeasurementMethod, string][]).map(([key, txt]) => (
+                <option key={key} value={key}>{txt}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            وصف / عنوان المقاس
+            <input
+              maxLength={200}
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+              placeholder="مثال: دهان الجدار الشرقي"
+              required={alsoCreateQuantity}
+            />
+          </label>
+
+          <div className="form-grid-2">
+            {method !== 'count' && (
+              <label>
+                الطول (م)
+                <input inputMode="decimal" dir="ltr" value={length} onChange={(e) => setLength(e.target.value)} placeholder="10" />
+              </label>
+            )}
+            {(method === 'area' || method === 'volume') && (
+              <label>
+                {method === 'area' ? 'العرض / الارتفاع (م)' : 'العرض (م)'}
+                <input inputMode="decimal" dir="ltr" value={width} onChange={(e) => setWidth(e.target.value)} placeholder="3.5" />
+              </label>
+            )}
+            {method === 'volume' && (
+              <label>
+                الارتفاع / السماكة (م)
+                <input inputMode="decimal" dir="ltr" value={height} onChange={(e) => setHeight(e.target.value)} placeholder="0.2" />
+              </label>
+            )}
+            <label>
+              {method === 'count' ? 'العدد' : 'العدد / التكرار (اختياري)'}
+              <input inputMode="decimal" dir="ltr" value={itemCount} onChange={(e) => setItemCount(e.target.value)} placeholder="1" />
+            </label>
+            {method === 'area' && (
+              <label>
+                مساحة فتحات مطروحة م² (اختياري)
+                <input inputMode="decimal" dir="ltr" value={deduction} onChange={(e) => setDeduction(e.target.value)} placeholder="0" />
+              </label>
+            )}
+          </div>
+
+          <label>
+            ربط بملاحظة داخل المشروع (اختياري)
+            <select value={observationId} onChange={(e) => setObservationId(e.target.value)}>
+              <option value="">بدون ربط بملاحظة</option>
+              {observations.map((obs) => (
+                <option key={obs.id} value={obs.id}>{obs.description.slice(0, 70)}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            ملاحظات إضافية (اختياري)
+            <input maxLength={5000} value={mNotes} onChange={(e) => setMNotes(e.target.value)} />
+          </label>
+
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={alsoCreateQuantity}
+              onChange={(e) => setAlsoCreateQuantity(e.target.checked)}
+            />
+            إنشاء بند حصر كميات فريد مرتبط بهذا المقاس تلقائيًا
+          </label>
+
+          <div className="calc-result-box" aria-live="polite">
+            {liveCalc.ok ? (
+              <span>
+                الناتج المحسوب:{' '}
+                <strong>{formatDecimalDisplay(liveCalc.netQuantity, 4)} {measurementUnitShort[liveCalc.unit]}</strong>
+              </span>
+            ) : (
+              <span className="view-description">{liveCalc.error}</span>
+            )}
+          </div>
+
+          {mError && <p role="alert">{mError}</p>}
+          <div className="form-actions">
+            <button className="button-link" disabled={savingM || !liveCalc.ok}>
+              {savingM ? 'جارٍ الحفظ…' : 'حفظ المقاس'}
+            </button>
+            <button type="button" className="button-secondary" onClick={closeDrawer}>
+              إلغاء
+            </button>
+          </div>
+        </form>
+      </SlideOverDrawer>
+
+      {/* Slide-Over Drawer: Add Direct Quantity Item */}
+      <SlideOverDrawer
+        open={drawerMode === 'direct'}
+        title="إضافة بند كمية مباشر"
+        subtitle="للبنود التي لا تتطلب أبعادًا هندسية (مثل عدد الوحدات أو التوريدات)"
+        onClose={closeDrawer}
+      >
+        <form className="project-form inline-edit-form" onSubmit={submitDirectQuantity}>
+          <label>
+            وصف بند الحصر
+            <input required maxLength={500} value={qDesc} onChange={(e) => setQDesc(e.target.value)} placeholder="مثال: توريد كشافات LED" />
+          </label>
+          <label>
+            رمز البند الفريد (اختياري)
+            <input dir="ltr" maxLength={100} value={qKey} onChange={(e) => setQKey(e.target.value)} placeholder="يُولّد تلقائيًا" />
+          </label>
+          <div className="form-grid-2">
+            <label>
+              الوحدة
+              <select value={qUnit} onChange={(e) => setQUnit(e.target.value as MeasurementUnit)}>
+                {(Object.entries(measurementUnitLabels) as [MeasurementUnit, string][]).map(([k, lbl]) => (
+                  <option key={k} value={k}>{lbl}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              الكمية (اتركها فارغة لـ «لم يُحدد»)
+              <input inputMode="decimal" dir="ltr" value={qQty} onChange={(e) => setQQty(e.target.value)} placeholder="لم يُحدد" />
+            </label>
+          </div>
+          <label>
+            ربط بملاحظة (اختياري)
+            <select value={qObsId} onChange={(e) => setQObsId(e.target.value)}>
+              <option value="">بدون ربط بملاحظة</option>
+              {observations.map((obs) => (
+                <option key={obs.id} value={obs.id}>{obs.description.slice(0, 70)}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            ملاحظات (اختياري)
+            <input maxLength={5000} value={qNotes} onChange={(e) => setQNotes(e.target.value)} />
+          </label>
+          {qError && <p role="alert">{qError}</p>}
+          <div className="form-actions">
+            <button className="button-link" disabled={savingQ}>{savingQ ? 'جارٍ الحفظ…' : 'حفظ بند الكمية'}</button>
+            <button type="button" className="button-secondary" onClick={closeDrawer}>إلغاء</button>
+          </div>
+        </form>
+      </SlideOverDrawer>
+
+      {/* Slide-Over Drawer: Edit Quantity Item */}
+      <SlideOverDrawer
+        open={drawerMode === 'edit' && Boolean(editingItem)}
+        title="تعديل بند الحصر"
+        subtitle={editingItem ? editingItem.itemKey : undefined}
+        onClose={closeDrawer}
+      >
+        {editingItem && (
+          <form className="project-form inline-edit-form" onSubmit={(e) => void saveQuantityEdit(editingItem, e)}>
+            <label>
+              وصف البند
+              <input name="description" required defaultValue={editingItem.description} maxLength={500} />
+            </label>
+            {!editingItem.measurementId && (
+              <label>
+                الكمية (اتركها فارغة لـ «لم يُحدد»)
+                <input name="quantity" inputMode="decimal" dir="ltr" defaultValue={editingItem.quantity ?? ''} />
+              </label>
+            )}
+            <label>
+              ملاحظات
+              <input name="notes" defaultValue={editingItem.notes} maxLength={5000} />
+            </label>
+            {editQError && <p role="alert">{editQError}</p>}
+            <div className="form-actions">
+              <button className="button-link" disabled={busyId === editingItem.id}>حفظ التعديل</button>
+              <button type="button" className="button-secondary" onClick={closeDrawer}>إلغاء</button>
+            </div>
+          </form>
+        )}
+      </SlideOverDrawer>
     </div>
   )
 }

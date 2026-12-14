@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import type { Project, ProjectView, Supervisor } from '../domain/project'
 import { selectProjects } from '../domain/selectProjects'
@@ -13,6 +13,13 @@ import { formatNumber } from '../../../shared/lib/formatNumber'
 
 type DisplayMode = 'cards' | 'table'
 
+function defaultDisplayMode(connected?: boolean): DisplayMode {
+  if (connected && typeof window !== 'undefined' && window.innerWidth >= 1024) {
+    return 'table'
+  }
+  return 'cards'
+}
+
 export function ProjectsPage({ projects, supervisor, connected }: {
   projects: readonly Project[]
   connected?: boolean
@@ -22,7 +29,24 @@ export function ProjectsPage({ projects, supervisor, connected }: {
   const requestedView = searchParams.get('view')
   const view: ProjectView = requestedView === 'all' || requestedView === 'shared' ? requestedView : 'mine'
   const query = searchParams.get('q') ?? ''
-  const [displayMode, setDisplayMode] = useState<DisplayMode>('cards')
+  const manualModeRef = useRef(false)
+  const [displayMode, setDisplayMode] = useState<DisplayMode>(() => defaultDisplayMode(connected))
+
+  useEffect(() => {
+    if (!connected || typeof window === 'undefined') return
+    function onResize() {
+      if (!manualModeRef.current) {
+        setDisplayMode(window.innerWidth >= 1024 ? 'table' : 'cards')
+      }
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [connected])
+
+  function chooseDisplayMode(mode: DisplayMode) {
+    manualModeRef.current = true
+    setDisplayMode(mode)
+  }
 
   const counts = {
     all: projects.length,
@@ -99,14 +123,14 @@ export function ProjectsPage({ projects, supervisor, connected }: {
               <button
                 type="button"
                 aria-pressed={displayMode === 'cards'}
-                onClick={() => setDisplayMode('cards')}
+                onClick={() => chooseDisplayMode('cards')}
               >
                 بطاقات
               </button>
               <button
                 type="button"
                 aria-pressed={displayMode === 'table'}
-                onClick={() => setDisplayMode('table')}
+                onClick={() => chooseDisplayMode('table')}
               >
                 جدول مضغوط
               </button>
@@ -151,6 +175,7 @@ export function ProjectsPage({ projects, supervisor, connected }: {
                         <td>
                           <Link
                             className="button-secondary compact-btn"
+                            aria-label={`فتح مشروع ${project.name}`}
                             to={{ pathname: `/projects/${encodeURIComponent(project.id)}`, search: searchParams.toString() ? `?${searchParams.toString()}` : '' }}
                           >
                             فتح المشروع
@@ -164,8 +189,16 @@ export function ProjectsPage({ projects, supervisor, connected }: {
             )
           ) : (
             <EmptyState title={query.trim() ? 'لا توجد مشاريع تطابق بحثك' : 'لا توجد مشاريع في هذا العرض'}>
-              <p>{query.trim() ? 'جرّب اسم مسجد أو مشروع أو مشرف آخر.' : 'يمكنك الاطلاع على المشاريع في تبويب جميع المشاريع.'}</p>
-              {query && <button className="button-link" type="button" onClick={() => updateQuery('')}>مسح البحث</button>}
+              <p>
+                {query.trim()
+                  ? 'جرّب اسم مسجد أو مشروع أو مشرف آخر، أو امسح مربع البحث.'
+                  : 'تجمع هذه القائمة مشاريع الصيانة والترميم لمتابعة الزيارات والاستمارات والتكاليف من مكان واحد.'}
+              </p>
+              {query ? (
+                <button className="button-secondary" type="button" onClick={() => updateQuery('')}>مسح البحث</button>
+              ) : (
+                connected && <Link className="button-link" to="/projects/new">إنشاء مشروع جديد</Link>
+              )}
             </EmptyState>
           )}
         </div>

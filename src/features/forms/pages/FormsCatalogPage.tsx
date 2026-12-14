@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { engineeringFormCategories } from '../../../../shared/engineeringFormsCatalog'
 import type { FormTemplateSummary, ProjectFormsCatalogResponse } from '../../../../shared/forms'
@@ -9,6 +9,8 @@ import { api, errorMessage } from '../../../shared/lib/api'
 import { formatSaudiDateTime } from '../../../shared/lib/formatDateTime'
 import { formatNumber } from '../../../shared/lib/formatNumber'
 import { filterFormTemplates, submissionStatusLabels } from '../domain/formsEngine'
+
+const CORE_FALLBACK_CODES = ['F01', 'F08', 'F16', 'F25']
 
 export function FormsCatalogPage({
   project,
@@ -25,9 +27,36 @@ export function FormsCatalogPage({
   const [busyId, setBusyId] = useState<string | null>(null)
   const [actionError, setActionError] = useState('')
 
+  useEffect(() => {
+    document.title = `الاستمارات الهندسية — ${project.name} | مساجد`
+  }, [project.name])
+
   const base = `/projects/${encodeURIComponent(project.id)}`
   const hiddenCount = catalog.templates.filter((t) => t.hiddenInProject).length
   const visibleTemplates = filterFormTemplates(catalog.templates, { query, categoryCode, showHidden })
+
+  // Compute real per-template completed & draft counts from project submissions
+  const statsByTemplate = new Map<string, { completed: number; draft: number; total: number }>()
+  for (const sub of catalog.submissions) {
+    const entry = statsByTemplate.get(sub.templateId) ?? { completed: 0, draft: 0, total: 0 }
+    entry.total += 1
+    if (sub.status === 'completed') entry.completed += 1
+    else entry.draft += 1
+    statsByTemplate.set(sub.templateId, entry)
+  }
+
+  // "الأكثر استخدامًا في هذا المشروع": real used templates in this mosque (or core foundational templates if none yet)
+  const usedTemplates = catalog.templates
+    .filter((t) => !t.hiddenInProject && (statsByTemplate.get(t.id)?.total ?? t.submissionCount) > 0)
+    .sort((a, b) => (statsByTemplate.get(b.id)?.total ?? b.submissionCount) - (statsByTemplate.get(a.id)?.total ?? a.submissionCount))
+    .slice(0, 4)
+
+  const frequentTemplates =
+    usedTemplates.length > 0
+      ? usedTemplates
+      : CORE_FALLBACK_CODES
+          .map((code) => catalog.templates.find((t) => t.code === code && !t.hiddenInProject))
+          .filter((t): t is FormTemplateSummary => Boolean(t))
 
   async function toggleTemplateVisibility(tmpl: FormTemplateSummary) {
     setBusyId(tmpl.id)
@@ -57,33 +86,83 @@ export function FormsCatalogPage({
     }
   }
 
+  function renderTemplateStatusBadges(tmpl: FormTemplateSummary) {
+    const st = statsByTemplate.get(tmpl.id)
+    const completed = st?.completed ?? 0
+    const draft = st?.draft ?? 0
+    const total = st?.total ?? tmpl.submissionCount
+    if (total === 0) {
+      return <span className="status-pill status-pill--neutral">لم تُعبّأ</span>
+    }
+    return (
+      <>
+        {completed > 0 && (
+          <span className="status-pill status-pill--done">
+            مكتملة ({formatNumber(completed)})
+          </span>
+        )}
+        {draft > 0 && (
+          <span className="status-pill status-pill--amber">
+            مسودة ({formatNumber(draft)})
+          </span>
+        )}
+        {completed === 0 && draft === 0 && total > 0 && (
+          <span className="status-pill status-pill--done">
+            معبّأة ({formatNumber(total)})
+          </span>
+        )}
+      </>
+    )
+  }
+
   return (
     <div className="field-stack">
-      <Link className="back-link" to={base}>
-        <Icon name="arrow" />
-        العودة إلى المشروع
-      </Link>
-
       <header className="field-page-header">
         <div>
           <p className="eyebrow">{project.mosqueName} · {project.name}</p>
           <h1>الاستمارات الهندسية ({formatNumber(catalog.templates.length)})</h1>
           <p className="page-intro">
-            فهرس الاستمارات الهندسية الموحّد للمشروع مع دعم الإصدارات وتكرار الأقسام حسب السياق والتصوير المستقل لكل بند.
+            الاستمارات الـ 41 مصنّفة حسب المراحل الإنشائية مع التصوير الفوري قبل الحفظ وتكرار الأقسام حسب السياق.
           </p>
         </div>
-        {!project.assigned && <span className="status-pill status-pill--readonly">للقراءة فقط</span>}
       </header>
 
-      <nav className="field-subnav" aria-label="التنقل داخل المشروع">
-        <Link className="button-secondary compact-btn" to={`${base}/daily-followup`}>المتابعة اليومية</Link>
-        <Link className="button-secondary compact-btn" to={`${base}/quantities`}>المقاسات والكميات</Link>
-        <Link className="button-secondary compact-btn" to={`${base}/costs`}>التكاليف والمقارنة</Link>
-      </nav>
+      {/* Most Used / Core Forms Quick Strip */}
+      {frequentTemplates.length > 0 && (
+        <section className="frequent-forms-strip" aria-labelledby="frequent-forms-title">
+          <div className="field-item-head">
+            <div>
+              <h2 id="frequent-forms-title">الأكثر استخدامًا في هذا المشروع</h2>
+              <p className="muted-line" style={{ margin: 0 }}>
+                {usedTemplates.length > 0
+                  ? 'أكثر الاستمارات التي تم تعبئتها واستخدامها في هذا المسجد.'
+                  : 'أبرز الاستمارات الهندسية الميدانية الأساسية للبدء السريع في هذا المشروع.'}
+              </p>
+            </div>
+          </div>
+          <div className="frequent-forms-grid">
+            {frequentTemplates.map((tmpl) => (
+              <Link
+                key={tmpl.id}
+                className="frequent-form-chip"
+                to={`${base}/forms/templates/${encodeURIComponent(tmpl.id)}/new`}
+              >
+                <div className="frequent-form-chip-head">
+                  <span className="form-code-badge" dir="ltr">{tmpl.code}</span>
+                  {renderTemplateStatusBadges(tmpl)}
+                </div>
+                <strong>{tmpl.title}</strong>
+                <span className="muted-line" style={{ margin: 0, fontSize: '0.78rem' }}>{tmpl.categoryLabel}</span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
 
-      {catalog.submissions.length > 0 && (
-        <section className="detail-panel field-stack" aria-labelledby="filled-forms-title">
-          <h2 id="filled-forms-title">الاستمارات المعبّأة في المشروع ({formatNumber(catalog.submissions.length)})</h2>
+      {/* Filled Forms Section (or guided empty card) */}
+      <section className="detail-panel field-stack" aria-labelledby="filled-forms-title">
+        <h2 id="filled-forms-title">الاستمارات المعبّأة في المشروع ({formatNumber(catalog.submissions.length)})</h2>
+        {catalog.submissions.length > 0 ? (
           <div className="field-stack">
             {catalog.submissions.map((sub) => (
               <article
@@ -94,14 +173,14 @@ export function FormsCatalogPage({
                 <div className="field-item-head">
                   <div className="field-item-badges">
                     <span className="form-code-badge" dir="ltr">{sub.templateCode}</span>
-                    <span className={`status-pill status-pill--${sub.status}`}>
+                    <span className={`status-pill ${sub.status === 'completed' ? 'status-pill--done' : 'status-pill--neutral'}`}>
                       <Icon name={sub.status === 'completed' ? 'check' : 'clock'} />
                       {submissionStatusLabels[sub.status]}
                     </span>
                     <span className="meta-chip">إصدار {formatNumber(sub.templateVersion)}</span>
                     <span className="meta-chip">صور: {formatNumber(sub.attachmentCount)}</span>
                   </div>
-                  <Link className="button-link compact-btn" to={`${base}/forms/submissions/${encodeURIComponent(sub.id)}`}>
+                  <Link className="button-secondary compact-btn" to={`${base}/forms/submissions/${encodeURIComponent(sub.id)}`}>
                     {sub.canEdit ? 'فتح واستكمال' : 'عرض الاستمارة'}
                   </Link>
                 </div>
@@ -117,12 +196,25 @@ export function FormsCatalogPage({
               </article>
             ))}
           </div>
-        </section>
-      )}
+        ) : (
+          <EmptyState title="لم تُعبّأ استمارات هندسية بعد في هذا المشروع">
+            <p>توثّق الاستمارات الـ 41 استلام الأعمال الإنشائية والمعمارية والكهروميكانيكية بالصور والتوقيع الرسمي.</p>
+            {project.assigned && frequentTemplates[0] && (
+              <Link
+                className="button-link compact-btn"
+                to={`${base}/forms/templates/${encodeURIComponent(frequentTemplates[0].id)}/new`}
+              >
+                بدء تعبئة أول استمارة ({frequentTemplates[0].code})
+              </Link>
+            )}
+          </EmptyState>
+        )}
+      </section>
 
+      {/* Categorized 41 Forms Catalog with Stage Tabs & Instant Arabic Search */}
       <section className="detail-panel field-stack" aria-labelledby="forms-catalog-title">
         <div className="field-item-head">
-          <h2 id="forms-catalog-title">كتالوج الاستمارات الهندسية</h2>
+          <h2 id="forms-catalog-title">دليل الاستمارات الهندسية حسب المراحل</h2>
           {hiddenCount > 0 && (
             <label className="check-row" style={{ margin: 0 }}>
               <input
@@ -146,11 +238,12 @@ export function FormsCatalogPage({
           />
         </div>
 
-        <div className="filter-bar" role="group" aria-label="تصفية حسب التصنيف الهندسي">
+        <div className="filter-bar filter-pills" role="tablist" aria-label="تصفية حسب المرحلة الإنشائية">
           <button
             type="button"
+            role="tab"
             className="filter-btn"
-            aria-pressed={categoryCode === 'all'}
+            aria-selected={categoryCode === 'all'}
             onClick={() => setCategoryCode('all')}
           >
             الكل ({formatNumber(catalog.templates.filter((t) => showHidden || !t.hiddenInProject).length)})
@@ -163,8 +256,9 @@ export function FormsCatalogPage({
               <button
                 key={cat.code}
                 type="button"
+                role="tab"
                 className="filter-btn"
-                aria-pressed={categoryCode === cat.code}
+                aria-selected={categoryCode === cat.code}
                 onClick={() => setCategoryCode(cat.code)}
               >
                 {cat.label} ({formatNumber(count)})
@@ -173,7 +267,7 @@ export function FormsCatalogPage({
           })}
         </div>
 
-        {actionError && <p role="alert">{actionError}</p>}
+        {actionError && <p className="field-error" role="alert">{actionError}</p>}
 
         {visibleTemplates.length > 0 ? (
           <div className="forms-grid">
@@ -186,10 +280,10 @@ export function FormsCatalogPage({
                 <div className="form-template-head">
                   <div className="field-item-badges">
                     <span className="form-code-badge" dir="ltr">{tmpl.code}</span>
-                    <span className="meta-chip">{tmpl.categoryLabel}</span>
-                    {tmpl.hiddenInProject && <span className="status-pill status-pill--hidden-tag">مخفية في المشروع</span>}
+                    {renderTemplateStatusBadges(tmpl)}
+                    {tmpl.hiddenInProject && <span className="status-pill status-pill--neutral">مخفية في المشروع</span>}
                   </div>
-                  <span className="meta-chip">إصدار {formatNumber(tmpl.activeVersion)}</span>
+                  <span className="meta-chip">{tmpl.categoryLabel}</span>
                 </div>
 
                 <h3 className="field-item-title">{tmpl.title}</h3>
@@ -198,31 +292,17 @@ export function FormsCatalogPage({
                 <div className="dimension-chips">
                   <span className="meta-chip">أقسام: {formatNumber(tmpl.sectionCount)}</span>
                   <span className="meta-chip">بنود: {formatNumber(tmpl.fieldCount)}</span>
+                  <span className="meta-chip">إصدار {formatNumber(tmpl.activeVersion)}</span>
                   {tmpl.hasRepeatableSections && <span className="meta-chip">متكرر حسب السياق</span>}
-                  {tmpl.submissionCount > 0 && (
-                    <span className="meta-chip">
-                      <strong>معبّأة: {formatNumber(tmpl.submissionCount)}</strong>
-                    </span>
-                  )}
                 </div>
 
                 <div className="form-actions" style={{ marginBlockStart: 'auto' }}>
-                  {project.assigned && (
-                    <Link
-                      className="button-link compact-btn"
-                      to={`${base}/forms/templates/${encodeURIComponent(tmpl.id)}/new`}
-                    >
-                      تعبئة استمارة جديدة
-                    </Link>
-                  )}
-                  {!project.assigned && (
-                    <Link
-                      className="button-secondary compact-btn"
-                      to={`${base}/forms/templates/${encodeURIComponent(tmpl.id)}/new`}
-                    >
-                      استعراض القالب
-                    </Link>
-                  )}
+                  <Link
+                    className="button-secondary compact-btn"
+                    to={`${base}/forms/templates/${encodeURIComponent(tmpl.id)}/new`}
+                  >
+                    {project.assigned ? 'تعبئة استمارة جديدة' : 'استعراض القالب'}
+                  </Link>
                   {catalog.canManageCustomization && (
                     <button
                       type="button"
@@ -239,8 +319,8 @@ export function FormsCatalogPage({
           </div>
         ) : (
           <EmptyState title="لا توجد استمارات مطابقة للبحث">
-            <p>جرّب تعديل كلمة البحث أو اختيار تصنيف آخر.</p>
-            {query && (
+            <p>جرّب تعديل كلمة البحث أو اختيار مرحلة إنشائية أخرى.</p>
+            {(query || categoryCode !== 'all') && (
               <button type="button" className="button-secondary" onClick={() => { setQuery(''); setCategoryCode('all') }}>
                 مسح التصفية
               </button>

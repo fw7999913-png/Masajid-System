@@ -1,5 +1,6 @@
-import type { Person, ProjectStatus } from '../../../../shared/projects'
+import type { Person, ProjectMetrics, ProjectStatus } from '../../../../shared/projects'
 export type Supervisor = Person
+export type { ProjectMetrics }
 
 export interface Project {
   readonly id: string
@@ -12,6 +13,7 @@ export interface Project {
   readonly status?: ProjectStatus
   readonly assigned?: boolean
   readonly canManage?: boolean
+  readonly metrics?: ProjectMetrics
 }
 
 export type ProjectView = 'mine' | 'shared' | 'all'

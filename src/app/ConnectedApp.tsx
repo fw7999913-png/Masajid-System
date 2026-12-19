@@ -508,6 +508,7 @@ function ConnectedWorkspace({
   return (
     <AppShell
       connected
+      projects={sidebarProjects}
       sidebarCollapsed={sidebarCollapsed}
       mobileNavOpen={mobileNavOpen}
       onOpenMobileNav={() => setMobileNavOpen(true)}

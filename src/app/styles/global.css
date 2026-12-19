@@ -25,27 +25,37 @@
 
 :root {
   font-family: 'IBM Plex Sans Arabic', Tahoma, Arial, sans-serif;
-  color: #102a25;
-  background: #f3f8f6;
+  color: #0f172a;
+  background: #f4f7f6;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
+  --color-bg: #f4f7f6;
   --color-primary: #0a564a;
-  --color-primary-hover: #074037;
-  --color-accent: #0fa48c;
-  --color-accent-soft: #e6f6f3;
-  --color-muted: #455e57;
-  --color-border: #cde0da;
+  --color-primary-dark: #064e3b;
+  --color-primary-hover: #0d6e5e;
+  --color-accent: #10b981;
+  --color-accent-soft: #ecfdf5;
+  --color-accent-border: #a7f3d0;
+  --color-accent-text: #065f46;
+  --color-danger-bg: #fff1f2;
+  --color-danger-border: #fecdd3;
+  --color-danger: #e11d48;
+  --color-danger-dark: #be123c;
+  --color-text: #0f172a;
+  --color-text-secondary: #475569;
+  --color-muted: #64748b;
+  --color-border: #e2e8f0;
   --color-surface: #ffffff;
-  --color-soft: #edf6f3;
-  --shadow-sm: 0 1px 2px rgba(10, 56, 48, 0.05), 0 4px 12px rgba(10, 56, 48, 0.04);
-  --shadow-md: 0 8px 24px rgba(10, 56, 48, 0.11);
+  --color-soft: #f8fafc;
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04), 0 1px 3px rgba(15, 23, 42, 0.03);
+  --shadow-md: 0 10px 28px rgba(15, 23, 42, 0.12);
   --radius: 14px;
 }
 
 * { box-sizing: border-box; }
 html { scroll-padding-top: 96px; }
-body { margin: 0; min-width: 320px; font-size: 1rem; line-height: 1.75; background: var(--color-bg, #f3f8f6); }
+body { margin: 0; min-width: 320px; font-size: 1rem; line-height: 1.7; background: var(--color-bg); color: var(--color-text); }
 button, input, select, textarea { font: inherit; max-width: 100%; min-width: 0; }
 fieldset { min-width: 0; max-width: 100%; }
 button, a, input { -webkit-tap-highlight-color: transparent; }

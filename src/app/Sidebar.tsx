@@ -1,17 +1,15 @@
-// Round 2 Collapsible RTL Sidebar & Quick Project Switcher (Procore / Autodesk Build / Fieldwire inspired).
-// Two clear navigation levels:
-// - Association Level (outside a project): Projects, Create Project, Engineering Calculator, Admin Panel (system_admin only)
-// - Project Level (inside /projects/:projectId/*): Quick Project Switcher Dropdown + 4 structured groups:
-//   1. العمل الميداني (Overview, Daily Follow-Up, 41 Forms)
-//   2. الحسابات والكميات (Quantities, Costs, Calculator)
-//   3. المخرجات (Reports PDF/Excel)
-//   4. السجلات والأرشيف (collapsed by default: Visits, Observations, Open Defects, Archive & Sync)
-// Bottom User Card: Arabic initials avatar, name, role label, Account Settings & Logout.
+// Redesigned RTL Right Sidebar matching the Association Portal visual specification:
+// - Fixed collapsible width (~264px desktop, slide-over drawer on mobile)
+// - Emerald rounded-square mosque brand icon + "جمعية عمارة بيوت الله / نظام مساجد"
+// - Quick Switcher dropdown ("بوابة الجمعية (N مشروع)")
+// - Association Level: المشاريع الميدانية (with live count pill), الحاسبة الهندسية, لوحة المدير (system_admin only with "مدير" badge)
+// - Project Level navigation (without any Costs link)
+// - Bottom User Card with initials avatar, name, emerald role label, Account Settings & Logout
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import type { Person, ProjectRecord } from '../../shared/projects'
-import associationLogo from '../assets/association-logo.png'
 import { Icon } from '../shared/components/Icon'
+import { formatNumber } from '../shared/lib/formatNumber'
 import { useNavigationGuard } from '../shared/lib/unsavedGuard'
 
 function extractActiveProjectId(pathname: string): string | null {
@@ -20,13 +18,14 @@ function extractActiveProjectId(pathname: string): string | null {
   return decodeURIComponent(match[1])
 }
 
-function getArabicInitials(name: string): string {
+function getUserInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean)
   if (parts.length === 0) return 'م'
-  if (parts.length === 1) return parts[0]!.slice(0, 2)
-  // Skip short title prefix like "م." if there are 3+ words
+  const isLatin = /^[A-Za-z]/.test(parts[0]!)
+  if (parts.length === 1) return isLatin ? parts[0]!.slice(0, 2).toUpperCase() : parts[0]!.slice(0, 2)
   const meaningful = parts.length >= 3 && parts[0]!.length <= 2 ? parts.slice(1) : parts
-  return `${meaningful[0]![0] ?? ''}${meaningful[1]?.[0] ?? ''}`.trim() || parts[0]!.slice(0, 2)
+  const raw = `${meaningful[0]![0] ?? ''}${meaningful[1]?.[0] ?? ''}`.trim() || parts[0]!.slice(0, 2)
+  return isLatin ? raw.toUpperCase() : raw
 }
 
 function getUserRoleLabel(user: Person): string {
@@ -71,7 +70,6 @@ export function Sidebar({
   const [recordsManualOpen, setRecordsManualOpen] = useState<boolean | null>(null)
   const recordsExpanded = recordsManualOpen ?? isOnRecordsRoute
 
-  // Close mobile drawer on Escape
   useEffect(() => {
     if (!mobileOpen) return
     function onKeyDown(event: KeyboardEvent) {
@@ -81,7 +79,6 @@ export function Sidebar({
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [mobileOpen, onCloseMobile])
 
-  // Close mobile drawer automatically after route changes
   useEffect(() => {
     onCloseMobile()
   }, [pathname, onCloseMobile])
@@ -89,11 +86,19 @@ export function Sidebar({
   const myProjects = projects.filter((p) => p.assigned)
   const otherProjects = projects.filter((p) => !p.assigned)
 
-  function handleProjectSwitch(nextId: string) {
-    if (!nextId || nextId === activeProjectId) return
+  function handleQuickSwitch(nextValue: string) {
+    if (nextValue === '__portal__') {
+      if (pathname === '/') return
+      guardNavigation(() => {
+        onCloseMobile()
+        navigate('/')
+      })
+      return
+    }
+    if (!nextValue || nextValue === activeProjectId) return
     guardNavigation(() => {
       onCloseMobile()
-      navigate(`/projects/${encodeURIComponent(nextId)}`)
+      navigate(`/projects/${encodeURIComponent(nextValue)}`)
     })
   }
 
@@ -125,16 +130,16 @@ export function Sidebar({
           <Link
             className="sidebar-brand"
             to="/"
-            title="جمعية عمارة بيوت الله — نظام مساجد الميداني"
-            aria-label="جمعية عمارة بيوت الله — نظام مساجد الميداني"
+            title="جمعية عمارة بيوت الله — نظام مساجد"
+            aria-label="جمعية عمارة بيوت الله — نظام مساجد"
           >
-            <span className="sidebar-logo-wrap">
-              <img src={associationLogo} alt="شعار جمعية عمارة بيوت الله" width={36} height={36} />
+            <span className="sidebar-mosque-badge" aria-hidden="true">
+              <Icon name="mosque" />
             </span>
             {!collapsed && (
               <span className="sidebar-brand-text">
                 <strong>جمعية عمارة بيوت الله</strong>
-                <span>نظام مساجد الميداني</span>
+                <span>نظام مساجد</span>
               </span>
             )}
           </Link>
@@ -146,7 +151,7 @@ export function Sidebar({
             title={collapsed ? 'توسيع القائمة' : 'طي القائمة'}
             onClick={onToggleCollapse}
           >
-            <Icon name="sidebar" />
+            <Icon name={collapsed ? 'chevronLeft' : 'chevronRight'} />
           </button>
 
           <button
@@ -159,52 +164,65 @@ export function Sidebar({
           </button>
         </div>
 
-        {/* Context-Aware Navigation Body */}
+        {/* Navigation Body */}
         <nav className="sidebar-nav" aria-label="التنقل الرئيسي">
+          {/* Quick Switcher (always accessible in expanded sidebar) */}
+          {!collapsed && (
+            <div className="sidebar-switcher-box">
+              <span className="sidebar-section-title">التبديل السريع</span>
+              <div className="sidebar-switcher-field">
+                <span className="sidebar-switcher-icon" aria-hidden="true">
+                  <Icon name="grid" />
+                </span>
+                <select
+                  className="sidebar-switcher-select"
+                  aria-label="التبديل السريع بين المشاريع"
+                  value={activeProjectId ?? '__portal__'}
+                  onChange={(e) => handleQuickSwitch(e.target.value)}
+                >
+                  <option value="__portal__">
+                    بوابة الجمعية ({formatNumber(projects.length)} مشروع)
+                  </option>
+                  {activeProjectId && !projects.some((p) => p.id === activeProjectId) && (
+                    <option value={activeProjectId}>المشروع الحالي</option>
+                  )}
+                  {myProjects.length > 0 && (
+                    <optgroup label="مشاريعي المكلّف بها">
+                      {myProjects.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.mosqueName ? `${p.mosqueName} — ${p.name}` : p.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {otherProjects.length > 0 && (
+                    <optgroup label="مشاريع أخرى (للقراءة فقط)">
+                      {otherProjects.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.mosqueName ? `${p.mosqueName} — ${p.name}` : p.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </select>
+                <span className="sidebar-switcher-chevron" aria-hidden="true">
+                  <Icon name="chevronDown" />
+                </span>
+              </div>
+            </div>
+          )}
+
           {activeProjectBase && activeProjectId ? (
             <>
-              {/* Quick Project Switcher Dropdown */}
-              <div className="sidebar-switcher-box">
-                <Link className="sidebar-back-all" to="/" title="العودة إلى قائمة المشاريع">
-                  <Icon name="arrow" />
-                  {!collapsed && <span>جميع المشاريع</span>}
-                </Link>
-                {!collapsed && projects.length > 0 && (
-                  <label className="sidebar-switcher-label">
-                    <span className="sidebar-section-title">التبديل السريع بين المشاريع</span>
-                    <select
-                      className="sidebar-switcher-select"
-                      aria-label="التبديل السريع بين المشاريع"
-                      value={activeProjectId}
-                      onChange={(e) => handleProjectSwitch(e.target.value)}
-                    >
-                      {!projects.some((p) => p.id === activeProjectId) && (
-                        <option value={activeProjectId}>المشروع الحالي</option>
-                      )}
-                      {myProjects.length > 0 && (
-                        <optgroup label="مشاريعي المكلّف بها">
-                          {myProjects.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.name} — {p.mosqueName}
-                            </option>
-                          ))}
-                        </optgroup>
-                      )}
-                      {otherProjects.length > 0 && (
-                        <optgroup label="مشاريع أخرى (للقراءة فقط)">
-                          {otherProjects.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.name} — {p.mosqueName}
-                            </option>
-                          ))}
-                        </optgroup>
-                      )}
-                    </select>
-                  </label>
-                )}
-              </div>
+              {collapsed && (
+                <div className="sidebar-group">
+                  <Link className="sidebar-link" to="/" title="العودة إلى بوابة الجمعية">
+                    <Icon name="grid" />
+                  </Link>
+                </div>
+              )}
 
-              {/* Group 1: العمل الميداني */}
+              {/* Project Level Group 1: العمل الميداني */}
               <div className="sidebar-group">
                 {!collapsed && <p className="sidebar-group-heading">العمل الميداني</p>}
                 <Link
@@ -214,7 +232,7 @@ export function Sidebar({
                   title="رئيسية المشروع"
                 >
                   <Icon name="home" />
-                  {!collapsed && <span>رئيسية المشروع</span>}
+                  {!collapsed && <span className="sidebar-link-label">رئيسية المشروع</span>}
                 </Link>
                 <Link
                   className={`sidebar-link${pathname.startsWith(`${activeProjectBase}/daily-followup`) ? ' is-active' : ''}`}
@@ -223,7 +241,7 @@ export function Sidebar({
                   title="المتابعة اليومية"
                 >
                   <Icon name="clipboard" />
-                  {!collapsed && <span>المتابعة اليومية</span>}
+                  {!collapsed && <span className="sidebar-link-label">المتابعة اليومية</span>}
                 </Link>
                 <Link
                   className={`sidebar-link${pathname.startsWith(`${activeProjectBase}/forms`) ? ' is-active' : ''}`}
@@ -232,13 +250,13 @@ export function Sidebar({
                   title="الاستمارات الهندسية (41)"
                 >
                   <Icon name="layers" />
-                  {!collapsed && <span>الاستمارات الهندسية (41)</span>}
+                  {!collapsed && <span className="sidebar-link-label">الاستمارات الهندسية (41)</span>}
                 </Link>
               </div>
 
-              {/* Group 2: الحسابات والكميات */}
+              {/* Project Level Group 2: المقاسات والحاسبة (no Costs link) */}
               <div className="sidebar-group">
-                {!collapsed && <p className="sidebar-group-heading">الحسابات والكميات</p>}
+                {!collapsed && <p className="sidebar-group-heading">المقاسات والكميات</p>}
                 <Link
                   className={`sidebar-link${pathname.startsWith(`${activeProjectBase}/quantities`) ? ' is-active' : ''}`}
                   to={`${activeProjectBase}/quantities`}
@@ -246,16 +264,7 @@ export function Sidebar({
                   title="المقاسات والكميات"
                 >
                   <Icon name="ruler" />
-                  {!collapsed && <span>المقاسات والكميات</span>}
-                </Link>
-                <Link
-                  className={`sidebar-link${pathname.startsWith(`${activeProjectBase}/costs`) ? ' is-active' : ''}`}
-                  to={`${activeProjectBase}/costs`}
-                  aria-current={pathname.startsWith(`${activeProjectBase}/costs`) ? 'page' : undefined}
-                  title="التكاليف"
-                >
-                  <Icon name="coins" />
-                  {!collapsed && <span>التكاليف</span>}
+                  {!collapsed && <span className="sidebar-link-label">المقاسات والكميات</span>}
                 </Link>
                 <Link
                   className={`sidebar-link${pathname === '/calculator' ? ' is-active' : ''}`}
@@ -263,11 +272,11 @@ export function Sidebar({
                   title="الحاسبة الهندسية"
                 >
                   <Icon name="calculator" />
-                  {!collapsed && <span>الحاسبة الهندسية</span>}
+                  {!collapsed && <span className="sidebar-link-label">الحاسبة الهندسية</span>}
                 </Link>
               </div>
 
-              {/* Group 3: المخرجات */}
+              {/* Project Level Group 3: المخرجات */}
               <div className="sidebar-group">
                 {!collapsed && <p className="sidebar-group-heading">المخرجات</p>}
                 <Link
@@ -277,11 +286,11 @@ export function Sidebar({
                   title="التقارير (PDF وExcel)"
                 >
                   <Icon name="report" />
-                  {!collapsed && <span>التقارير (PDF وExcel)</span>}
+                  {!collapsed && <span className="sidebar-link-label">التقارير (PDF وExcel)</span>}
                 </Link>
               </div>
 
-              {/* Group 4: السجلات والأرشيف (Collapsed by default) */}
+              {/* Project Level Group 4: السجلات والأرشيف */}
               <div className="sidebar-group">
                 <button
                   type="button"
@@ -310,7 +319,7 @@ export function Sidebar({
                       title="سجل الزيارات"
                     >
                       <Icon name="calendar" />
-                      {!collapsed && <span>سجل الزيارات</span>}
+                      {!collapsed && <span className="sidebar-link-label">سجل الزيارات</span>}
                     </Link>
                     <Link
                       className={`sidebar-link${pathname.startsWith(`${activeProjectBase}/observations`) ? ' is-active' : ''}`}
@@ -319,7 +328,7 @@ export function Sidebar({
                       title="الملاحظات والصور"
                     >
                       <Icon name="photo" />
-                      {!collapsed && <span>الملاحظات والصور</span>}
+                      {!collapsed && <span className="sidebar-link-label">الملاحظات والصور</span>}
                     </Link>
                     <Link
                       className={`sidebar-link${pathname.startsWith(`${activeProjectBase}/defects`) ? ' is-active' : ''}`}
@@ -328,7 +337,7 @@ export function Sidebar({
                       title="العيوب المفتوحة"
                     >
                       <Icon name="alert" />
-                      {!collapsed && <span>العيوب المفتوحة</span>}
+                      {!collapsed && <span className="sidebar-link-label">العيوب المفتوحة</span>}
                     </Link>
                     <Link
                       className={`sidebar-link${pathname.startsWith(`${activeProjectBase}/archive`) ? ' is-active' : ''}`}
@@ -337,7 +346,7 @@ export function Sidebar({
                       title="الأرشفة والمزامنة"
                     >
                       <Icon name="download" />
-                      {!collapsed && <span>الأرشفة والمزامنة</span>}
+                      {!collapsed && <span className="sidebar-link-label">الأرشفة والمزامنة</span>}
                     </Link>
                   </div>
                 )}
@@ -351,32 +360,29 @@ export function Sidebar({
                     title="لوحة المدير"
                   >
                     <Icon name="shield" />
-                    {!collapsed && <span>لوحة المدير</span>}
+                    {!collapsed && <span className="sidebar-link-label">لوحة المدير</span>}
+                    {!collapsed && <span className="sidebar-role-badge">مدير</span>}
                   </Link>
                 </div>
               )}
             </>
           ) : (
-            /* Association Level Navigation */
+            /* Association Level Navigation (exact match to Image 1) */
             <div className="sidebar-group">
-              {!collapsed && <p className="sidebar-group-heading">بوابة الجمعية</p>}
+              {!collapsed && <p className="sidebar-group-heading">مستوى الجمعية</p>}
               <Link
                 className={`sidebar-link${pathname === '/' ? ' is-active' : ''}`}
                 to="/"
                 aria-current={pathname === '/' ? 'page' : undefined}
                 title="المشاريع الميدانية"
               >
-                <Icon name="mosque" />
-                {!collapsed && <span>المشاريع الميدانية</span>}
-              </Link>
-              <Link
-                className={`sidebar-link${pathname === '/projects/new' ? ' is-active' : ''}`}
-                to="/projects/new"
-                aria-current={pathname === '/projects/new' ? 'page' : undefined}
-                title="إنشاء مشروع جديد"
-              >
-                <Icon name="plus" />
-                {!collapsed && <span>إنشاء مشروع جديد</span>}
+                <Icon name="grid" />
+                {!collapsed && <span className="sidebar-link-label">المشاريع الميدانية</span>}
+                {!collapsed && (
+                  <span className="sidebar-count-pill" aria-label={`${formatNumber(projects.length)} مشروع`}>
+                    {formatNumber(projects.length)}
+                  </span>
+                )}
               </Link>
               <Link
                 className={`sidebar-link${pathname === '/calculator' ? ' is-active' : ''}`}
@@ -385,7 +391,7 @@ export function Sidebar({
                 title="الحاسبة الهندسية"
               >
                 <Icon name="calculator" />
-                {!collapsed && <span>الحاسبة الهندسية</span>}
+                {!collapsed && <span className="sidebar-link-label">الحاسبة الهندسية</span>}
               </Link>
               {user.isAdmin && (
                 <Link
@@ -395,7 +401,8 @@ export function Sidebar({
                   title="لوحة المدير"
                 >
                   <Icon name="shield" />
-                  {!collapsed && <span>لوحة المدير</span>}
+                  {!collapsed && <span className="sidebar-link-label">لوحة المدير</span>}
+                  {!collapsed && <span className="sidebar-role-badge">مدير</span>}
                 </Link>
               )}
             </div>
@@ -405,11 +412,14 @@ export function Sidebar({
         {/* Bottom User Card */}
         <div className="sidebar-user-card">
           <div className="sidebar-user-meta">
-            <span className="sidebar-avatar" aria-hidden="true">{getArabicInitials(user.name)}</span>
+            <span className="sidebar-avatar" aria-hidden="true">{getUserInitials(user.name)}</span>
             {!collapsed && (
               <div className="sidebar-user-info">
                 <strong>{user.name}</strong>
-                <span>{getUserRoleLabel(user)}</span>
+                <span className="sidebar-user-role">
+                  <Icon name="shield" />
+                  <span>{getUserRoleLabel(user)}</span>
+                </span>
               </div>
             )}
           </div>

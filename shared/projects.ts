@@ -6,6 +6,16 @@ export interface Person {
   readonly isAdmin?: boolean
 }
 export type ProjectStatus = 'planned' | 'active' | 'completed' | 'archived'
+export interface ProjectMetrics {
+  photosCount: number
+  openObservationsCount: number
+  overdueObservationsCount: number
+  completedFormsCount: number
+  completedTemplatesCount: number
+  draftTemplatesCount: number
+  visitsCount: number
+  latestStageName: string | null
+}
 export interface ProjectRecord {
   id: string
   name: string
@@ -16,5 +26,6 @@ export interface ProjectRecord {
   supervisors: Person[]
   assigned: boolean
   canManage: boolean
+  metrics?: ProjectMetrics
 }
 export interface FileChoice { id: string; name: string; ownerId: string; ownerName: string }

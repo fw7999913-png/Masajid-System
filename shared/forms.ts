@@ -1,4 +1,4 @@
-// Wire contracts for Phase 6 Versioned Engineering Forms Engine (41 forms) & Customization.
+// Wire contracts for Engineering Forms Engine (41 V17 weighted forms) & Customization.
 import type { AttachmentRecord } from './field.ts'
 
 export type EngineeringFormCategoryCode =
@@ -6,6 +6,89 @@ export type EngineeringFormCategoryCode =
   | 'structure_masonry'
   | 'mep_insulation'
   | 'finishing'
+
+export type PortalStageNumber = 1 | 2 | 3 | 4 | 5 | 6
+
+export type V17FormLayout = 'standard' | 'zone_matrix'
+export type V17ItemType = 'check' | 'multi_day' | 'subfields'
+
+export interface V17FormItem {
+  readonly number: number
+  readonly text: string
+  readonly itemType: V17ItemType
+  readonly hasCheckbox: boolean
+  readonly noteTemplate?: string
+  readonly columns?: readonly string[]
+  readonly subRows?: readonly string[]
+  readonly entryRows?: number
+  readonly dayLabels?: readonly string[]
+  readonly flexibleDays?: boolean
+  readonly suggestedDays?: number
+}
+
+export interface V17FormSection {
+  readonly title: string
+  readonly items: readonly V17FormItem[]
+}
+
+export interface V17ZoneMatrix {
+  readonly matrixIndex: number
+  readonly columns: readonly string[]
+  readonly zones: readonly string[]
+}
+
+export interface V17FormTemplate {
+  readonly code: string
+  readonly fileName: string
+  readonly originalFolder: string
+  readonly subGroup: string
+  readonly portalStage: PortalStageNumber
+  readonly portalStageName: string
+  readonly weight: number
+  readonly title: string
+  readonly layout: V17FormLayout
+  readonly hasStageNumberField: boolean
+  readonly headerNotice: string | null
+  readonly sections?: readonly V17FormSection[]
+  readonly matrices?: readonly V17ZoneMatrix[]
+  readonly fixedNotes?: readonly string[]
+  readonly itemCount: number
+  readonly multiDayItemCount: number
+  readonly subfieldsItemCount: number
+}
+
+export interface V17DayEntry {
+  id: string
+  label: string
+  date: string
+  done: boolean
+}
+
+export interface V17ItemData {
+  checked: boolean
+  note: string
+  days?: V17DayEntry[]
+  /** Grid values keyed by `r{rowIdx}_c{colIdx}` */
+  subfields?: Record<string, string>
+}
+
+export interface V17MatrixData {
+  /** Keyed by `${zoneIdx}_${colIdx}` -> boolean for check columns or string for notes column */
+  cells: Record<string, boolean | string>
+}
+
+export interface V17FormPayload {
+  schemaVersion: 17
+  stageNumber?: string
+  visitDate?: string
+  projectCode?: string
+  supervisorName?: string
+  managerName?: string
+  items?: Record<string, V17ItemData>
+  matrices?: Record<string, V17MatrixData>
+  fixedNotesChecked?: boolean[]
+  photoDensity?: 12 | 16
+}
 
 export type FormFieldType =
   | 'status'
@@ -85,6 +168,13 @@ export interface FormTemplateSummary {
   latestSubmissionAt: string | null
   hiddenInProject: boolean
   hasCustomization: boolean
+  /** V17 weighted catalog metadata */
+  weight?: number
+  portalStage?: PortalStageNumber
+  portalStageName?: string
+  layout?: V17FormLayout
+  itemCount?: number
+  subGroup?: string
 }
 
 export interface FormTemplateDetail extends FormTemplateSummary {
@@ -109,6 +199,7 @@ export interface FormContextInstance {
 
 export interface FormSubmissionPayload {
   contexts: Record<string, FormContextInstance[]>
+  v17?: V17FormPayload
 }
 
 export interface FormSubmissionRecord {
@@ -155,6 +246,8 @@ export interface ProjectFormsCatalogResponse {
     updatedAt: string
     attachmentCount: number
     canEdit: boolean
+    completedItemsCount?: number
+    totalItemsCount?: number
   }>
   canManageCustomization: boolean
   isSystemAdmin: boolean

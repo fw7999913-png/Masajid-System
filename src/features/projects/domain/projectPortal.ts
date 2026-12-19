@@ -1,3 +1,8 @@
+import {
+  getV17FormWeight,
+  getV17PortalStage,
+  V17_TOTAL_WEIGHT,
+} from '../../../../shared/engineeringFormsCatalog'
 import type { EngineeringFormCategoryCode } from '../../../../shared/forms'
 import type { ProjectStatus } from '../../../../shared/projects'
 import type { Project } from './project'
@@ -25,14 +30,18 @@ export const CONSTRUCTION_STAGES: readonly ConstructionStageDefinition[] = [
 
 export interface WeightedFormTemplateLike {
   readonly id: string
+  readonly code?: string
   readonly formNumber?: number
   readonly categoryCode?: EngineeringFormCategoryCode
+  readonly portalStage?: ConstructionStageIndex
   readonly weight?: number
 }
 
 export interface FormSubmissionStageLike {
   readonly templateId: string
+  readonly templateCode?: string
   readonly status: 'draft' | 'completed'
+  readonly itemCompletionRatio?: number
 }
 
 export interface ProjectPortalSummary {
@@ -72,17 +81,25 @@ export function getStageDefinition(index: ConstructionStageIndex): ConstructionS
 }
 
 export function stageIndexForTemplate(template: {
+  code?: string
   formNumber?: number
   categoryCode?: EngineeringFormCategoryCode
+  portalStage?: ConstructionStageIndex
 }): ConstructionStageIndex {
+  if (template.portalStage && template.portalStage >= 1 && template.portalStage <= 6) {
+    return template.portalStage
+  }
+  const fromCatalog = getV17PortalStage(template.code)
+  if (fromCatalog) return fromCatalog
+
   const num = template.formNumber ?? 0
   if (num >= 41) return 6
-  if (num === 39 || num === 40) return 5
+  if (num === 40) return 5
   if (template.categoryCode === 'finishing') return 4
   if (template.categoryCode === 'mep_insulation') return 3
   if (template.categoryCode === 'structure_masonry') return 2
   if (template.categoryCode === 'prep_foundations') return 1
-  if (num >= 21) return 4
+  if (num >= 20) return 4
   if (num >= 15) return 3
   if (num >= 7) return 2
   return 1
@@ -106,8 +123,9 @@ export function resolveConstructionStageFromForms(
   let highest: ConstructionStageIndex = 1
   for (const sub of submissions) {
     const tpl = templateMap.get(sub.templateId)
-    if (!tpl) continue
-    const idx = stageIndexForTemplate(tpl)
+    const idx = tpl
+      ? stageIndexForTemplate(tpl)
+      : (getV17PortalStage(sub.templateCode) ?? 1)
     if (idx > highest) highest = idx
   }
   return highest
@@ -115,7 +133,7 @@ export function resolveConstructionStageFromForms(
 
 /**
  * Hybrid weighted completion calculator shared across Association Portal, Sidebar, and Project Home.
- * Each form template defaults to weight = 1 so future per-form weights work automatically without UI changes.
+ * Uses each form's real V17 engineering weight (total = 100%) with full support for manual supervisor override.
  */
 export function calculateHybridCompletion(options: {
   status: ProjectStatus | undefined
@@ -124,6 +142,8 @@ export function calculateHybridCompletion(options: {
   submissions?: readonly FormSubmissionStageLike[]
   completedTemplatesCount?: number
   draftTemplatesCount?: number
+  completedWeight?: number
+  draftWeight?: number
 }): { percent: number; mode: 'auto' | 'manual' } {
   if (typeof options.manualPercent === 'number' && !Number.isNaN(options.manualPercent)) {
     return {
@@ -138,39 +158,58 @@ export function calculateHybridCompletion(options: {
 
   if (options.templates && options.templates.length > 0 && options.submissions) {
     const completedIds = new Set<string>()
-    const draftIds = new Set<string>()
+    const draftRatioById = new Map<string, number>()
+
     for (const sub of options.submissions) {
-      if (sub.status === 'completed') completedIds.add(sub.templateId)
-      else draftIds.add(sub.templateId)
+      if (sub.status === 'completed') {
+        completedIds.add(sub.templateId)
+      } else {
+        const ratio =
+          typeof sub.itemCompletionRatio === 'number' && Number.isFinite(sub.itemCompletionRatio)
+            ? Math.max(0, Math.min(1, sub.itemCompletionRatio))
+            : 0.35
+        const prev = draftRatioById.get(sub.templateId) ?? 0
+        if (ratio > prev) draftRatioById.set(sub.templateId, ratio)
+      }
     }
 
     let totalWeight = 0
-    let completedWeight = 0
-    let draftOnlyWeight = 0
+    let earnedWeight = 0
     for (const tpl of options.templates) {
-      const w = typeof tpl.weight === 'number' && tpl.weight > 0 ? tpl.weight : 1
+      const catalogWeight = getV17FormWeight(tpl.code)
+      const w =
+        typeof tpl.weight === 'number' && tpl.weight > 0
+          ? tpl.weight
+          : catalogWeight > 0
+            ? catalogWeight
+            : 1
       totalWeight += w
       if (completedIds.has(tpl.id)) {
-        completedWeight += w
-      } else if (draftIds.has(tpl.id)) {
-        draftOnlyWeight += w
+        earnedWeight += w
+      } else if (draftRatioById.has(tpl.id)) {
+        earnedWeight += w * (draftRatioById.get(tpl.id) ?? 0)
       }
     }
 
-    const denom = totalWeight > 0 ? totalWeight : TOTAL_ENGINEERING_FORMS
-    if (completedWeight > 0) {
+    const denom = totalWeight > 0 ? totalWeight : V17_TOTAL_WEIGHT
+    if (earnedWeight > 0) {
       return {
-        percent: Math.min(99, Math.round((completedWeight / denom) * 100)),
-        mode: 'auto',
-      }
-    }
-    if (draftOnlyWeight > 0) {
-      return {
-        percent: Math.min(15, Math.round((draftOnlyWeight / denom) * 50)),
+        percent: Math.min(99, Math.max(1, Math.round((earnedWeight / denom) * 100))),
         mode: 'auto',
       }
     }
     return { percent: 0, mode: 'auto' }
+  }
+
+  // Server-aggregated V17 engineering weights from project metrics
+  const completedWeight = options.completedWeight ?? 0
+  const draftWeight = options.draftWeight ?? 0
+  if (completedWeight > 0 || draftWeight > 0) {
+    const weightedScore = completedWeight + draftWeight * 0.35
+    return {
+      percent: Math.min(99, Math.max(1, Math.round((weightedScore / V17_TOTAL_WEIGHT) * 100))),
+      mode: 'auto',
+    }
   }
 
   const completedCount = options.completedTemplatesCount ?? 0
@@ -225,6 +264,8 @@ export function deriveProjectPortalSummary(
     manualPercent: manualPercentOverride,
     completedTemplatesCount,
     draftTemplatesCount,
+    completedWeight: m?.completedWeight,
+    draftWeight: m?.draftWeight,
   })
 
   let stageBars: ConstructionStageIndex

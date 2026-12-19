@@ -16,6 +16,8 @@ export interface ProjectMetrics {
   visitsCount: number
   latestStageName: string | null
   highestStageIndex?: number | null
+  completedWeight?: number
+  draftWeight?: number
 }
 export interface ProjectRecord {
   id: string

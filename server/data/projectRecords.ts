@@ -1,14 +1,24 @@
 import type { PoolClient } from 'pg'
-import type { ProjectRecord } from '../../shared/projects.ts'
+import { getV17FormByCode } from '../../shared/engineeringFormsCatalog.ts'
+import type { ProjectMetrics, ProjectRecord } from '../../shared/projects.ts'
+
+type RawProjectRow = ProjectRecord & {
+  kind: string
+  primary_supervisor_id: string
+  completed_template_codes?: string[] | null
+  draft_template_codes?: string[] | null
+}
 
 // Each lateral result contributes at most one row to a project. Prefer the
 // viewer's linked mosque file, then the primary supervisor's file.
 export async function projectRecords(db: PoolClient, id: string | null) {
-  const result = await db.query<ProjectRecord & {kind: string; primary_supervisor_id: string}>(`
+  const result = await db.query<RawProjectRow>(`
     SELECT p.id,p.name,p.kind,p.primary_supervisor_id,p.kind AS type,p.status,
       coalesce(f.name,'') AS "mosqueName",coalesce(f.location,'') AS area,
       coalesce(team.people,'[]'::jsonb) AS supervisors,
       internal.member_of(p.id) AS assigned, internal.manages(p.id) AS "canManage",
+      frm.completed_template_codes,
+      frm.draft_template_codes,
       jsonb_build_object(
         'photosCount', coalesce(att.photos_count, 0),
         'openObservationsCount', coalesce(obs.open_count, 0),
@@ -60,10 +70,12 @@ export async function projectRecords(db: PoolClient, id: string | null) {
         count(*) FILTER (WHERE s.status='completed')::int AS completed_forms_count,
         count(DISTINCT s.template_id) FILTER (WHERE s.status='completed')::int AS completed_templates_count,
         count(DISTINCT s.template_id) FILTER (WHERE s.status='draft')::int AS draft_templates_count,
+        array_agg(DISTINCT s.template_code) FILTER (WHERE s.status='completed') AS completed_template_codes,
+        array_agg(DISTINCT s.template_code) FILTER (WHERE s.status='draft') AS draft_template_codes,
         max(
           CASE
             WHEN t.form_number >= 41 THEN 6
-            WHEN t.form_number IN (39, 40) THEN 5
+            WHEN t.form_number = 40 THEN 5
             WHEN t.category_code = 'finishing' THEN 4
             WHEN t.category_code = 'mep_insulation' THEN 3
             WHEN t.category_code = 'structure_masonry' THEN 2
@@ -87,5 +99,48 @@ export async function projectRecords(db: PoolClient, id: string | null) {
       WHERE v.project_id=p.id
     ) vis ON true
     WHERE ($1::uuid IS NULL OR p.id=$1) ORDER BY p.name,p.id`, [id])
-  return result.rows
+
+  return result.rows.map((row) => {
+    const completedCodes = new Set(row.completed_template_codes ?? [])
+    const draftCodes = new Set(row.draft_template_codes ?? [])
+    let completedWeight = 0
+    let draftWeight = 0
+    let highestStage = 0
+
+    for (const code of completedCodes) {
+      const form = getV17FormByCode(code)
+      if (form) {
+        completedWeight += form.weight
+        if (form.portalStage > highestStage) highestStage = form.portalStage
+      }
+    }
+    for (const code of draftCodes) {
+      const form = getV17FormByCode(code)
+      if (form) {
+        if (!completedCodes.has(code)) {
+          draftWeight += form.weight
+        }
+        if (form.portalStage > highestStage) highestStage = form.portalStage
+      }
+    }
+
+    const metrics: ProjectMetrics = {
+      ...(row.metrics ?? {
+        photosCount: 0,
+        openObservationsCount: 0,
+        overdueObservationsCount: 0,
+        completedFormsCount: 0,
+        completedTemplatesCount: 0,
+        draftTemplatesCount: 0,
+        visitsCount: 0,
+        latestStageName: null,
+      }),
+      completedWeight: Math.round(completedWeight * 100) / 100,
+      draftWeight: Math.round(draftWeight * 100) / 100,
+      highestStageIndex: highestStage > 0 ? highestStage : (row.metrics?.highestStageIndex ?? null),
+    }
+
+    const { completed_template_codes: _c, draft_template_codes: _d, ...cleanRow } = row
+    return { ...cleanRow, metrics }
+  })
 }

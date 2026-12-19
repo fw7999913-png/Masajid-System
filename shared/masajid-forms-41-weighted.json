@@ -1,0 +1,4820 @@
+{
+  "version": "V17-verbatim-weighted",
+  "organization": "جمعية عمارة بيوت الله",
+  "totalForms": 41,
+  "forms": [
+    {
+      "code": "F01",
+      "fileName": "الحفر والردم.docx",
+      "originalFolder": "1 - التجهيز والأساسات",
+      "subGroup": "01-تجهيز الموقع والحفر",
+      "portalStage": 1,
+      "portalStageName": "التجهيز والأساسات",
+      "weight": 2.5,
+      "title": "متابعة أعمال الحفر والردم",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "بنود المتابعة",
+          "items": [
+            {
+              "number": 1,
+              "text": "التأكد من عمل سور حماية حول المبنى من الزنك بارتفاع 2 م .",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 2,
+              "text": "التأكد من عمل لوحة باسم المشروع .",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 3,
+              "text": "منسوب حفر الأساسات من تحليل التربة",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "الميدة",
+                "المنارة",
+                "الخزان",
+                "البيارة"
+              ]
+            },
+            {
+              "number": 4,
+              "text": "اختبار صلاحية التربة المستخدمة للردم",
+              "itemType": "check",
+              "hasCheckbox": true,
+              "noteTemplate": "نتيجة الاختبار: ................"
+            },
+            {
+              "number": 5,
+              "text": "التأكد من ردم الطبقة الأولى.",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "سماكة الطبقة",
+                "غمرها بالماء",
+                "دك الطبقة"
+              ]
+            },
+            {
+              "number": 6,
+              "text": "التأكد من ردم الطبقة الثانية.",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "سماكة الطبقة",
+                "غمرها بالماء",
+                "دك الطبقة"
+              ]
+            },
+            {
+              "number": 7,
+              "text": "التأكد من ردم الطبقة الثالثة.",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "سماكة الطبقة",
+                "غمرها بالماء",
+                "دك الطبقة"
+              ]
+            },
+            {
+              "number": 8,
+              "text": "التأكد من ردم الطبقة الرابعة.",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "سماكة الطبقة",
+                "غمرها بالماء",
+                "دك الطبقة"
+              ]
+            },
+            {
+              "number": 9,
+              "text": "اختبار الدك",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "الطبقة الأولى",
+                "الطبقة الثانية",
+                "الطبقة الثالثة",
+                "الطبقة الرابعة"
+              ]
+            },
+            {
+              "number": 10,
+              "text": "حضور الاستشاري لاختبار الدك",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 10,
+      "multiDayItemCount": 0,
+      "subfieldsItemCount": 6
+    },
+    {
+      "code": "F02",
+      "fileName": "البيارات.docx",
+      "originalFolder": "1 - التجهيز والأساسات",
+      "subGroup": "02-المنشآت تحت منسوب الأرض والقواعد الخاصة",
+      "portalStage": 1,
+      "portalStageName": "التجهيز والأساسات",
+      "weight": 2,
+      "title": "متابعة أعمال البيارات",
+      "layout": "standard",
+      "hasStageNumberField": true,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "بنود المتابعة",
+          "items": [
+            {
+              "number": 1,
+              "text": "أبعاد البيارة",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "عدد البيارات",
+                "طول",
+                "عرض",
+                "عمق"
+              ],
+              "entryRows": 2
+            }
+          ]
+        },
+        {
+          "title": "أعمال الميدة والمباني",
+          "items": [
+            {
+              "number": 2,
+              "text": "استلام الحديد للميدة من قبل الاستشاري",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 3,
+              "text": "حضور الاستشاري لصب الميدة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 4,
+              "text": "التأكد من رش الميدة بالماء",
+              "itemType": "multi_day",
+              "hasCheckbox": true,
+              "flexibleDays": true
+            },
+            {
+              "number": 5,
+              "text": "المباني",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 6,
+              "text": "التأكد من رش المباني",
+              "itemType": "multi_day",
+              "hasCheckbox": true,
+              "flexibleDays": true
+            }
+          ]
+        },
+        {
+          "title": "أعمال الأعمدة",
+          "items": [
+            {
+              "number": 7,
+              "text": "استلام الحديد للأعمدة من قبل الاستشاري",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 8,
+              "text": "حضور الاستشاري لصب الأعمدة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 9,
+              "text": "التأكد من رش الأعمدة بالماء",
+              "itemType": "multi_day",
+              "hasCheckbox": true,
+              "flexibleDays": true
+            }
+          ]
+        },
+        {
+          "title": "أعمال السقف",
+          "items": [
+            {
+              "number": 10,
+              "text": "استلام الحديد لسقف من قبل الاستشاري",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 11,
+              "text": "حضور الاستشاري لصب السقف",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 12,
+              "text": "التأكد من رش السقف بالماء",
+              "itemType": "multi_day",
+              "hasCheckbox": true,
+              "flexibleDays": true
+            }
+          ]
+        },
+        {
+          "title": "اختبارات ومتابعة الخرسانة",
+          "items": [
+            {
+              "number": 13,
+              "text": "اختبار هبوط الميدة",
+              "itemType": "subfields",
+              "hasCheckbox": false,
+              "columns": [
+                "خلاط 1",
+                "خلاط 2",
+                "خلاط 3",
+                "خلاط 4"
+              ],
+              "subRows": [
+                "الميدة",
+                "الأعمدة",
+                "السقف"
+              ]
+            },
+            {
+              "number": 14,
+              "text": "نوع الخرسانة",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "الميدة",
+                "الأعمدة",
+                "السقف"
+              ]
+            },
+            {
+              "number": 15,
+              "text": "درجة حرارة الخرسانة",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "الميدة",
+                "الأعمدة",
+                "السقف"
+              ]
+            },
+            {
+              "number": 16,
+              "text": "درجة حرارة الجو وقت الصب",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "الميدة",
+                "الأعمدة",
+                "السقف"
+              ]
+            },
+            {
+              "number": 17,
+              "text": "التأكد من استخدام الهزاز",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "الميدة",
+                "الأعمدة",
+                "السقف"
+              ]
+            }
+          ]
+        }
+      ],
+      "itemCount": 17,
+      "multiDayItemCount": 4,
+      "subfieldsItemCount": 6
+    },
+    {
+      "code": "F03",
+      "fileName": "الخزان.docx",
+      "originalFolder": "1 - التجهيز والأساسات",
+      "subGroup": "02-المنشآت تحت منسوب الأرض والقواعد الخاصة",
+      "portalStage": 1,
+      "portalStageName": "التجهيز والأساسات",
+      "weight": 3.5,
+      "title": "متابعة أعمال الخزان",
+      "layout": "standard",
+      "hasStageNumberField": true,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "بنود المتابعة",
+          "items": [
+            {
+              "number": 1,
+              "text": "أبعاد الخزان",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "عدد الخزانات",
+                "طول",
+                "عرض",
+                "عمق"
+              ],
+              "entryRows": 3
+            }
+          ]
+        },
+        {
+          "title": "صبة النظافة والمباني واللياسة والعزل",
+          "items": [
+            {
+              "number": 2,
+              "text": "صبة النظافة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 3,
+              "text": "المباني",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 4,
+              "text": "التأكد من رش المباني بالماء",
+              "itemType": "multi_day",
+              "hasCheckbox": true,
+              "flexibleDays": true
+            },
+            {
+              "number": 5,
+              "text": "الطرطشة  بعد المباني بنسبة 450 كجم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 6,
+              "text": "اللياسة بعد المباني مع مواد مقاومة الرطوبة (السيكا)",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 7,
+              "text": "أساس البريمر",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 8,
+              "text": "التأكد من عزل البتومين",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 9,
+              "text": "التأكد من العزل المائي طبقتين 4 ملم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 10,
+              "text": "أعمال العزل للخزان",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        },
+        {
+          "title": "تجهيزات الخزان قبل الصب",
+          "items": [
+            {
+              "number": 11,
+              "text": "الكرفتات",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 12,
+              "text": "الوتر ستوب بين الأرضية والحوائط",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 13,
+              "text": "التأكد من تركيب الوتر ستوب",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 14,
+              "text": "التأكد من تربيط الحديد",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 15,
+              "text": "استلام الاستشاري لأعمال النجارة والحديد قبل الصب",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 16,
+              "text": "استلام حديد الخزان من قبل الاستشاري",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        },
+        {
+          "title": "متابعة صب الخزان",
+          "items": [
+            {
+              "number": 17,
+              "text": "حضور الاستشاري لصب الخزان",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 18,
+              "text": "التأكد من رش الخزان بالماء",
+              "itemType": "multi_day",
+              "hasCheckbox": true,
+              "flexibleDays": true
+            }
+          ]
+        },
+        {
+          "title": "أعمال السقف",
+          "items": [
+            {
+              "number": 19,
+              "text": "استلام حديد السقف من قبل الاستشاري",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 20,
+              "text": "حضور الاستشاري لصب السقف",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 21,
+              "text": "التأكد من رش السقف بالماء",
+              "itemType": "multi_day",
+              "hasCheckbox": true,
+              "flexibleDays": true
+            }
+          ]
+        },
+        {
+          "title": "اختبارات ومتابعة الصب",
+          "items": [
+            {
+              "number": 22,
+              "text": "اختبار الهبوط",
+              "itemType": "subfields",
+              "hasCheckbox": false,
+              "columns": [
+                "خلاط 1",
+                "خلاط 2",
+                "خلاط 3",
+                "خلاط 4"
+              ],
+              "subRows": [
+                "الميدة",
+                "الأعمدة",
+                "السقف"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "نوع الخرسانة ومتابعة أعمال الصب",
+          "items": [
+            {
+              "number": 23,
+              "text": "نوع الخرسانة",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "الميدة",
+                "الأعمدة",
+                "السقف"
+              ]
+            },
+            {
+              "number": 24,
+              "text": "درجة حرارة الخرسانة",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "الميدة",
+                "الأعمدة",
+                "السقف"
+              ]
+            },
+            {
+              "number": 25,
+              "text": "درجة حرارة الجو وقت الصب",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "الميدة",
+                "الأعمدة",
+                "السقف"
+              ]
+            },
+            {
+              "number": 26,
+              "text": "التأكد من استخدام الهزاز",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "الميدة",
+                "الأعمدة",
+                "السقف"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "اللياسة والعزل والتجهيزات النهائية",
+          "items": [
+            {
+              "number": 27,
+              "text": "الطرطشة بنسبة 450 كجم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 28,
+              "text": "اللياسة بعد الصب",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 29,
+              "text": "التأكد من عزل الإيبوكسي بعد اللياسة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 30,
+              "text": "تأسيس سباكة التغذية الهويات",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 31,
+              "text": "ضمان أعمال العزل",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 32,
+              "text": "غطاء ألمنيوم  للخزان",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 32,
+      "multiDayItemCount": 3,
+      "subfieldsItemCount": 6
+    },
+    {
+      "code": "F04",
+      "fileName": "صبة النظافة والقواعد – المنارة.docx",
+      "originalFolder": "1 - التجهيز والأساسات",
+      "subGroup": "02-المنشآت تحت منسوب الأرض والقواعد الخاصة",
+      "portalStage": 1,
+      "portalStageName": "التجهيز والأساسات",
+      "weight": 3,
+      "title": "متابعة أعمال صبة القواعد المنارة",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "أعمال صبة النظافة",
+          "items": [
+            {
+              "number": 1,
+              "text": "استخدام فرش البلاستيك",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 2,
+              "text": "صبة العادية (النظافة) سماكة الصبة 10 سم 250 قوة الأسمنت",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        },
+        {
+          "title": "أعمال القواعد",
+          "items": [
+            {
+              "number": 3,
+              "text": "التحقق من ميول ونظافة التخشيبة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 4,
+              "text": "التأكد من تدعيم التخشيبة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 5,
+              "text": "التأكد من استخدام البسكويت",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 6,
+              "text": "توقيع أماكن العمود",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 7,
+              "text": "استلام الاستشاري الأعمال قبل الصب",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 8,
+              "text": "مدة صب القواعد",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "تم التنفيذ خلال مدة السماح"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "مواصفات الخرسانة ومتابعة الصب",
+          "items": [
+            {
+              "number": 9,
+              "text": "قوة الخرسانة",
+              "itemType": "check",
+              "hasCheckbox": true,
+              "noteTemplate": "القيمة المسجلة: ................"
+            },
+            {
+              "number": 10,
+              "text": "درجة حرارة الجو وقت الصب",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 11,
+              "text": "اختبار الهبوط",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "خلاط 1",
+                "خلاط 2",
+                "خلاط 3",
+                "خلاط 4"
+              ]
+            },
+            {
+              "number": 12,
+              "text": "درجة حرارة الخرسانة",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "خلاط 1",
+                "خلاط 2",
+                "خلاط 3",
+                "خلاط 4"
+              ]
+            },
+            {
+              "number": 13,
+              "text": "إشراف الاستشاري أثناء الصب",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 14,
+              "text": "تاريخ مراحل الصب",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "المرحلة 1",
+                "المرحلة 2",
+                "المرحلة 3"
+              ]
+            },
+            {
+              "number": 15,
+              "text": "التأكد من استخدام الهزاز",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        },
+        {
+          "title": "أعمال ما بعد الصب",
+          "items": [
+            {
+              "number": 16,
+              "text": "التأكد من رش الماء بعد فك الخشب",
+              "itemType": "multi_day",
+              "hasCheckbox": true,
+              "flexibleDays": true
+            },
+            {
+              "number": 17,
+              "text": "متابعة التعشيش بعد فك الخشب",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 18,
+              "text": "التأكد من العزل بالبتومين",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 18,
+      "multiDayItemCount": 1,
+      "subfieldsItemCount": 4
+    },
+    {
+      "code": "F05",
+      "fileName": "الردم بعد صب القواعد.docx",
+      "originalFolder": "1 - التجهيز والأساسات",
+      "subGroup": "03-الميدات وصبة النظافة والردم",
+      "portalStage": 1,
+      "portalStageName": "التجهيز والأساسات",
+      "weight": 2,
+      "title": "متابعة أعمال الردم بعد صب القواعد",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "بنود المتابعة",
+          "items": [
+            {
+              "number": 1,
+              "text": "اختبار صلاحية التربة المستخدمة للردم",
+              "itemType": "check",
+              "hasCheckbox": true,
+              "noteTemplate": "نتيجة الاختبار: ................"
+            },
+            {
+              "number": 2,
+              "text": "التأكد من ردم الطبقة الأولى",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "سماكة الطبقة",
+                "غمرها بالماء",
+                "دك الطبقة"
+              ]
+            },
+            {
+              "number": 3,
+              "text": "التأكد من ردم الطبقة الثانية",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "سماكة الطبقة",
+                "غمرها بالماء",
+                "دك الطبقة"
+              ]
+            },
+            {
+              "number": 4,
+              "text": "التأكد من ردم الطبقة الثالثة",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "سماكة الطبقة",
+                "غمرها بالماء",
+                "دك الطبقة"
+              ]
+            },
+            {
+              "number": 5,
+              "text": "التأكد من ردم الطبقة الرابعة",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "سماكة الطبقة",
+                "غمرها بالماء",
+                "دك الطبقة"
+              ]
+            },
+            {
+              "number": 6,
+              "text": "اختبار الدك",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "الطبقة الأولى",
+                "الطبقة الثانية",
+                "الطبقة الثالثة",
+                "الطبقة الرابعة"
+              ]
+            },
+            {
+              "number": 7,
+              "text": "حضور الاستشاري لاختبار الدك",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 7,
+      "multiDayItemCount": 0,
+      "subfieldsItemCount": 5
+    },
+    {
+      "code": "F06",
+      "fileName": "الميدة وصبة النظافة.docx",
+      "originalFolder": "1 - التجهيز والأساسات",
+      "subGroup": "03-الميدات وصبة النظافة والردم",
+      "portalStage": 1,
+      "portalStageName": "التجهيز والأساسات",
+      "weight": 5,
+      "title": "متابعة أعمال الميدة وصبة النظافة قبل وبعد الميدة",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "صبة النظافة أسفل الميدة",
+          "items": [
+            {
+              "number": 1,
+              "text": "التأكد من استخدام البلاستيك 250 أسفل صبة النظافة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 2,
+              "text": "صبة نظافة أسفل الميدة بسماكة 10 سم\nخرسانة عادية 250م مكعب",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 3,
+              "text": "التأكد من رش الماء بعد صبة النظافة",
+              "itemType": "multi_day",
+              "hasCheckbox": true,
+              "dayLabels": [
+                "اليوم الأول",
+                "الثاني",
+                "الثالث",
+                "الرابع",
+                "الخامس"
+              ],
+              "flexibleDays": true
+            }
+          ]
+        },
+        {
+          "title": "تجهيزات الميدة والتأسيسات",
+          "items": [
+            {
+              "number": 4,
+              "text": "كرسي الميدة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 5,
+              "text": "التأكد من تأسيس تصريف السيول في صبة الميدة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 6,
+              "text": "التأكد من تأسيس الصرف الصحي في صبة الميدة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 7,
+              "text": "التأكد من تأسيس تصريف مياه التكييف في صبة الميدة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 8,
+              "text": "التأكد من تأسيس الكيابل + التأريض في صبة الميدة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 9,
+              "text": "التحقق من مناسبة طول الأشاير بعد صبة الميدة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 10,
+              "text": "التحقق من استمرار الكانات على الأشاير بعد الميدة",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        },
+        {
+          "title": "النجارة والحديد ومتابعة الصب",
+          "items": [
+            {
+              "number": 11,
+              "text": "التأكد من تدعيم التخشيبة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 12,
+              "text": "التأكد من استخدام البسكويت",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 13,
+              "text": "التحقق من استقامة الميدة (استخدام الميزان)",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 14,
+              "text": "استلام الاستشاري لأعمال النجارة والحديد قبل الصب",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 15,
+              "text": "إشراف الاستشاري أثناء الصب",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 16,
+              "text": "مدة الصب",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "بداية الصب",
+                "نهاية الصب"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "اختبارات الخرسانة ومتابعة الميدة",
+          "items": [
+            {
+              "number": 17,
+              "text": "اختبار الهبوط",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "خلاط 1",
+                "خلاط 2",
+                "خلاط 3",
+                "خلاط 4"
+              ]
+            },
+            {
+              "number": 18,
+              "text": "درجة حرارة الخرسانة",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "خلاط 1",
+                "خلاط 2",
+                "خلاط 3",
+                "خلاط 4"
+              ]
+            },
+            {
+              "number": 19,
+              "text": "قوة الخرسانة 350 مقاومة للرطوبة",
+              "itemType": "check",
+              "hasCheckbox": true,
+              "noteTemplate": "القيمة المسجلة: ................"
+            },
+            {
+              "number": 20,
+              "text": "التأكد من رش الماء بعد الميدة",
+              "itemType": "multi_day",
+              "hasCheckbox": true,
+              "dayLabels": [
+                "اليوم الأول",
+                "الثاني",
+                "الثالث",
+                "الرابع",
+                "الخامس"
+              ],
+              "flexibleDays": true
+            },
+            {
+              "number": 21,
+              "text": "التأكد من استخدام الهزاز",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        },
+        {
+          "title": "العزل والردم",
+          "items": [
+            {
+              "number": 22,
+              "text": "التأكد من عزل المناطق المعرضة للردم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 23,
+              "text": "التأكد من ردم الطبقة الأولى للميدة",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "سماكة الطبقة",
+                "غمرها بالماء",
+                "دك الطبقة"
+              ]
+            },
+            {
+              "number": 24,
+              "text": "التأكد من ردم الطبقة الثانية مع ترك 10سم لصبة النظافة",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "سماكة الطبقة",
+                "غمرها بالماء",
+                "دك الطبقة"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "تجهيزات صبة النظافة والتأسيسات",
+          "items": [
+            {
+              "number": 25,
+              "text": "التأكد من رش المبيدات قبل صبة النظافة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 26,
+              "text": "التأكد من فرش البلاستيك  250 أسفل صبة النظافة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 27,
+              "text": "التأكد من تأسيس تصريف السيول في صبة النظافة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 28,
+              "text": "التأكد من تأسيس الصرف الصحي في  صبة النظافة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 29,
+              "text": "التأكد من تأسيس تصريف مياه التكييف في صبة النظافة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 30,
+              "text": "التأكد من تأسيس الكيابل في صبة النظافة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 31,
+              "text": "التأكد من وضع الشبك الحديد",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 32,
+              "text": "استلام الاستشاري لأعمال النجارة والحديد قبل الصب",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 33,
+              "text": "إشراف الاستشاري أثناء الصب",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 33,
+      "multiDayItemCount": 2,
+      "subfieldsItemCount": 5
+    },
+    {
+      "code": "F07",
+      "fileName": "إنشاء المنارة.docx",
+      "originalFolder": "2 - الهيكل الإنشائي والمباني",
+      "subGroup": "04-الهيكل الخرساني والمنارة",
+      "portalStage": 2,
+      "portalStageName": "الهيكل والعظم",
+      "weight": 4,
+      "title": "متابعة أعمال المنارة",
+      "layout": "standard",
+      "hasStageNumberField": true,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "تجهيزات المنارة قبل الصب",
+          "items": [
+            {
+              "number": 1,
+              "text": "التأكد من تربيط الحديد",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 2,
+              "text": "الرجوع 5 سم بين الكمر الرابط لقص الليزر",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 3,
+              "text": "التأكد من استخدام البسكويت",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 4,
+              "text": "التأكد من استخدام الحبل (البلبل)",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 5,
+              "text": "التأكد من تدعيم التخشيبة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 6,
+              "text": "التحقق من مناسبة طول الأشاير بعد الصب",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 7,
+              "text": "قوة الخرسانة 400م أسمنت",
+              "itemType": "check",
+              "hasCheckbox": true,
+              "noteTemplate": "القيمة المسجلة: ................"
+            },
+            {
+              "number": 8,
+              "text": "استلام الاستشاري لأعمال النجارة والحديد قبل الصب",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 9,
+              "text": "التأكد من تأسيس نقاط الصوتيات والكهرباء",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        },
+        {
+          "title": "اختبارات ومتابعة الصب",
+          "items": [
+            {
+              "number": 10,
+              "text": "درجة حرارة الجو وقت الصب",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 11,
+              "text": "اختبار الهبوط",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "خلاط 1",
+                "خلاط 2",
+                "خلاط 3",
+                "خلاط 4",
+                "خلاط 5"
+              ]
+            },
+            {
+              "number": 12,
+              "text": "درجة حرارة الخرسانة",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "خلاط 1",
+                "خلاط 2",
+                "خلاط 3",
+                "خلاط 4",
+                "خلاط 5"
+              ]
+            },
+            {
+              "number": 13,
+              "text": "مدة الصب",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "بداية الصب",
+                "نهاية الصب"
+              ]
+            },
+            {
+              "number": 14,
+              "text": "التأكد من استخدام الهزاز",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 15,
+              "text": "إشراف الاستشاري أثناء الصب",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        },
+        {
+          "title": "أعمال ما بعد الصب",
+          "items": [
+            {
+              "number": 16,
+              "text": "التأكد من استخدام الخيش",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 17,
+              "text": "التأكد من رش الماء بعد فك الخشب",
+              "itemType": "multi_day",
+              "hasCheckbox": true,
+              "flexibleDays": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 17,
+      "multiDayItemCount": 1,
+      "subfieldsItemCount": 3
+    },
+    {
+      "code": "F08",
+      "fileName": "الأعمدة.docx",
+      "originalFolder": "2 - الهيكل الإنشائي والمباني",
+      "subGroup": "04-الهيكل الخرساني والمنارة",
+      "portalStage": 2,
+      "portalStageName": "الهيكل والعظم",
+      "weight": 4.5,
+      "title": "متابعة أعمال الأعمدة",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "التسليح والتخشيبة والتأسيسات",
+          "items": [
+            {
+              "number": 1,
+              "text": "التأكد من تربيط الحديد",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 2,
+              "text": "التحقق من مناسبة عدد الكانات",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 3,
+              "text": "التأكد من تكثيف عدد الكانات في المتر الأول",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 4,
+              "text": "التأكد من استخدام الحبل (البلبل)",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 5,
+              "text": "التأكد من تدعيم التخشيبة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 6,
+              "text": "التحقق من نظافة التخشيبة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 7,
+              "text": "التأكد من استخدام البسكويت",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 8,
+              "text": "التحقق من مناسبة طول الأشاير بعد مستوى السقف",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 9,
+              "text": "التأكد من تأسيس نقاط الصوتيات والكهرباء في الأعمدة الرئيسية",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 10,
+              "text": "استلام الاستشاري لأعمال النجارة والحديد قبل الصب",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        },
+        {
+          "title": "مواصفات الخرسانة ومتابعة الصب",
+          "items": [
+            {
+              "number": 11,
+              "text": "قوة الخرسانة 400م مكعب",
+              "itemType": "check",
+              "hasCheckbox": true,
+              "noteTemplate": "القيمة المسجلة: ................"
+            },
+            {
+              "number": 12,
+              "text": "درجة حرارة الجو وقت الصب",
+              "itemType": "check",
+              "hasCheckbox": true,
+              "noteTemplate": "القراءة: .......... °C"
+            },
+            {
+              "number": 13,
+              "text": "اختبار الهبوط",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "خلاط 1",
+                "خلاط 2",
+                "خلاط 3",
+                "خلاط 4"
+              ]
+            },
+            {
+              "number": 14,
+              "text": "درجة حرارة الخرسانة",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "خلاط 1",
+                "خلاط 2",
+                "خلاط 3",
+                "خلاط 4"
+              ]
+            },
+            {
+              "number": 15,
+              "text": "مدة الصب",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "بداية الصب",
+                "نهاية الصب"
+              ]
+            },
+            {
+              "number": 16,
+              "text": "التأكد من استخدام الهزاز",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 17,
+              "text": "إشراف الاستشاري أثناء الصب",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        },
+        {
+          "title": "أعمال ما بعد الصب",
+          "items": [
+            {
+              "number": 18,
+              "text": "التأكد من استخدام الخياش حول الأعمدة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 19,
+              "text": "التأكد من رش الماء بعد فك الخشب",
+              "itemType": "multi_day",
+              "hasCheckbox": true,
+              "dayLabels": [
+                "الأول",
+                "الثاني",
+                "الثالث",
+                "الرابع",
+                "الخامس",
+                "السادس",
+                "السابع"
+              ],
+              "flexibleDays": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 19,
+      "multiDayItemCount": 1,
+      "subfieldsItemCount": 3
+    },
+    {
+      "code": "F09",
+      "fileName": "التسليح والتخشيبة والصب.docx",
+      "originalFolder": "2 - الهيكل الإنشائي والمباني",
+      "subGroup": "04-الهيكل الخرساني والمنارة",
+      "portalStage": 2,
+      "portalStageName": "الهيكل والعظم",
+      "weight": 3,
+      "title": "متابعة أعمال التسليح والتخشيبة والصب",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "أعمال التسليح والتخشيبة",
+          "items": [
+            {
+              "number": 1,
+              "text": "التأكد من تدعيم التخشيبة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 2,
+              "text": "التأكد من تربيط الحديد",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 3,
+              "text": "مناسبة عدد الكانات",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "الميدة",
+                "المنارة",
+                "الخزان",
+                "البيارة"
+              ]
+            },
+            {
+              "number": 4,
+              "text": "استخدام البسكويت",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "الميدة",
+                "المنارة",
+                "الخزان",
+                "البيارة"
+              ]
+            },
+            {
+              "number": 5,
+              "text": "التأكد من تمديد الخدمات",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        },
+        {
+          "title": "أعمال الخرسانة والصب",
+          "items": [
+            {
+              "number": 6,
+              "text": "قوة الخرسانة 350 م مكعب",
+              "itemType": "check",
+              "hasCheckbox": true,
+              "noteTemplate": "القيمة المسجلة: ................"
+            },
+            {
+              "number": 7,
+              "text": "درجة حرارة الجو وقت الصب",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 8,
+              "text": "مدة الصب",
+              "itemType": "check",
+              "hasCheckbox": true,
+              "noteTemplate": "البداية: ........  النهاية: ........"
+            },
+            {
+              "number": 9,
+              "text": "اختبار الهبوط",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "خلاط 1",
+                "خلاط 2"
+              ]
+            }
+          ]
+        }
+      ],
+      "itemCount": 9,
+      "multiDayItemCount": 0,
+      "subfieldsItemCount": 3
+    },
+    {
+      "code": "F10",
+      "fileName": "السقف.docx",
+      "originalFolder": "2 - الهيكل الإنشائي والمباني",
+      "subGroup": "04-الهيكل الخرساني والمنارة",
+      "portalStage": 2,
+      "portalStageName": "الهيكل والعظم",
+      "weight": 5.5,
+      "title": "متابعة أعمال السقف",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "الشدة والتسليح والتأسيسات",
+          "items": [
+            {
+              "number": 1,
+              "text": "التأكد من تدعيم شدة السقف",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 2,
+              "text": "التحقق من نظافة التخشيبة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 3,
+              "text": "التأكد من تربيط الحديد",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 4,
+              "text": "التأكد من استخدام البسكويت",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 5,
+              "text": "التحقق من مناسبة ارتفاع أشاير الأعمدة بعد السقف",
+              "itemType": "check",
+              "hasCheckbox": true,
+              "noteTemplate": "القياس الفعلي: ................"
+            },
+            {
+              "number": 6,
+              "text": "التحقق من وجود كانة لربط أشاير الأعمدة على ارتفاع 10 سم بعد السقف",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 7,
+              "text": "التأكد من تمديد الخدمات",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "تصريف الأمطار",
+                "الصحية",
+                "مياه",
+                "الكهرباء",
+                "التكييف"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "مواصفات الخرسانة",
+          "items": [
+            {
+              "number": 8,
+              "text": "قوة الخرسانة350 ك مع عدم إضافة ماء مع الخرسانة",
+              "itemType": "check",
+              "hasCheckbox": true,
+              "noteTemplate": "القيمة المسجلة: ................"
+            },
+            {
+              "number": 9,
+              "text": "التأكد من إضافة مادة لزيادة زمن الشك لساعتين للخرسانة",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        },
+        {
+          "title": "اختبارات ومتابعة الصب",
+          "items": [
+            {
+              "number": 10,
+              "text": "درجة حرارة الجو وقت الصب",
+              "itemType": "check",
+              "hasCheckbox": true,
+              "noteTemplate": "القراءة: .......... °C"
+            },
+            {
+              "number": 11,
+              "text": "اختبار الهبوط",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "خلاط 1",
+                "خلاط 2",
+                "خلاط 3",
+                "خلاط 4"
+              ]
+            },
+            {
+              "number": 12,
+              "text": "درجة حرارة الخرسانة",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "خلاط 1",
+                "خلاط 2",
+                "خلاط 3",
+                "خلاط 4"
+              ]
+            },
+            {
+              "number": 13,
+              "text": "مدة الصب",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "بداية الصب",
+                "نهاية الصب"
+              ]
+            },
+            {
+              "number": 14,
+              "text": "التأكد من استخدام الهزاز",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        },
+        {
+          "title": "الكمرة المقلوبة وأعمال السطح",
+          "items": [
+            {
+              "number": 15,
+              "text": "كمرة مقلوبة على محيط كامل المسجد",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 16,
+              "text": "الرجوع 5 سم لقص الليزر في الكمرة المقلوبة وبلاطة السقف",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 17,
+              "text": "التأكد من وضع حواجز رمل وغمر السطح  بالماء",
+              "itemType": "multi_day",
+              "hasCheckbox": true,
+              "flexibleDays": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 17,
+      "multiDayItemCount": 1,
+      "subfieldsItemCount": 4
+    },
+    {
+      "code": "F11",
+      "fileName": "كمرة الربط فوق الشبابيك.docx",
+      "originalFolder": "2 - الهيكل الإنشائي والمباني",
+      "subGroup": "04-الهيكل الخرساني والمنارة",
+      "portalStage": 2,
+      "portalStageName": "الهيكل والعظم",
+      "weight": 2,
+      "title": "متابعة أعمال كمرة الربط بين الأعمدة فوق مستوى الشبابيك",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "التخشيبة والتسليح والتأسيسات",
+          "items": [
+            {
+              "number": 1,
+              "text": "التأكد من تدعيم التخشيبة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 2,
+              "text": "التأكد من تربيط الحديد",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 3,
+              "text": "التحقق من مناسبة عدد الكانات",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 4,
+              "text": "التأكد من استخدام البسكويت",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 5,
+              "text": "التأكد من تمديد الخدمات",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "تصريف الأمطار",
+                "الصحية",
+                "مياه",
+                "الكهرباء",
+                "التكييف"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "مواصفات الخرسانة ومتابعة الصب",
+          "items": [
+            {
+              "number": 6,
+              "text": "قوة الخرسانة 350 م مكعب",
+              "itemType": "check",
+              "hasCheckbox": true,
+              "noteTemplate": "القيمة المسجلة: ................"
+            },
+            {
+              "number": 7,
+              "text": "درجة حرارة الجو وقت الصب",
+              "itemType": "check",
+              "hasCheckbox": true,
+              "noteTemplate": "القراءة: .......... °C"
+            },
+            {
+              "number": 8,
+              "text": "اختبار الهبوط",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "خلاط 1",
+                "خلاط 2",
+                "خلاط 3",
+                "خلاط 4"
+              ]
+            },
+            {
+              "number": 9,
+              "text": "مدة الصب",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "بداية الصب",
+                "نهاية الصب"
+              ]
+            },
+            {
+              "number": 10,
+              "text": "درجة حرارة الخرسانة",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "خلاط 1",
+                "خلاط 2",
+                "خلاط 3",
+                "خلاط 4"
+              ]
+            },
+            {
+              "number": 11,
+              "text": "التأكد من استخدام الهزاز",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 12,
+              "text": "حضور الاستشاري لعملية الصب",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 13,
+              "text": "التأكد من رش الماء بعد فك التخشيبة",
+              "itemType": "multi_day",
+              "hasCheckbox": true,
+              "flexibleDays": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 13,
+      "multiDayItemCount": 1,
+      "subfieldsItemCount": 4
+    },
+    {
+      "code": "F12",
+      "fileName": "أعمال البناء – مسجد الحمراء.docx",
+      "originalFolder": "2 - الهيكل الإنشائي والمباني",
+      "subGroup": "05-مباني المسجد والطبانة والأعمال المكملة",
+      "portalStage": 2,
+      "portalStageName": "الهيكل والعظم",
+      "weight": 2,
+      "title": "متابعة أعمال البناء",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "بنود المتابعة",
+          "items": [
+            {
+              "number": 1,
+              "text": "التأكد من إغلاق الأبواب الجانبية",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 2,
+              "text": "التأكد من بناء جدار بجانبي المدخل الرئيسي",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 3,
+              "text": "التأكد من بناء جدار فوق دورات مياه الرجال",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 4,
+              "text": "التأكد من إغلاق باب الإمام والصوتيات والفاصل بين مصلى الرجال والنساء والمحراب  ,وسترة المحراب",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 5,
+              "text": "توريد وتنفيذ طبانة أعلى البلوك في السطح  20سم في 20 سم   حديد 2* 2  حديد 12 مل والكانات كل 20 سم  مع زرع شارات 20*40*70حديد 14 مل 3*2 حديد 14 مل كل أربعة أمتار لتثبيت الطبانة بالسقف وكمر مقلوب أعلى مدخل المسجد",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 5,
+      "multiDayItemCount": 0,
+      "subfieldsItemCount": 0
+    },
+    {
+      "code": "F13",
+      "fileName": "الطبانة.docx",
+      "originalFolder": "2 - الهيكل الإنشائي والمباني",
+      "subGroup": "05-مباني المسجد والطبانة والأعمال المكملة",
+      "portalStage": 2,
+      "portalStageName": "الهيكل والعظم",
+      "weight": 2,
+      "title": "متابعة أعمال الطبانة",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "التخشيبة والتسليح والتأسيسات",
+          "items": [
+            {
+              "number": 1,
+              "text": "التأكد من تدعيم التخشيبة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 2,
+              "text": "التأكد من تربيط الحديد",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 3,
+              "text": "التحقق من مناسبة عدد الكانات",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 4,
+              "text": "التأكد من استخدام البسكويت",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 5,
+              "text": "التأكد من تمديد الخدمات",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "تصريف الأمطار",
+                "الصحية",
+                "الكهرباء",
+                "التكييف"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "مواصفات الخرسانة ومتابعة الصب",
+          "items": [
+            {
+              "number": 6,
+              "text": "قوة الخرسانة 350 ك",
+              "itemType": "check",
+              "hasCheckbox": true,
+              "noteTemplate": "القيمة المسجلة: ................"
+            },
+            {
+              "number": 7,
+              "text": "درجة حرارة الجو وقت الصب",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 8,
+              "text": "اختبار الهبوط",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "خلاط 1",
+                "خلاط 2",
+                "خلاط 3",
+                "خلاط 4"
+              ]
+            },
+            {
+              "number": 9,
+              "text": "درجة حرارة الخرسانة",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "خلاط 1",
+                "خلاط 2",
+                "خلاط 3",
+                "خلاط 4"
+              ]
+            },
+            {
+              "number": 10,
+              "text": "مدة الصب",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "بداية الصب",
+                "نهاية الصب"
+              ]
+            },
+            {
+              "number": 11,
+              "text": "التأكد من استخدام الهزاز",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 12,
+              "text": "حضور الاستشاري أثناء الصب",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 13,
+              "text": "التأكد من رش الماء بعد فك التخشيبة",
+              "itemType": "multi_day",
+              "hasCheckbox": true,
+              "flexibleDays": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 13,
+      "multiDayItemCount": 1,
+      "subfieldsItemCount": 4
+    },
+    {
+      "code": "F14",
+      "fileName": "مباني المسجد والسترة.docx",
+      "originalFolder": "2 - الهيكل الإنشائي والمباني",
+      "subGroup": "05-مباني المسجد والطبانة والأعمال المكملة",
+      "portalStage": 2,
+      "portalStageName": "الهيكل والعظم",
+      "weight": 3,
+      "title": "متابعة أعمال مباني المسجد والسترة",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "بنود المتابعة",
+          "items": [
+            {
+              "number": 1,
+              "text": "قوة المونة 400 كيلو جرام/م3",
+              "itemType": "check",
+              "hasCheckbox": true,
+              "noteTemplate": "القيمة المسجلة: ................"
+            },
+            {
+              "number": 2,
+              "text": "سماكة المونة 12 مم",
+              "itemType": "check",
+              "hasCheckbox": true,
+              "noteTemplate": "القياس الفعلي: ................"
+            },
+            {
+              "number": 3,
+              "text": "سماكة الجدار الخارجي 35 سم",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "بلوك سماكة 10 سم",
+                "العزل الحراري 5 سم",
+                "بلوك سماكة 20 سم"
+              ]
+            },
+            {
+              "number": 4,
+              "text": "سماكة الجدران الداخلية 20 سم",
+              "itemType": "check",
+              "hasCheckbox": true,
+              "noteTemplate": "القياس الفعلي: ................"
+            },
+            {
+              "number": 5,
+              "text": "زاوية حديد بين الأعمدة كل ثلاث مداميك مع شبك حديد",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 6,
+              "text": "التأكد من تمديد الخدمات في المباني",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "تصريف الأمطار",
+                "الصحية",
+                "مياه",
+                "الكهرباء",
+                "التكييف"
+              ]
+            },
+            {
+              "number": 7,
+              "text": "إطار حول الخرسانة المسلحة حول النوافذ والأبواب",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 8,
+              "text": "التأكد من رش الجدران بعد البناء",
+              "itemType": "multi_day",
+              "hasCheckbox": true,
+              "flexibleDays": true
+            }
+          ]
+        },
+        {
+          "title": "أعمال السترة",
+          "items": [
+            {
+              "number": 9,
+              "text": "التحقق من مناسبة ارتفاع جدار السترة",
+              "itemType": "check",
+              "hasCheckbox": true,
+              "noteTemplate": "القياس الفعلي: ................"
+            },
+            {
+              "number": 10,
+              "text": "قوة المونة 400 كيلو جرام/م3",
+              "itemType": "check",
+              "hasCheckbox": true,
+              "noteTemplate": "القيمة المسجلة: ................"
+            },
+            {
+              "number": 11,
+              "text": "سماكة المونة 12 مم",
+              "itemType": "check",
+              "hasCheckbox": true,
+              "noteTemplate": "القياس الفعلي: ................"
+            },
+            {
+              "number": 12,
+              "text": "سماكة الجدران 20 سم",
+              "itemType": "check",
+              "hasCheckbox": true,
+              "noteTemplate": "القياس الفعلي: ................"
+            },
+            {
+              "number": 13,
+              "text": "زاوية حديد بين الأعمدة كل ثلاث مداميك مع شبك حديد",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 14,
+              "text": "التأكد من تمديد الخدمات في المباني",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "تصريف الأمطار",
+                "الصحية",
+                "مياه",
+                "الكهرباء",
+                "التكييف"
+              ]
+            },
+            {
+              "number": 15,
+              "text": "التأكد من رش الماء بعد البناء",
+              "itemType": "multi_day",
+              "hasCheckbox": true,
+              "flexibleDays": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 15,
+      "multiDayItemCount": 2,
+      "subfieldsItemCount": 3
+    },
+    {
+      "code": "F15",
+      "fileName": "الأعمال الصحية.docx",
+      "originalFolder": "3 - التأسيسات والعزل",
+      "subGroup": "06-التأسيسات الكهربائية والصحية",
+      "portalStage": 3,
+      "portalStageName": "التأسيسات",
+      "weight": 4.5,
+      "title": "الأعمال الصحية",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "التأسيس ومقاسات الوضوء",
+          "items": [
+            {
+              "number": 1,
+              "text": "تم الانتهاء من أعمال التأسيس لمواسير التغذية والصرف وتصريف السيول",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 2,
+              "text": "التأكد من تأسيس الشطفات لدورات المياه في المواضي على ارتفاع 80سم من مستوى تشطيب الأرض",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 3,
+              "text": "التأكد من تأسيس خلاطات الوضوء على ارتفاع 95سم-1م\nجلسات الوضوء فوق الحوض بارتفاع 80سم منفصلة أمام كل خلاط جلسة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 4,
+              "text": "حوض الوضوء يكون بعرض 70سم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 5,
+              "text": "المسافة بين ارتفاع الخلاط وسطح جلسة الوضوء من 40-45سم",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        },
+        {
+          "title": "اختبارات الشبكات ومواصفات التمديدات",
+          "items": [
+            {
+              "number": 6,
+              "text": "اختبار شبكة التغذية كاملة للمشروع وفقا ًللمواصفات الفنية ويتم ضغطها بمدة لا تقل عن 72 ساعة",
+              "itemType": "check",
+              "hasCheckbox": true,
+              "noteTemplate": "نتيجة الاختبار: ................"
+            },
+            {
+              "number": 7,
+              "text": "اختبار شبكة الصرف الصحي للمشروع  حتى بيارة الصرف أو الصرف العمومي بالمنطقة",
+              "itemType": "check",
+              "hasCheckbox": true,
+              "noteTemplate": "نتيجة الاختبار: ................"
+            },
+            {
+              "number": 8,
+              "text": "تعديل مواسير تصريف السيول والصرف والتغذية من خارجية إلى داخلية",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 9,
+              "text": "جميع المواسير المستخدمة في تمديدات تغذية المياه الحارة والباردة من الحراري الأخضر (thermo pipe)  ألماني مصنع القبلان مع تغليف جميع تمديدات مواسير المياه على الأسطح والخارجية بعازل للأشعة فوق بنفسجية مقاوم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 10,
+              "text": "التمديدات الخاصة بالمياة تكون داخل الجدران والنوازل تكون ضمن المناور",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 11,
+              "text": "جميع المواسير المستخدمة في تمديدات الصرف من البلاستيك السميك pvc جدول 40 نوع سابكو وجميع الإكسسوارات من ابلكو جميع تمديدات الصرف تكون مدفونة مع عمل الاختبارات اللازمة لها قبل التغطية",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 12,
+              "text": "تعديل شبكات صرف المطر 7 نقاط تصريف للمسجد ( تم تركيبها خارجيًا) للمشروع ويتم تنفيذها داخليًا مع الموافقة على اماكنها",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 13,
+              "text": "التأكد من تركيب  صفاية ألمنيوم هرمية بالسطح  نوعية ممتازة على شكل قبة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 14,
+              "text": "التأكد من عمل نهاية نحاسية بنهاية المزاريب من أسفل",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        },
+        {
+          "title": "التركيبات الصحية والأعمال المكملة",
+          "items": [
+            {
+              "number": 15,
+              "text": "توريد وتركيب مرحاض عربي كامل عدد 5 من البور سلين في دورات المسجد الرجال والنساء مع السيفون مع شطاف قطر ½ بوصة ألماني قروهي",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 16,
+              "text": "اختبار الميول لضمان عدم خروج المياه إلى خارج الحمام",
+              "itemType": "check",
+              "hasCheckbox": true,
+              "noteTemplate": "نتيجة الاختبار: ................"
+            },
+            {
+              "number": 17,
+              "text": "توريد وتركيب مرحاض أفرنجي قطعة واحدة من النوع الموفر للماء مكون من سلطانية من الفخار المطلي بالصيني الأبيض  وسيفون على شكل حرف P  و S حسب الطلب بفتحة للتهوية وغطاء بلاستيك ثقيل ومثبت بالسلطانية بمسامير من الاستانلس ستيل عدد2",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 18,
+              "text": "صندوق طرد موفر للماء بمرحلتين من الفخار المطلي بالصيني الأبيض كامل بمشتملاته من عوامة ومقبض من الصيني",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 19,
+              "text": "اختبار الميول لضمان عدم خروج المياه إلى خارج الحمام",
+              "itemType": "check",
+              "hasCheckbox": true,
+              "noteTemplate": "نتيجة الاختبار: ................"
+            },
+            {
+              "number": 20,
+              "text": "توريد وتركيب مغسلة من البور سلين الأبيض عدد 3 مع جميع التوصيلات من وإلى المغسلة الساخن والبارد صناعة ألمانية والخلاط  قروهي (ألماني ألماني)يمنع تركيب الليات المرنة بل يجب استخدام توصيلات نحاسية ألمانية",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 21,
+              "text": "التأكد من تركيب مرآة  مقاس   50*70  سم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 22,
+              "text": "التأكد من تركيب علاقة من النحاس",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 23,
+              "text": "توريد وبناء مجرى وضوء من الخرسانة بالقالب عيار 350كغ/م3 مع عمل الجلسات التكسية بالرخام الكرارة  2سم لكل جوانب الميضاة والجلسات وأرضية المجرى وسطح الجلسة كرارة سماكة 3سم  مع عمل خرسانة عادية عيار 350كغ/م3 أسفل المجرى ويشمل  صنابيرمن النوع قروهي( ألماني تايلاندي) بعدد 8. مع ماسورة استانلس استيل تثبت على الحائط بشكل طولي على الميضاة للاتكاء عليها .",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 24,
+              "text": "توريد وتركيب سخان سعة 50 لتر للمواضى عدد2 استخدام وصلات نحاسية ألمانية",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 25,
+              "text": "تركيب مجرى جرجوري لسلك الكهرباء  مع مفتاح  فصل وتشغيل تيار  32  أمبير ، 220 فولت , ثنائي القطبية بلمبة بيان لسخانات المياه",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 26,
+              "text": "توريد وتركيب صفاية أرضية قطر 4\" (110مم ) للأرضية نوع ابلكو أو ما يماثلها مع ما يلزم من مواسير صرف لأقرب غرفة تفتيش كذلك غطاء من السينستيل الثقيل  وربط المواسير الفرعية بها عن طريق  النقاصات",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 27,
+              "text": "تعديل تهوية مواسير الصرف  من خارجي إلى داخلي عدد3",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 27,
+      "multiDayItemCount": 0,
+      "subfieldsItemCount": 0
+    },
+    {
+      "code": "F16",
+      "fileName": "أعمال الكهرباء.docx",
+      "originalFolder": "3 - التأسيسات والعزل",
+      "subGroup": "06-التأسيسات الكهربائية والصحية",
+      "portalStage": 3,
+      "portalStageName": "التأسيسات",
+      "weight": 5,
+      "title": "أعمال الكهرباء",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "اعتماد المواد والتأسيس ومواصفات الكهرباء",
+          "items": [
+            {
+              "number": 1,
+              "text": "يتم تقديم اعتماد المواد قبل البدء في الأعمال",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 2,
+              "text": "اعتماد أعمال تأسيس الكهرباء",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 3,
+              "text": "وحدات الإنارة المعتمدة هي بالكوم أو ألترا أو فيلبس أو كودك أو ما يماثلهما في الجودة والمواصفات .",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 4,
+              "text": "الأفياش المعتمدة والمفاتيح هي باناسونيك بلاستيك",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 5,
+              "text": "أسلاك السماعات وإنذار الحريق والمعلومات (الإنترنت) تكون ماركة بيلدن أمريكية الصنع .",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 6,
+              "text": "جميع وحدات الإنارة من النوع الثلجي 4000k  مدة التشغيل 50,000 ساعة .",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 7,
+              "text": "مفاتيح التحكم في الإنارة 10 أمبير, 220 فولت",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 8,
+              "text": "إذا كانت داخلية تكون من مواسير نوع (UPVC)",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 9,
+              "text": "المواسير الخارجية تكون من الحديد المجلفن",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 10,
+              "text": "أسلاك نحاسية لا تقل مساحة مقطعها عن 4 مم2",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 11,
+              "text": "تتكون مفاتيح الإنارة من مفتاح مفرد ذو اتجاه واحد ومفتاح ثنائي ذو اتجاه واحد ومفتاح ثلاثي ذو اتجاه واحد",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        },
+        {
+          "title": "لوحات التوزيع والكابلات",
+          "items": [
+            {
+              "number": 12,
+              "text": "يتم وضع لوحات التوزيع كاملة في المستودع",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 13,
+              "text": "لوحة توزيع رئيسية (MDP) بغرفة الكهرباء بقاطع رئيسي MCCB  بسعة  400 أمبير  وتحتوى على ثلاث بارات نحاسية خاصة للثلاث فازات وبارة نحاسية لخط  التعادل والأخيرة للأرضي",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 14,
+              "text": "قواطع فرعية عدد 3 قاطع150 أمبير",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 15,
+              "text": "توريد وتركيب لوحة توزيع فرعية  250 أمبير بعدد1 وعدد خطوط 36",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 16,
+              "text": "توريد وتركيب كابلات نحاسية ذات جهد منخفض (1000/600 ف) وعزل XLPE/PVC مفردة أو متعددة الأقطاب",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 17,
+              "text": "كابلات مقاس 120مل",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 18,
+              "text": "تركيب الكابل المغذي للوحة الرئيسية من عداد شركة الكهرباء مقاس\n4 * 185مم2 + 240 مم 2",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        },
+        {
+          "title": "وحدات الإنارة والتحكم",
+          "items": [
+            {
+              "number": 19,
+              "text": "تكون الإضاءة المخفية   شريط ليد ماركة V.MAX إنارة قوية مع الضمان",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 20,
+              "text": "وحدة إنارة ليد غاطسة بالسقف المستعار بقدرة 50 وات ومزودة بدرجة حماية 20 يتم تركيبها في الأماكن المرتفعة , ومدة التشغيل 50الف ساعة .",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 21,
+              "text": "وحدة إنارة ليد ظاهرة بالسقف المستعار بقدرة 30 وات بدرجة حماية 43 يتم تركيبها في الأماكن الرطبة مثل دورات المياه والمطابخ و مدة التشغيل 50الف ساعة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 22,
+              "text": "وحدة إنارة طوارئ  من النوع ليد يتم تثبيتها بالجدار مزودة ببطارية تعمل في حالة انقطاع التيار الكهربي لمدة 3 ساعات مع توريد وتركيب فيش 13 أمبير",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 23,
+              "text": "وحدة إنارة جدارية ديكورية  فوق المرآة  مزودة بعدد 1 لمبة ليد 12 وات  مع المفتاح",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 24,
+              "text": "وحدة إنارة جدارية ديكورية بدرجة حماية 65 مزودة بعدد 1 لمبة ليد 15 وات  . يتم تركيبها بالسطح",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 25,
+              "text": "وحدة إنارة  ليد علامة خروج أو هروب من النوع ليد بقدرة 8 وات ومزودة ببطارية نيكل كروم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 26,
+              "text": "توريد وتركيب لوحات ومعدات  التحكم في الإنارة  مستخدماً Push bottons , contactors & indication lamps شاملة كابلات القوى و مواسير من نوع (UPVC) إذا كانت داخلية ومن الحديد المجلفن إذا كانت خارجية",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        },
+        {
+          "title": "مخارج القوى",
+          "items": [
+            {
+              "number": 27,
+              "text": "توريد وتركيب وتوصيل وتشغيل و اختبار مخارج القوى ومفاتيح الفصل  شامل الأسلاك نحاسية معزولة بمادة البلاستيك PVC وذات مقطع لا يقل عن 4 مم2 و البند يشمل  مواسير  البلاستيك UPVC إذا كانت داخلية ومن الحديد المجلفن إذا كانت خارجية وحوامل الكابلات  و التثبيت والدعائم و علب التوزيع والبوكسات والملحقات وكل الأعمال الضرورية من لوحة التوزيع حتى المخارج",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 28,
+              "text": "مقبس مفرد ومؤرض 13 أمبير ، 220 ف، 3 أسلاك عدد 35",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 28,
+      "multiDayItemCount": 0,
+      "subfieldsItemCount": 0
+    },
+    {
+      "code": "F17",
+      "fileName": "التكييف والتهوية.docx",
+      "originalFolder": "3 - التأسيسات والعزل",
+      "subGroup": "06-التأسيسات الكهربائية والصحية",
+      "portalStage": 3,
+      "portalStageName": "التأسيسات",
+      "weight": 3.5,
+      "title": "التكييف والتهوية",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "التهوية",
+          "items": [
+            {
+              "number": 1,
+              "text": "توريد وتركيب  4مراوح طرد   قطر 30 سم ومروحة  قطر 40 من نوع حديد لدورات مياه الرجال والنساء\nتكون منفصلة عن الشباك مع التمديدات والعلب والقسامات والاسلاك ومفاتيح التشغيل وتكون من أفضل الأنواع",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        },
+        {
+          "title": "المكيفات",
+          "items": [
+            {
+              "number": 2,
+              "text": "التأكد من تأسيس أعمال المكيفات عدد",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 3,
+              "text": "يشمل مفتاح فصل وتشغيل ثنائي القطبية    يتم تركيبه بجانب الوحدة الخارجية  وأعمال السباكة وتمديد ماسورة بلاستيك 1 بوصة  لتصريف مياه التكثيف ( أسفل من علبة التوزيع ب20 سم) موصولة بخط تجميع ارضي 2 بوصة بلاستيك ثقيل  وأن يكون لها تصريف خاص عن طريق بيارة خاصة أو يحول للزراعة أو المواضئ   عدد15",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 4,
+              "text": "توريد وتركيب وتشغيل 12 وحدة تكييف دولابية 5 طن (55 الف وحدة) تبريد ويكون من نوع حار بارد فقط ماركة LG",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 5,
+              "text": "يتم تركيبها بالسطح على ربر لمقاومة الاهتزازات ومثبتة بمسامير براغي 2 بوصة وكراسي لحمل الوحدة الداخلية تركب على  الحائط وتكون مدهونة , وبدون زوايا حادة ويتم اعتمادها قبل التركيب",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 6,
+              "text": "توريد وتركيب وتشغيل ثلاث وحدات تكييف اسبلت جدارية إنفيرتر،    (24الف وحدة) لمصلى النساء وغرفة الإمام يارد عدد 3 مكيفات  و يكون من نوع  بارد فقط ماركة LG",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 7,
+              "text": "الوحدات الخارجية يتم تركيبها بالسطح على ربر لمقاومة الاهتزازات ومثبتة بمسامير براغي 2بوصة بحيث لا تخترق عازل الماء مع اعتماد مخططات التكييف",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 8,
+              "text": "توريد وتركيب وتشغيل وحدتين تكييف اسبلت جدارية إنفيرتر (12الف وحدة) لغرفة الحارس تبريد  مكيفا ويكون من نوع بارد فقط ماركة LGالوحدات الخارجية يتم تركيبها بالسطح على ربر لمقاومة الاهتزازات ومثبتة بمسامير براغي 2بوصة بحيث لا تخترق عازل الماء مع اعتماد مخططات التكييف",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 9,
+              "text": "توريد وتركيب وتأسيس مخارج ستائر هوائية أعلى مداخل الأبواب بالمسجد والبند يشمل توريد وتركيب مفتاح التشغيل 20 أمبير ثنائي القطبية مزود بلمبة بيان  والاسلاك 2 * 4 مم + 2.5 مم  والمواسير قطر 25 مم",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 9,
+      "multiDayItemCount": 0,
+      "subfieldsItemCount": 0
+    },
+    {
+      "code": "F18",
+      "fileName": "الصوتيات وكاميرات المراقبة.docx",
+      "originalFolder": "3 - التأسيسات والعزل",
+      "subGroup": "06-التأسيسات الكهربائية والصحية",
+      "portalStage": 5,
+      "portalStageName": "التجهيزات والأنظمة",
+      "weight": 5,
+      "title": "الصوتيات وكاميرات المراقبة",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "تأسيس وتركيب الصوتيات",
+          "items": [
+            {
+              "number": 1,
+              "text": "عمل التأسيس اللازم لتشغيل النقاط الكهربائية الخاصة بالسماعات والهورنات داخل صندوق واحد وبأسلاك نحاسية ( Twisted Shielded cable)معزولة بال P.V.C ومغلفة بغلاف معدني لمنع التشويش قطاع 2×1.5م داخل مواسير بلاستيك وتكون تمديداتها وعلب التوزيع الخاصة بها منفصلة تماماً عن بقية التمديدات الأخرى (على الأقل 30سم) بالعدد المطلوب مع عمل مروحة للتهوية",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 2,
+              "text": "التأسيس اللازم  من أسلاك ومواسير وعلب سحب لتشغيل وحدة أمبليفاير",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 3,
+              "text": "التأكد من عمل التأسيس اللازم  لسماعات داخلية قدرة 100 - 120 واط عدد 11",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 4,
+              "text": "التأكد من عمل التأسيس اللازم لمفتاح غلق وفتح مايكروفونات جهة المحراب ، وفي الثلث الأخير من المسجد",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 5,
+              "text": "توريد وتركيب وحدة أمبليفاير يونبكس من نوع ياباني ياباني 240  واط  جيد لتشغيل عدد السماعات المطلوبة في المسجد",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 6,
+              "text": "توريد وتركيب جهاز مكسر 2000 واط  دينكورد (ألماني ألماني ) لتشغيل عدد السماعات المطلوبة في المسجد",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 7,
+              "text": "توريد وتركيب  سماعات داخلية قدرة 120 واط  ( من نوعjbl) جيد عدد11",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 8,
+              "text": "توريد وتركيب وتمديد 4 سماعات خارجية هورن قدرة 50 واط من  نوع ألماني صيني",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        },
+        {
+          "title": "مفاتيح وميكروفونات الصوتيات وكاميرات المراقبة",
+          "items": [
+            {
+              "number": 9,
+              "text": "طفاية زريين داخلي وخارجي بلون أحمر وأخضر مع مؤشر يعطي لون أحمر للخارجي وأخضر للداخلي عدد 1",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 10,
+              "text": "توريد وتركيب وتشغيل مايكرفون  حساس ديناميكي للإمام من نوع ألماني صيني (بيردينامك ) له حامل معدني ومزود بسلك شيلد لتوصيله بالمكبرر وله مدى استجابة ترددية من 100/12000 ذ/ث ومحمل مع تركيب حامل قائم بارتفاع 140سم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 11,
+              "text": "توريد وتركيب وتشغيل ميكروفون ديناميكي حساس للإمام للسلام من نوع ألماني صيني (بيردينامك ) له حامل معدني ومزود بسلك شيلد لتوصيله بالمكبرر وله مدى استجابة ترددية من 100/12000 ذ/ث أو أكثر على أن تعتمد العينة من المهندس المشرف قبل التركيب  مع توريد وتركيب حامل قائم بارتفاع 40سم .",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 12,
+              "text": "توريد وتركيب وتشغيل ميكروفون ديناميكي نصف حساس للمؤذن من نوع ألماني صيني (بيردينامك ) له حامل معدني ومزود بسلك شيلد لتوصيله بالمكبرر وله مدى استجابة ترددية من 100/12000 ذ/ث أو أكثر على أن تعتمد العينة من المهندس المشرف قبل التركيب مع توريد وتركيب حامل قائم بارتفاع 140سم .",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 13,
+              "text": "التأكد من تأسيس 8 نقاط لكاميرات المراقبة  ويكون التأسيس من غرفة الصوتيات",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 13,
+      "multiDayItemCount": 0,
+      "subfieldsItemCount": 0
+    },
+    {
+      "code": "F19",
+      "fileName": "التأريض والحماية من الصواعق.docx",
+      "originalFolder": "3 - التأسيسات والعزل",
+      "subGroup": "06-التأسيسات الكهربائية والصحية",
+      "portalStage": 3,
+      "portalStageName": "التأسيسات",
+      "weight": 1.5,
+      "title": "التأريض والحماية من الصواعق",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "التأريض والحماية من الصواعق",
+          "items": [
+            {
+              "number": 1,
+              "text": "بئر اختبار أرضي كامل بقضيب أرضي من النحاس بطول ( 3000 ) مم وقطر ( 20 ) مم عدد 6",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 2,
+              "text": "قضيب أرضي مدفون بطول ( 3000 ) مم وقطر ( 20 ) مم من النحاس عدد 6",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 3,
+              "text": "أسلاك النحاس لدوائر التأريض  بمقطع ( 70 ) مم 2 من النوعية ( SDBC )  حول المبنى 90م",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 4,
+              "text": "6 نقاط توصيل لأساسات المبنى ولوحة الكهرباء الرئيسية والبند يشمل توريد وتركيب وصلات أسلاك النحاس لدوائر التأريض  بمقطع ( 35 ) مم 2 من النوعية ( SDBC )  لربطها بأساسات المبنى والموصلات الكهربائية Connectors.",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 5,
+              "text": "توريد وتركيب موصل هوائي air terminal بطول 1000 مم وقطر 15 مم  أعلى المأذنة للحماية من الصواعق وتوصيلها بقضيب أرضي منفصل عن شبكة التأريض  والبند يشمل توريد وتركيب سلك نحاسي عاري بمقطع ( 35 ) مم 2 داخل ماسورة 32 مم من الهوائي وحتى القضيب الأرضي كما يشمل القضيب الأرضي بطول 3000 مم وقطر 20 مم من النحاس مع بئر اختبار أرضي بطول بطول ( 3000 ) مم وقطر ( 20 ) مم.",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 5,
+      "multiDayItemCount": 0,
+      "subfieldsItemCount": 0
+    },
+    {
+      "code": "F20",
+      "fileName": "عزل السطح المائي والحراري.docx",
+      "originalFolder": "3 - التأسيسات والعزل",
+      "subGroup": "07-عزل السطح",
+      "portalStage": 3,
+      "portalStageName": "التأسيسات",
+      "weight": 3.5,
+      "title": "متابعة أعمال العزل",
+      "layout": "standard",
+      "hasStageNumberField": true,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "الخرسانة الرغوية",
+          "items": [
+            {
+              "number": 1,
+              "text": "استلام خارطة ميول السطح",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 2,
+              "text": "سماكة الخرسانة الرغوية 10 سم",
+              "itemType": "check",
+              "hasCheckbox": true,
+              "noteTemplate": "القياس الفعلي: ................"
+            },
+            {
+              "number": 3,
+              "text": "سماكة الخرسانة عند المزاريب  لا يقل عن 6سم",
+              "itemType": "check",
+              "hasCheckbox": true,
+              "noteTemplate": "القياس الفعلي: ................"
+            }
+          ]
+        },
+        {
+          "title": "طبقات عزل",
+          "items": [
+            {
+              "number": 4,
+              "text": "التأكد من دهن البيتومين في أطراف السقف",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 5,
+              "text": "طبقة عازل الرطوبة من طبقتين بولي فيلم 4 مم مقوى بالبوليستر وزن 195/جم/م2",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 6,
+              "text": "نعلة العزل بارتفاع 30 سم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 7,
+              "text": "تنفيذ شريط طبقة عازلة إضافي عند التقاء الأرضية بالدروه بعرض لا يقل عن 35 سم من نفس نوع عازل السطح",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 8,
+              "text": "التأكد من وضع طبقة حماية نوع ألياف 120 جم/م 2( ALYAF ) من مادة بوليبروبيرلين",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 9,
+              "text": "التأكد من تركيب عازل حرارة بوليسترين سمك 5 سم بكثافة 35كم/2سم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 10,
+              "text": "انتهاء الطبقة العازلة للرطوبه بشريط من الألمنيوم عرض 5 سم بسماكة 1 مم ومثبتة بمسامير استانلس استيل كل 50سم مع ماستيك SEALANT",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 11,
+              "text": "ضمان العازل 10 سنوات من الغرفة التجارية",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 11,
+      "multiDayItemCount": 0,
+      "subfieldsItemCount": 0
+    },
+    {
+      "code": "F21",
+      "fileName": "اللياسة الداخلية والخارجية.docx",
+      "originalFolder": "4 - التشطيبات",
+      "subGroup": "08-أعمال اللياسة",
+      "portalStage": 4,
+      "portalStageName": "التشطيبات",
+      "weight": 2,
+      "title": "اللياسة الداخلية والخارجية",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "تجهيز الأسطح",
+          "items": [
+            {
+              "number": 1,
+              "text": "التأكد من تنظيف الحوائط من الأخشاب والمخلفات",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 2,
+              "text": "التأكد من سد الفراغات",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 3,
+              "text": "التأكد من استخدام الشبك الحديد المجلفن أو الفيبر في أماكن اتصال المباني بالخرسانات",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        },
+        {
+          "title": "أعمال الطرطشة",
+          "items": [
+            {
+              "number": 4,
+              "text": "التأكد من إضافة المادة الكيميائية للطرطشة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 5,
+              "text": "التأكد من عمل الطرطشة المسمارية عيار 350",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 6,
+              "text": "التأكد من رش الطرطشة 3 أيام قبل اللياسة",
+              "itemType": "multi_day",
+              "hasCheckbox": true,
+              "suggestedDays": 3,
+              "flexibleDays": true
+            }
+          ]
+        },
+        {
+          "title": "ضبط الاستواء والزوايا",
+          "items": [
+            {
+              "number": 7,
+              "text": "التأكد من وزن الحوائط باستخدام البقج والخيط",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 8,
+              "text": "التأكد من وزن الزوايا 90درجة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 9,
+              "text": "التأكد من استخدام الزوايا الحديدية المجلفنة الداخلية والخارجية في الأسطح المعرضة للاصطدام",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        },
+        {
+          "title": "أعمال اللياسة والتشطيب",
+          "items": [
+            {
+              "number": 10,
+              "text": "التأكد من لياسة الأسقف الغير مغطاة بالجبس",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 11,
+              "text": "التأكد من استخدام قدد ألمنيوم طول 6 أمتار لوزن الديكورات الطولية",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 12,
+              "text": "التحقق من أن اللياسة خشنة تحت السيراميك والواح الطين",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 13,
+              "text": "التحقق من أن اللياسة ناعمة في أماكن الدهانات",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 13,
+      "multiDayItemCount": 1,
+      "subfieldsItemCount": 0
+    },
+    {
+      "code": "F22",
+      "fileName": "اللياسة حسب المناطق.docx",
+      "originalFolder": "4 - التشطيبات",
+      "subGroup": "08-أعمال اللياسة",
+      "portalStage": 4,
+      "portalStageName": "التشطيبات",
+      "weight": 2.5,
+      "title": "اللياسة حسب المناطق",
+      "layout": "zone_matrix",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "matrices": [
+        {
+          "matrixIndex": 1,
+          "columns": [
+            "تنظيف الحوائط",
+            "سد الفراغات",
+            "استخدام الشبك الحديد المجلفن",
+            "استخدام الزوايا الحديدية",
+            "عمل طرطشة عيار450",
+            "إضافة المادة الكيميائية للطرطشة",
+            "رش الطرطشة 3 أيام قبل اللياسة",
+            "وزن الحوائط باستخدام البقج والخيط",
+            "وزن الزوايا 90درجة",
+            "الملاحظات"
+          ],
+          "zones": [
+            "الواجهة الشمالية",
+            "الواجهة الشرقية",
+            "الواجهة الغربية",
+            "الواجهة الجنوبية",
+            "مصلى الرجال الجهة الشمالية",
+            "مصلى الرجال الجهة الشرقية",
+            "مصلى الرجال الجهة الغربية",
+            "مصلى الرجال الجهة الجنوبية",
+            "مصلى النساء",
+            "غرفة الإمام",
+            "غرفة الحارس",
+            "غرفة الكهرباء",
+            "غرفة الصوتيات",
+            "المستودع",
+            "السطح",
+            "المنارة الخارجية",
+            "المنارة الداخلية",
+            "دورات مياه الرجال",
+            "دورات مياه النساء"
+          ]
+        },
+        {
+          "matrixIndex": 2,
+          "columns": [
+            "اللياسة خشنة تحت السيراميك والواح الطين",
+            "اللياسة ناعمة في أماكن الدهانات",
+            "استخدام قدد ألمنيوم طول 6 أمتار لوزن الديكورات الطولية",
+            "لياسة الأسقف الغير مغطاة بالجبس",
+            "رش اللياسة 3 أيام بعد الانتهاء",
+            "الملاحظات"
+          ],
+          "zones": [
+            "الواجهة الشمالية",
+            "الواجهة الشرقية",
+            "الواجهة الغربية",
+            "الواجهة الجنوبية",
+            "مصلى الرجال الجهة الشمالية",
+            "مصلى الرجال الجهة الشرقية",
+            "مصلى الرجال الجهة الغربية",
+            "مصلى الرجال الجهة الجنوبية",
+            "مصلى النساء",
+            "غرفة الإمام",
+            "غرفة الحارس",
+            "غرفة الكهرباء",
+            "غرفة الصوتيات",
+            "المستودع",
+            "السطح",
+            "المنارة الخارجية",
+            "المنارة الداخلية",
+            "دورات مياه الرجال",
+            "دورات مياه نساء"
+          ]
+        },
+        {
+          "matrixIndex": 3,
+          "columns": [
+            "تنظيف الحوائط",
+            "سد الفراغات",
+            "استخدام الشبك الحديد المجلفن",
+            "استخدام الزوايا الحديدية المجلفنة",
+            "عمل طرطشة عيار450",
+            "إضافة المادة الكيميائية للطرطشة",
+            "رش الطرطشة 3 أيام قبل اللياسة",
+            "وزن الحوائط باستخدام البقج والخيط",
+            "وزن الزوايا 90درجة",
+            "الملاحظات"
+          ],
+          "zones": [
+            "سكن الإمام",
+            "غرفة النوم الرئيسية",
+            "غرفة النوم الفرعية 1",
+            "غرفة النوم الفرعية 2",
+            "المجلس",
+            "الصالة",
+            "المطبخ",
+            "المقلط",
+            "حمام غرفة النوم الرئيسية",
+            "حمام خدمة",
+            "حمام ضيوف",
+            "سكن المؤذن",
+            "غرفة النوم الرئيسية",
+            "غرفة النوم الفرعية 1",
+            "غرفة النوم الفرعية 2",
+            "المجلس",
+            "الصالة",
+            "المطبخ",
+            "المقلط",
+            "حمام غرفة النوم الرئيسية",
+            "حمام خدمة",
+            "حمام ضيوف",
+            "الدرج",
+            "السطح",
+            "المحلات التجارية"
+          ]
+        },
+        {
+          "matrixIndex": 4,
+          "columns": [
+            "اللياسة خشنة تحت السيراميك والواح الطين",
+            "اللياسة ناعمة في أماكن الدهانات",
+            "استخدام قدد ألمنيوم طول 6 أمتار لوزن الديكورات الطولية",
+            "لياسة الأسقف الغير مغطاة بالجبس",
+            "رش اللياسة 3 أيام بعد الانتهاء",
+            "الملاحظات"
+          ],
+          "zones": [
+            "سكن الإمام",
+            "غرفة النوم الرئيسية",
+            "غرفة النوم الفرعية 1",
+            "غرفة النوم الفرعية 2",
+            "المجلس",
+            "الصالة",
+            "المطبخ",
+            "المقلط",
+            "حمام غرفة النوم الرئيسية",
+            "حمام خدمة",
+            "حمام ضيوف",
+            "سكن المؤذن",
+            "غرفة النوم الرئيسية",
+            "غرفة النوم الفرعية 1",
+            "غرفة النوم الفرعية 2",
+            "المجلس",
+            "الصالة",
+            "المطبخ",
+            "المقلط",
+            "حمام غرفة النوم الرئيسية",
+            "حمام خدمة",
+            "حمام ضيوف",
+            "الدرج",
+            "السطح",
+            "المحلات التجارية"
+          ]
+        }
+      ],
+      "fixedNotes": [
+        "ترك أماكن في الممرات للديكور",
+        "ترك أماكن في الخارج للرخام أعلى المسجد"
+      ],
+      "itemCount": 88,
+      "multiDayItemCount": 0,
+      "subfieldsItemCount": 0
+    },
+    {
+      "code": "F23",
+      "fileName": "الألمنيوم والشبابيك.docx",
+      "originalFolder": "4 - التشطيبات",
+      "subGroup": "09-الألمنيوم والواجهات الخارجية",
+      "portalStage": 4,
+      "portalStageName": "التشطيبات",
+      "weight": 2,
+      "title": "الألمنيوم والشبابيك",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "بنود المتابعة",
+          "items": [
+            {
+              "number": 1,
+              "text": "اعتماد العينة واللون",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "الألمنيوم",
+                "اللون",
+                "الزجاج"
+              ]
+            },
+            {
+              "number": 2,
+              "text": "ألمنيوم طلاء فرن  من شركة معتمدة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 3,
+              "text": "الشبابيك الثابتة أو ذات المفصلات تكون بعمق 5سم وسماكة 2مم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 4,
+              "text": "الشبابيك السحابة فتكون بعمق 10سم وسماكة 1.8مم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 5,
+              "text": "جميع الإطارات والزجاج مزدوج حراري سماكة 6مم خارجي وفراغ 12مم و6مم شفاف ومثلج للحمامات",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 6,
+              "text": "إكسسوارات ماركة  سافيو أو ما يعادلها في الجودة مع ما يلزم من وصلات المطاط وفراشي الغبار والرولات والوصلات نوعيات عالية الجودة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 7,
+              "text": "شبك مجلفن بقلاوة عن تعشيش الطيور",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 8,
+              "text": "شبابيك ألمنيوم دبل جلاس للمسجد",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 9,
+              "text": "شباك ألمنيوم مع الزجاج الشفاف المثلج لشبابيك دورات المياه والمستودع",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 10,
+              "text": "لا يقل عرض حلق الألمنيوم للشباك عن 10سم بسمك 1.50 ملم",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        },
+        {
+          "title": "شبابيك الحماية",
+          "items": [
+            {
+              "number": 11,
+              "text": "حديد قص ليزر 4 مل شبك حماية  عدد 10 على النوافذ  ارتفاع 5م وعرض 1.3",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 12,
+              "text": "نافذة مصلى النساء والدورات بعدد 2 عرض 1.3 وارتفاع 3.5",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 13,
+              "text": "المنارة عدد 11 بارتفاع 2.6 في 80 سم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 14,
+              "text": "المحراب 11م في 60سم  و4.8 م في 80 سم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 15,
+              "text": "أعمدة المدخل الرئيسي 16.5*90 سم    نقشة إسلامية بارز للخارج",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 16,
+              "text": "دهان مكون وجهين أساس ووجهين دهان",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 17,
+              "text": "التأكد من رش بالمسدس بالفرن",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 18,
+              "text": "شبك بقلاوة للشبابيك والمنارة حسب اللون المطلوب",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 18,
+      "multiDayItemCount": 0,
+      "subfieldsItemCount": 1
+    },
+    {
+      "code": "F24",
+      "fileName": "الواجهات الخارجية.docx",
+      "originalFolder": "4 - التشطيبات",
+      "subGroup": "09-الألمنيوم والواجهات الخارجية",
+      "portalStage": 4,
+      "portalStageName": "التشطيبات",
+      "weight": 2.5,
+      "title": "أعمال الواجهات الخارجية",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "الواجهات الخارجية",
+          "items": [
+            {
+              "number": 1,
+              "text": "توريد وتركيب تكسيات رخام ترافنتينو أصفر 30*60  نخب أول  لمحيط الواجهات  كاملة والمدخل الرئيسي كاملا  والمنارة من الخارج بارتفاع 150سم حد أدنى أو حسب الميول بالطبيعة  وأعلى المسجد والمنارة بارتفاع 30 سم  محملا عليه الحجر المبروم و التركيب ميكانيكيا ومعه الخلطة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 2,
+              "text": "فواصل بين الرخام3مم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 3,
+              "text": "التأكد من استخدام غراء سيكا سيرام 255 ستار فلكس على أن يكون التلييس خشنا",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 4,
+              "text": "توريد وتركيب رخام ألواح الطين ترافنتينو 60 *120   للحوائط   على كامل جدار المسجد الخارجي والمنارة وفوق سطح الدورات والمحراب",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 5,
+              "text": "فواصل بين ألواح الطين3مم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 6,
+              "text": "التأكد من تشطيب منارة  بارتفاع  بارتفاع 18 م من منسوب الأرض الطبيعية مماثل للمسجد",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 7,
+              "text": "يختم المسجد بحجر مبروم ثم رخامة ترافنتينو 30*60",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 7,
+      "multiDayItemCount": 0,
+      "subfieldsItemCount": 0
+    },
+    {
+      "code": "F25",
+      "fileName": "ألواح الطين.docx",
+      "originalFolder": "4 - التشطيبات",
+      "subGroup": "10-الأسقف والتكسية وبلاط الجدران",
+      "portalStage": 4,
+      "portalStageName": "التشطيبات",
+      "weight": 1.5,
+      "title": "أعمال ألواح الطين",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "ألواح الطين",
+          "items": [
+            {
+              "number": 1,
+              "text": "اعتماد العينة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 2,
+              "text": "توريد وتركيب رخام ألواح الطين ترافنتينو 60 *120   للحوائط على كامل جدار المسجد الداخلي أعلى الرخام كذلك مصلى النساء",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 3,
+              "text": "التأكد من استخدام غراء سيكا سيرام 255 ستارفلكس",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 4,
+              "text": "التأكد من استخدام فواصل صلبان 3ملم",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 4,
+      "multiDayItemCount": 0,
+      "subfieldsItemCount": 0
+    },
+    {
+      "code": "F26",
+      "fileName": "الأسقف الجبسية.docx",
+      "originalFolder": "4 - التشطيبات",
+      "subGroup": "10-الأسقف والتكسية وبلاط الجدران",
+      "portalStage": 4,
+      "portalStageName": "التشطيبات",
+      "weight": 2,
+      "title": "أعمال الجبس",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "أعمال الأسقف الجبسية",
+          "items": [
+            {
+              "number": 1,
+              "text": "توريد وتركيب ألواح من الجبس بورد 1.8سم  والمسمار 6 ملم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 2,
+              "text": "الجبس بورد ضد الحريق في المسجد والسكن",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 3,
+              "text": "الجبس بورد ضد الرطوبة في دورات مياه المسجد",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 4,
+              "text": "سماكة سي شنل 8.ملم وتكون المسافة بينهم 50 سم",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "السماكة",
+                "مسافة التركيب"
+              ]
+            },
+            {
+              "number": 5,
+              "text": "الأوميقا لا يقل عن  6. ملم وتكون المسافة بينهم 60سم",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "السماكة",
+                "مسافة التركيب"
+              ]
+            },
+            {
+              "number": 6,
+              "text": "والفلشر نحاس 6 ملم وتكون مجلفنة",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "السماكة",
+                "مجلفنة"
+              ]
+            },
+            {
+              "number": 7,
+              "text": "تثبيت المسامير في الأعصاب وليس في الطوب الأحمر",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 8,
+              "text": "التأكد من تثبيت ألواح الجبس بورد بطريقة متعاقبة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 9,
+              "text": "التأكد من تحديد أماكن الإنارة قبل الدهانات",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 9,
+      "multiDayItemCount": 0,
+      "subfieldsItemCount": 3
+    },
+    {
+      "code": "F27",
+      "fileName": "بورسلان جدران الحمامات والمواضي.docx",
+      "originalFolder": "4 - التشطيبات",
+      "subGroup": "10-الأسقف والتكسية وبلاط الجدران",
+      "portalStage": 4,
+      "portalStageName": "التشطيبات",
+      "weight": 1,
+      "title": "بورسلان جدران الحمامات ومواضي الرجال",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "بورسلان جدران الحمامات",
+          "items": [
+            {
+              "number": 1,
+              "text": "أعمال اللياسة الخشنة أسفل بلاط البورسلان",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 2,
+              "text": "توريد وتركيب بلاط بورسلان لجدران دورة المياه والميضأة  قياس 60×30×0.8سم  درجة أولى",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 3,
+              "text": "توريد مقاسات دقيقة قص ليزر",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 4,
+              "text": "التأكد من التثبيت بغراء بورسلان ممتاز من شركة معتمدة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 5,
+              "text": "فواصل تمدد 3ملم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 6,
+              "text": "التأكد من عمل الترويب ( السقي ) بلباني الأسمنت بنفس لون البورسلان",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 6,
+      "multiDayItemCount": 0,
+      "subfieldsItemCount": 0
+    },
+    {
+      "code": "F28",
+      "fileName": "رخام حوائط وأعمدة المسجد والمحراب.docx",
+      "originalFolder": "4 - التشطيبات",
+      "subGroup": "10-الأسقف والتكسية وبلاط الجدران",
+      "portalStage": 4,
+      "portalStageName": "التشطيبات",
+      "weight": 2,
+      "title": "رخام حوائط وأعمدة المسجد والمحراب",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "د- أعمال رخام للحوائط والاعمدة للمسجد ومصلى النساء ومدخل المسجد والمحراب",
+          "items": [
+            {
+              "number": 1,
+              "text": "اعتماد العينة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 2,
+              "text": "يتم عمل تكسية حوائط الجامع من الداخل  بالرخام ترافنتينو نوتشي مقاس 60*30سم  بارتفاع 120سم حسب الديكور",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 3,
+              "text": "التأكد من برم الرخامة الأخيرة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 4,
+              "text": "التأكد من التركيب بواسطة حفر الرخام",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 5,
+              "text": "التأكد من التثبيت بمسمار صلب مجلفن",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 6,
+              "text": "التأكد من الربط بسلك مجلفن مع الغراء",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 7,
+              "text": "خلطة بأسمنت أبيض",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 8,
+              "text": "التأكد من استخدام فواصل صلبان 3ملم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 9,
+              "text": "فواصل التمدد تكون في أماكن مخفية في الزوايا",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 9,
+      "multiDayItemCount": 0,
+      "subfieldsItemCount": 0
+    },
+    {
+      "code": "F29",
+      "fileName": "أرضيات حمامات المسجد ودورات المياه.docx",
+      "originalFolder": "4 - التشطيبات",
+      "subGroup": "11-الأرضيات والسلالم والأسطح",
+      "portalStage": 4,
+      "portalStageName": "التشطيبات",
+      "weight": 1,
+      "title": "أعمال أرضيات حمامات المسجد والدورات المياه",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "أعمال أرضيات حمامات المسجد والدورات المياه",
+          "items": [
+            {
+              "number": 1,
+              "text": "التأكد من عمل رسومات تنفيذية للأعمال",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 2,
+              "text": "توريد وتركيب جرانيت  للأرضيات وطني لون بني من النوعيات الممتازة بعرض 40سم*40سم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 3,
+              "text": "يقسم بخطوط 7.5 *7.5سم أرضيات ودورات المياه",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 4,
+              "text": "يكون التركيب بالخلطة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 5,
+              "text": "فواصل تمدد 3ملم",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 5,
+      "multiDayItemCount": 0,
+      "subfieldsItemCount": 0
+    },
+    {
+      "code": "F30",
+      "fileName": "الأرصفة الخارجية والإنترلوك.docx",
+      "originalFolder": "4 - التشطيبات",
+      "subGroup": "11-الأرضيات والسلالم والأسطح",
+      "portalStage": 4,
+      "portalStageName": "التشطيبات",
+      "weight": 1.5,
+      "title": "الأرصفة الخارجية والإنترلوك",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": "تُعبأ الأقسام الخاصة بنطاق الأعمال المنفذة فقط.",
+      "sections": [
+        {
+          "title": "الرسومات والعينات",
+          "items": [
+            {
+              "number": 1,
+              "text": "تقديم رسومات تنفيذية للاعتماد قبل التنفيذ",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 2,
+              "text": "اعتماد العينة",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        },
+        {
+          "title": "أعمال البردورات",
+          "items": [
+            {
+              "number": 3,
+              "text": "توريد وتركيب بردورة أسمنتية ملونة للموقع العام 50*35*20 سم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 4,
+              "text": "يتم تثبيتها على فرشة من الخرسانة العادية سماكة 15سم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 5,
+              "text": "يتم تركيب البردورات على مونة أسمنتية بسماكة لا تقل عن 4سم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 6,
+              "text": "تكحيلها بالمونة الملونة",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        },
+        {
+          "title": "أعمال الإنترلوك",
+          "items": [
+            {
+              "number": 7,
+              "text": "توريد وتركيب بلاط إنترلوك ملون بشكل هندسي مناسب سماكة 8سم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 8,
+              "text": "تم عمل طبقة خرسانه مسلحة سماكة 15سم مسلحة بطبقة واحدة 8مم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 9,
+              "text": "يتم تركيب الإنترلوك على طبقة رمل سماكة لا تزيد عن 3سم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 10,
+              "text": "التأكد من عمل الميول اللازم",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 10,
+      "multiDayItemCount": 0,
+      "subfieldsItemCount": 0
+    },
+    {
+      "code": "F31",
+      "fileName": "البلاط للأرضيات أسفل الفرش.docx",
+      "originalFolder": "4 - التشطيبات",
+      "subGroup": "11-الأرضيات والسلالم والأسطح",
+      "portalStage": 4,
+      "portalStageName": "التشطيبات",
+      "weight": 1,
+      "title": "أعمال البلاط",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "أعمال البلاط للأرضيات أسفل الفرش",
+          "items": [
+            {
+              "number": 1,
+              "text": "اعتماد العينات",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 2,
+              "text": "توريد وتركيب بلاط بلدي عادي من المديفر أو ما يماثلها في الجودة مع اعتماد العينة مقاس20×20×2سم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 3,
+              "text": "في المصلى مكان السجاد لسيراميك هابط 1.75سم عن ممرات الرخام وذلك لزوم الفرش",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 4,
+              "text": "التأكد من استخدام مونة عيار 350كجم أسمنت/م3",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 5,
+              "text": "تركيب البلاط ميزان",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 6,
+              "text": "التأكد من استخدام فواصل بلاستك سماكة 4ملم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 7,
+              "text": "التأكد من ترك فواصل التمدد كل 4م*4م",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 8,
+              "text": "التأكد من ترويبة المسافات بين البلاط بأسمنت أبيض",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 9,
+              "text": "تعبأ الفراغات بمادة مرنة معتمدة- تغطية المادة المرنة بالسيلكون",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 10,
+              "text": "أعمال لأرضيات لغرفة الصوتيات  والإمام وغرفة الحارس والمستودع سيراميك",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 10,
+      "multiDayItemCount": 0,
+      "subfieldsItemCount": 0
+    },
+    {
+      "code": "F32",
+      "fileName": "بلاط الأسطح.docx",
+      "originalFolder": "4 - التشطيبات",
+      "subGroup": "11-الأرضيات والسلالم والأسطح",
+      "portalStage": 4,
+      "portalStageName": "التشطيبات",
+      "weight": 1,
+      "title": "أعمال البلاط",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "أعمال البلاط للأسطح",
+          "items": [
+            {
+              "number": 1,
+              "text": "اعتماد العينات",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 2,
+              "text": "توريد وتركيب بلاط بلدي عادي لزوم الأسطح  من المديفر أو ما يماثلها في الجودة مع اعتماد العينة مقاس20×20×2سم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 3,
+              "text": "التأكد من عمل الميول اللازم للتصريف",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 4,
+              "text": "التأكد من استخدام مونة عيار 350كجم أسمنت/م3",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 5,
+              "text": "التأكد من استخدام فواصل بلاستك (صلبان سماكة 4ملم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 6,
+              "text": "التأكد من عمل فواصل التمدد بمسافات كل 4م*4م",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 7,
+              "text": "التأكد من ترويبة المسافات بين البلاط بأسمنت أبيض",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 8,
+              "text": "عمل الوزرة المائلة على الجدران بارتفاع 20سم من نفس نوع البلاط  تركب بزاوية 60درجة على الجدار و ترك 12سم من الجدار",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 9,
+              "text": "تعبأ بمادة مرنة  مضمونة عشر سنوات",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 10,
+              "text": "التأكد من إضافة السيليكون فوق المادة المرنة",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 10,
+      "multiDayItemCount": 0,
+      "subfieldsItemCount": 0
+    },
+    {
+      "code": "F33",
+      "fileName": "بورسلان أرضيات السكن.docx",
+      "originalFolder": "4 - التشطيبات",
+      "subGroup": "11-الأرضيات والسلالم والأسطح",
+      "portalStage": 4,
+      "portalStageName": "التشطيبات",
+      "weight": 1,
+      "title": "بورسلان أرضيات السكن",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "بورسلان أرضيات السكن",
+          "items": [
+            {
+              "number": 1,
+              "text": "صب كامل الأرضية ميزان",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 2,
+              "text": "التأكد من رش صبة الأرضية لمدة 3 أيام",
+              "itemType": "multi_day",
+              "hasCheckbox": true,
+              "dayLabels": [
+                "رش الصب1",
+                "رش الصب 2",
+                "رش الصب 3"
+              ],
+              "flexibleDays": true
+            },
+            {
+              "number": 3,
+              "text": "أعمال اللياسة الخشنة أسفل بلاط البورسلان",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 4,
+              "text": "توريد وتركيب بلاط بورسلان لأرضيات السكن والمطابخ45×45×0.8سم  درجة أولى",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 5,
+              "text": "توريد مقاسات دقيقة قص ليزر",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 6,
+              "text": "التأكد من التثبيت بغراء بورسلان ممتاز من شركة معتمدة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 7,
+              "text": "فواصل تمدد 3ملم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 8,
+              "text": "التأكد من عمل الترويب ( السقي ) بلباني الأسمنت بنفس لون البورسلان",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 8,
+      "multiDayItemCount": 1,
+      "subfieldsItemCount": 0
+    },
+    {
+      "code": "F34",
+      "fileName": "درج المنارة.docx",
+      "originalFolder": "4 - التشطيبات",
+      "subGroup": "11-الأرضيات والسلالم والأسطح",
+      "portalStage": 4,
+      "portalStageName": "التشطيبات",
+      "weight": 0.5,
+      "title": "درج المنارة",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "بنود المتابعة",
+          "items": [
+            {
+              "number": 1,
+              "text": "اعتماد لون الأساس",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 2,
+              "text": "اعتماد لون السلم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 3,
+              "text": "سماكة السلم",
+              "itemType": "check",
+              "hasCheckbox": true,
+              "noteTemplate": "القياس الفعلي: ................"
+            },
+            {
+              "number": 4,
+              "text": "التأكد من تركيب السلم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 5,
+              "text": "التأكد من تثبيت السلم بالجدار",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 6,
+              "text": "التأكد من تركيب درابزين للسلم",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 6,
+      "multiDayItemCount": 0,
+      "subfieldsItemCount": 0
+    },
+    {
+      "code": "F35",
+      "fileName": "رخام أرضيات المسجد.docx",
+      "originalFolder": "4 - التشطيبات",
+      "subGroup": "11-الأرضيات والسلالم والأسطح",
+      "portalStage": 4,
+      "portalStageName": "التشطيبات",
+      "weight": 1.5,
+      "title": "رخام أرضيات المسجد",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "ج- أعمال رخام لأرضيات المسجد",
+          "items": [
+            {
+              "number": 1,
+              "text": "اعتماد العينة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 2,
+              "text": "توريد وتركيب رخام نفس رخام جدران المسجد ترافنتينو نوتشي لأرضيات مدخل المسجد  ومحيط الجامع الداخلي  (ممر مصلين)  وبين الأعمدة والمحراب وأسفل مساند الظهر مقاس 60*30سم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 3,
+              "text": "التأكد من تثبيت أعمال الرخام على طبقة من الرمل والأسمنت الأبيض",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 4,
+              "text": "التأكد من استخدام فواصل (صلبان 3ملم )",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 5,
+              "text": "فواصل تمدد 0.5 سم عند الأعمدة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 6,
+              "text": "التأكد من عمل فواصل تمدد كل4م*4م",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 6,
+      "multiDayItemCount": 0,
+      "subfieldsItemCount": 0
+    },
+    {
+      "code": "F36",
+      "fileName": "رخام بسطات المداخل وسلالم المسجد.docx",
+      "originalFolder": "4 - التشطيبات",
+      "subGroup": "11-الأرضيات والسلالم والأسطح",
+      "portalStage": 4,
+      "portalStageName": "التشطيبات",
+      "weight": 1,
+      "title": "رخام بسطات المداخل وسلالم المسجد",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "رخام بسطات المداخل والسلالم للمسجد",
+          "items": [
+            {
+              "number": 1,
+              "text": "اعتماد العينة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 2,
+              "text": "توريد وتركيب رخام سسليا للمسجد والخدمات  بيج درجة أولى   سماكة 2سم بأبعاد لا تقل عن 60*30أو (_40سم*40سم ) للمداخل وبسطات السلالم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 3,
+              "text": "يتم تثبيت أعمال الرخام على طبقة من الرمل والأسمنت الأبيض",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 4,
+              "text": "التأكد من تركيب نعلة بارتفاع 12سم وسماكة 1سم بديكور",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 5,
+              "text": "التأكد من تخشين رخام مداخل المعاقين أو عمل مربعات 5سم*5سم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 6,
+              "text": "فواصل التمدد3مم",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 6,
+      "multiDayItemCount": 0,
+      "subfieldsItemCount": 0
+    },
+    {
+      "code": "F37",
+      "fileName": "رخام درج السكن.docx",
+      "originalFolder": "4 - التشطيبات",
+      "subGroup": "11-الأرضيات والسلالم والأسطح",
+      "portalStage": 4,
+      "portalStageName": "التشطيبات",
+      "weight": 1,
+      "title": "رخام درج السكن",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "أعمال رخام درج السكن",
+          "items": [
+            {
+              "number": 1,
+              "text": "اعتماد العينة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 2,
+              "text": "توريد وتركيب رخام  والخدمات سسليا بيج درجة أولى   حسب مقاسات السلالم وفقاً للاعتماد نخب أول سمك 3سم للنائم  بعرض 40*40سم للمداخل وبعرض 33*33سم للسلالم وسمك 2 سم للقائم النائم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 3,
+              "text": "ويتم التركيب على طبقة مونة الأسمنت الأبيض مع الرمل الأبيض",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 4,
+              "text": "خط محفور مانع الانزلاق بعرض 1سم للمداخل وعدد 2 خط للسلالم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 5,
+              "text": "التأكد من تركيب نعلة رخام من نفس نعلة السلالم بارتفاع 12 سم ذات حرف مشطوف وملمع",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 6,
+              "text": "تركب بغراء نيكوبند على اللياسة الاسمنتية",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 7,
+              "text": "التأكد من تركيب نعلة رخامية بعرض 10سم وسماكة 3سم أسفل الدرابزين",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 8,
+              "text": "التأكد من استخدام فواصل صلبان 3ملم",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 8,
+      "multiDayItemCount": 0,
+      "subfieldsItemCount": 0
+    },
+    {
+      "code": "F38",
+      "fileName": "سلم المنارة.docx",
+      "originalFolder": "4 - التشطيبات",
+      "subGroup": "11-الأرضيات والسلالم والأسطح",
+      "portalStage": 4,
+      "portalStageName": "التشطيبات",
+      "weight": 0.5,
+      "title": "سلم المنارة",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "بنود المتابعة",
+          "items": [
+            {
+              "number": 1,
+              "text": "اعتماد نموذج السلم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 2,
+              "text": "سلم حديد حلزوني",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 3,
+              "text": "سماكة المصورة",
+              "itemType": "check",
+              "hasCheckbox": true,
+              "noteTemplate": "القياس الفعلي: ................"
+            },
+            {
+              "number": 4,
+              "text": "قوة اللحام",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 5,
+              "text": "التثبيت",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 6,
+              "text": "درابزين حديد على كامل السلم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 7,
+              "text": "بسطة معدنية عند مستوى باب السطح",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 8,
+              "text": "وجهين أساس",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "الوجه الأول",
+                "الوجه الثاني"
+              ]
+            },
+            {
+              "number": 9,
+              "text": "وجهين بويا زيتي",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 9,
+      "multiDayItemCount": 0,
+      "subfieldsItemCount": 1
+    },
+    {
+      "code": "F39",
+      "fileName": "الأبواب.docx",
+      "originalFolder": "4 - التشطيبات",
+      "subGroup": "12-الدهانات والأبواب والأعمال النهائية",
+      "portalStage": 4,
+      "portalStageName": "التشطيبات",
+      "weight": 2,
+      "title": "الأبواب",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "بنود المتابعة",
+          "items": [
+            {
+              "number": 1,
+              "text": "تركيب باب طوارئ 1.2 * 2.1\nتكون الضلفة مصنوعة من ألواح الصلب المصمت تماماً سمك 1.5 مم من الجهتين الحشو الداخلي للضلفة حقن فوم بولي يوريثان عازل للصوت كثافة 80 كجم/م3  أو صوف صخري",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 2,
+              "text": "توريد وتركيب  ستة أبواب فايبر جلاس تايواني لدورات مياه المسجد بدون بطانة حلق 20 سم عازل للماء مقاوم للحرارة مع ضمان 10 سنوات  لدورات مياه المسجد  مع ما يلزم من مقابض وأقفال",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        },
+        {
+          "title": "الأبواب المعدنية للمداخل الخارجية",
+          "items": [
+            {
+              "number": 3,
+              "text": "توريد وتركيب أبواب حديد قص  ليزر 4مل مماثلة لنقشة الشبابيك للمداخل الخارجية لدورة مياه الرجال  ومصلى النساء  وغرفة الحارس",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "دورة مياه الرجال",
+                "مصلى النساء",
+                "غرفة الحارس"
+              ]
+            },
+            {
+              "number": 4,
+              "text": "طلاء فرن من شركة المهيدب أو ما يعادلها",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 5,
+              "text": "الأبواب الحديد الصاج سمك 2مم وجهين مع حشوة بالعازل",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 6,
+              "text": "يتم التركيب على قطاعات (3*5) سم حديد ثقيل",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 7,
+              "text": "سمك الباب 5سم",
+              "itemType": "check",
+              "hasCheckbox": true,
+              "noteTemplate": "القياس الفعلي: ................"
+            },
+            {
+              "number": 8,
+              "text": "التأكد من تركيب حلوق الأبواب الحديدية بعرض الحائط من الحديد سماكة3مم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 9,
+              "text": "تركيب عدد أربعة مفصلات برمان بلي لكل ضلفة باب مع ما يلزم من طلاء فرن ومزاليج وأقفال بدون لسان ومقابض استانلس استيل كبيرة على طول الباب",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        },
+        {
+          "title": "الأبواب المعدنية الفرعية",
+          "items": [
+            {
+              "number": 10,
+              "text": "توريد وتركيب  الأبواب الحديدية الفرعية للمنارة المعزولة و طلاء فرن من شركة المهيدب أو ما يعادلها",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 11,
+              "text": "بواب الحديد الصاج سمك 2مم وجهين مع حشوة بالعازل",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 12,
+              "text": "تم التركيب على قطاعات (3*5) سم حديد ثقيل",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 13,
+              "text": "سمك الباب 5سم",
+              "itemType": "check",
+              "hasCheckbox": true,
+              "noteTemplate": "القياس الفعلي: ................"
+            },
+            {
+              "number": 14,
+              "text": "وتركيب حلوق الأبواب الحديدية بعرض الحائط من الحديد سماكة3مم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 15,
+              "text": "تركيب عدد أربعة مفصلات برمان بلي نوع ممتاز لكل ضلفة باب مع ما يلزم من طلاء فرن ومزاليج وأقفال مع لسان ومقابض ممتازة على طول الباب",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        },
+        {
+          "title": "أبواب مدخل المسجد الرئيسي والداخلي والمستودع",
+          "items": [
+            {
+              "number": 16,
+              "text": "توريد وتركيب زجاج سكريت 12 مل مع أبواب  درفتين لمدخل المسجد الرئيسي والداخلي والمستودع نقشة إسلامية مماثلة للشبابيك مكينة إيطالي مع جميع الإكسسوارات جودة عالية وكذلك مدخل المستودع",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        },
+        {
+          "title": "باب غرف الصوتيات",
+          "items": [
+            {
+              "number": 17,
+              "text": "توريد وتركيب  باب  WPCلغرفة الصوتيات",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 17,
+      "multiDayItemCount": 0,
+      "subfieldsItemCount": 1
+    },
+    {
+      "code": "F40",
+      "fileName": "الدهانات.docx",
+      "originalFolder": "4 - التشطيبات",
+      "subGroup": "12-الدهانات والأبواب والأعمال النهائية",
+      "portalStage": 4,
+      "portalStageName": "التشطيبات",
+      "weight": 2.5,
+      "title": "أعمال الدهانات",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "الدهان الداخلية",
+          "items": [
+            {
+              "number": 1,
+              "text": "التأكد من تنظيف الأسطح من أي شوائب بالسكين أو الصاروخ إن لزم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 2,
+              "text": "التأكد من عمل وجه صنفرة بالحجر على اللياسة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 3,
+              "text": "التأكد من غسيل الجدار بالماء",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 4,
+              "text": "التأكد من عمل وجه أساس",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 5,
+              "text": "التأكد من عمل وجه أساس ثاني",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 6,
+              "text": "التأكد من عمل وجهين معجون أو أكثر حسب الحاجة  مع الصنفرة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 7,
+              "text": "التأكد من عمل ثلاث أوجه دهان زيتي مطفي  من شركة جوتن أو همبل أو الجزيرة أو ما يماثلها",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        },
+        {
+          "title": "أعمال دهان الأسقف الجبسية",
+          "items": [
+            {
+              "number": 8,
+              "text": "التأكد من تنظيف الأسطح من أي شوائب بالسكين أو الصاروخ إن لزم",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 9,
+              "text": "التأكد من عمل وجه صنفرة",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 10,
+              "text": "التأكد من عمل وجهين أساس",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "الوجه الأول",
+                "الوجه الثاني"
+              ]
+            },
+            {
+              "number": 11,
+              "text": "التأكد من تركيب الشاش والزوايا",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 12,
+              "text": "التأكد من عمل وجهين معجون أو أكثر حسب الحاجة مع الصنفرة",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "الأول",
+                "الثاني",
+                "الثالث",
+                "الصنفرة"
+              ]
+            },
+            {
+              "number": 13,
+              "text": "التأكد من عمل ثلاث أوجه دهان زيتي مطفي (رش بالمسدس)  من شركة جوتن أو همبل أو الجزيرة أو ما يماثلها",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        },
+        {
+          "title": "أعمال دهان للأسقف المغطاة باللياسة",
+          "items": [
+            {
+              "number": 14,
+              "text": "التأكد من تنظيف الجدران من الشوائب",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 15,
+              "text": "وجه صنفرة بالحجر",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 16,
+              "text": "وجهين أساس",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "الوجه الأول",
+                "الوجه الثاني"
+              ]
+            },
+            {
+              "number": 17,
+              "text": "وجهين معجون أو أكثر مع الصنفرة",
+              "itemType": "subfields",
+              "hasCheckbox": true,
+              "columns": [
+                "الأول",
+                "الثاني",
+                "الثالث",
+                "الصنفرة"
+              ]
+            },
+            {
+              "number": 18,
+              "text": "ثلاث أوجه دهان بلاستك مطفي",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        },
+        {
+          "title": "أعمال دهان بلاستيك من الداخل لسترة السطح",
+          "items": [
+            {
+              "number": 19,
+              "text": "التأكد من تنظيف الأسطح من الشوائب",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 20,
+              "text": "وجه صنفرة بالحجر",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 21,
+              "text": "التأكد من الغسيل بالماء",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 22,
+              "text": "التأكد من عمل وجه أساس",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 23,
+              "text": "وجهين دهان بلاستك خارجي",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 23,
+      "multiDayItemCount": 0,
+      "subfieldsItemCount": 4
+    },
+    {
+      "code": "F41",
+      "fileName": "لوحة المشروع واللوحات الإرشادية.docx",
+      "originalFolder": "4 - التشطيبات",
+      "subGroup": "لوحة المشروع واللوحات الإرشادية",
+      "portalStage": 6,
+      "portalStageName": "الاستلام والتسليم",
+      "weight": 3,
+      "title": "لوحة المشروع",
+      "layout": "standard",
+      "hasStageNumberField": false,
+      "headerNotice": null,
+      "sections": [
+        {
+          "title": "لوحة المشروع",
+          "items": [
+            {
+              "number": 1,
+              "text": "عمل لوحات رخامية للمشروع  : بالعدد توريد وتركيب لوحة رخامية (1*2 متر ) فيها شعار الجمعية ووزارة الشؤون الإسلامية وموافقة الجمعية على التصميم  وبيانات المشروع تثبت على المداخل من أجود أنواع رخام الترافنتينو وذلك حسب الاعتماد وتكون الكتابة بالحفر وملبسة بالبلاستك",
+              "itemType": "check",
+              "hasCheckbox": true
+            },
+            {
+              "number": 2,
+              "text": "توريد وتركيب لوحات إرشادية مرورية  خارجية من الاستانلس استيل  لمصلى النساء وحمامات الرجال وغرفة الحارس وغيرها وتقديم مخطط تنفيذي للوحات قبل التنفيذ",
+              "itemType": "check",
+              "hasCheckbox": true
+            }
+          ]
+        }
+      ],
+      "itemCount": 2,
+      "multiDayItemCount": 0,
+      "subfieldsItemCount": 0
+    }
+  ],
+  "totalWeight": 100
+}

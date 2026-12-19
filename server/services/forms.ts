@@ -1,4 +1,9 @@
 import type { Pool, PoolClient } from 'pg'
+import {
+  computeV17SubmissionProgress,
+  getV17FormByCode,
+  mapPortalStageToCategoryCode,
+} from '../../shared/engineeringFormsCatalog.ts'
 import type { AllowedImageMediaType, AttachmentRecord, AttachmentScope } from '../../shared/field.ts'
 import type {
   EngineeringFormCategoryCode,
@@ -13,6 +18,10 @@ import type {
   ProjectCustomFieldDefinition,
   ProjectFormCustomization,
   ProjectFormsCatalogResponse,
+  V17DayEntry,
+  V17FormPayload,
+  V17ItemData,
+  V17MatrixData,
 } from '../../shared/forms.ts'
 import { inputObject, text, uuid, ValidationError } from '../contracts/validation.ts'
 import { withActor, type TrustedSession } from '../data/session.ts'
@@ -132,6 +141,106 @@ function validateSchemaSnapshot(raw: unknown): FormSchemaSnapshot {
   return { sections }
 }
 
+function validateV17Payload(raw: unknown): V17FormPayload | undefined {
+  if (raw === undefined || raw === null) return undefined
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new ValidationError('payload.v17: expected object')
+  }
+  const src = raw as Record<string, unknown>
+  const out: V17FormPayload = { schemaVersion: 17 }
+
+  if (src.stageNumber !== undefined && src.stageNumber !== null) {
+    out.stageNumber = optionalText(src.stageNumber, 'payload.v17.stageNumber', 40)
+  }
+  if (src.visitDate !== undefined && src.visitDate !== null && src.visitDate !== '') {
+    out.visitDate = optionalDate(src.visitDate, 'payload.v17.visitDate') ?? ''
+  }
+  if (src.projectCode !== undefined && src.projectCode !== null) {
+    out.projectCode = optionalText(src.projectCode, 'payload.v17.projectCode', 80)
+  }
+  if (src.supervisorName !== undefined && src.supervisorName !== null) {
+    out.supervisorName = optionalText(src.supervisorName, 'payload.v17.supervisorName', 120)
+  }
+  if (src.managerName !== undefined && src.managerName !== null) {
+    out.managerName = optionalText(src.managerName, 'payload.v17.managerName', 120)
+  }
+  if (src.photoDensity === 12 || src.photoDensity === 16) {
+    out.photoDensity = src.photoDensity
+  }
+
+  if (src.items !== undefined && src.items !== null) {
+    if (typeof src.items !== 'object' || Array.isArray(src.items)) {
+      throw new ValidationError('payload.v17.items: expected object')
+    }
+    const cleanItems: Record<string, V17ItemData> = {}
+    for (const [itemKey, itemVal] of Object.entries(src.items as Record<string, unknown>)) {
+      if (!/^\d{1,3}$/.test(itemKey)) {
+        throw new ValidationError(`payload.v17.items.${itemKey}: invalid item number`)
+      }
+      if (!itemVal || typeof itemVal !== 'object' || Array.isArray(itemVal)) {
+        throw new ValidationError(`payload.v17.items.${itemKey}: expected object`)
+      }
+      const it = itemVal as Record<string, unknown>
+      const entry: V17ItemData = {
+        checked: Boolean(it.checked),
+        note: typeof it.note === 'string' ? it.note.slice(0, 2000) : '',
+      }
+      if (Array.isArray(it.days)) {
+        const cleanDays: V17DayEntry[] = []
+        for (const d of it.days.slice(0, 60)) {
+          if (!d || typeof d !== 'object' || Array.isArray(d)) continue
+          const dobj = d as Record<string, unknown>
+          const id = typeof dobj.id === 'string' && dobj.id.trim() ? dobj.id.trim().slice(0, 64) : `d_${cleanDays.length + 1}`
+          const label = typeof dobj.label === 'string' ? dobj.label.trim().slice(0, 80) : `يوم ${cleanDays.length + 1}`
+          const date = typeof dobj.date === 'string' && datePattern.test(dobj.date.trim()) ? dobj.date.trim() : ''
+          cleanDays.push({ id, label, date, done: dobj.done !== false })
+        }
+        entry.days = cleanDays
+      }
+      if (it.subfields && typeof it.subfields === 'object' && !Array.isArray(it.subfields)) {
+        const cleanSub: Record<string, string> = {}
+        for (const [sk, sv] of Object.entries(it.subfields as Record<string, unknown>)) {
+          if (!/^r\d{1,2}_c\d{1,2}$/.test(sk)) continue
+          if (typeof sv === 'string') cleanSub[sk] = sv.slice(0, 300)
+          else if (typeof sv === 'number' && Number.isFinite(sv)) cleanSub[sk] = String(sv)
+        }
+        entry.subfields = cleanSub
+      }
+      cleanItems[itemKey] = entry
+    }
+    out.items = cleanItems
+  }
+
+  if (src.matrices !== undefined && src.matrices !== null) {
+    if (typeof src.matrices !== 'object' || Array.isArray(src.matrices)) {
+      throw new ValidationError('payload.v17.matrices: expected object')
+    }
+    const cleanMatrices: Record<string, V17MatrixData> = {}
+    for (const [mKey, mVal] of Object.entries(src.matrices as Record<string, unknown>)) {
+      if (!/^\d{1,2}$/.test(mKey)) continue
+      if (!mVal || typeof mVal !== 'object' || Array.isArray(mVal)) continue
+      const mObj = mVal as Record<string, unknown>
+      const rawCells = mObj.cells
+      const cells: Record<string, boolean | string> = {}
+      if (rawCells && typeof rawCells === 'object' && !Array.isArray(rawCells)) {
+        for (const [ck, cv] of Object.entries(rawCells as Record<string, unknown>)) {
+          if (!/^\d{1,3}_\d{1,2}$/.test(ck)) continue
+          if (typeof cv === 'boolean') cells[ck] = cv
+          else if (typeof cv === 'string' && cv.trim()) cells[ck] = cv.slice(0, 300)
+        }
+      }
+      cleanMatrices[mKey] = { cells }
+    }
+    out.matrices = cleanMatrices
+  }
+
+  if (Array.isArray(src.fixedNotesChecked)) {
+    out.fixedNotesChecked = src.fixedNotesChecked.slice(0, 20).map((v) => Boolean(v))
+  }
+
+  return out
+}
+
 function validatePayload(raw: unknown, schema: FormSchemaSnapshot): FormSubmissionPayload {
   if (raw === undefined || raw === null) return { contexts: {} }
   if (typeof raw !== 'object' || Array.isArray(raw)) throw new ValidationError('payload: expected object')
@@ -220,7 +329,8 @@ function validatePayload(raw: unknown, schema: FormSchemaSnapshot): FormSubmissi
     })
   }
 
-  return { contexts }
+  const v17 = validateV17Payload(obj.v17)
+  return v17 ? { contexts, v17 } : { contexts }
 }
 
 function validateCustomizationInput(raw: unknown): {
@@ -421,14 +531,15 @@ async function selectSingleSubmission(db: PoolClient, projectId: string, submiss
   const row = res.rows[0]
   if (!row) return undefined
   const attachments = await selectSubmissionAttachments(db, projectId, submissionId)
+  const v17 = getV17FormByCode(row.templateCode)
   return {
     id: row.id,
     projectId: row.projectId,
     templateId: row.templateId,
     templateCode: row.templateCode,
-    templateTitle: row.templateTitle,
-    categoryCode: row.categoryCode,
-    categoryLabel: row.categoryLabel,
+    templateTitle: v17?.title ?? row.templateTitle,
+    categoryCode: v17 ? mapPortalStageToCategoryCode(v17.portalStage) : row.categoryCode,
+    categoryLabel: v17?.portalStageName ?? row.categoryLabel,
     templateVersionId: row.templateVersionId,
     templateVersion: row.templateVersion,
     schemaSnapshot: row.schemaSnapshot,
@@ -503,26 +614,42 @@ export class FormsService {
       )
 
       const templates: FormTemplateSummary[] = templateRows.rows.map((r) => {
+        const v17 = getV17FormByCode(r.code)
         const sections = r.schemaSnapshot?.sections ?? []
-        const fieldCount = sections.reduce((sum, sec) => sum + (sec.fields?.length ?? 0), 0)
+        const legacyFieldCount = sections.reduce((sum, sec) => sum + (sec.fields?.length ?? 0), 0)
+        const v17SectionCount = v17
+          ? v17.layout === 'zone_matrix'
+            ? (v17.matrices?.length ?? 0)
+            : (v17.sections?.length ?? 0)
+          : sections.length
         return {
           id: r.id,
           code: r.code,
           formNumber: r.formNumber,
-          title: r.title,
-          categoryCode: r.categoryCode,
-          categoryLabel: r.categoryLabel,
-          description: r.description,
+          title: v17?.title ?? r.title,
+          categoryCode: v17 ? mapPortalStageToCategoryCode(v17.portalStage) : r.categoryCode,
+          categoryLabel: v17?.portalStageName ?? r.categoryLabel,
+          description: v17 ? `${v17.portalStageName} · وزن ${v17.weight.toFixed(1)}%` : r.description,
           projectId: r.projectId,
           activeVersion: r.activeVersion,
           activeVersionId: r.activeVersionId,
-          sectionCount: sections.length,
-          fieldCount,
+          sectionCount: v17SectionCount,
+          fieldCount: v17?.itemCount ?? legacyFieldCount,
           hasRepeatableSections: sections.some((s) => s.repeatable),
           submissionCount: Number(r.submissionCount),
           latestSubmissionAt: r.latestSubmissionAt ? toIso(r.latestSubmissionAt) : null,
           hiddenInProject: r.hiddenInProject,
           hasCustomization: r.hasCustomization,
+          ...(v17
+            ? {
+                weight: v17.weight,
+                portalStage: v17.portalStage,
+                portalStageName: v17.portalStageName,
+                layout: v17.layout,
+                itemCount: v17.itemCount,
+                subGroup: v17.subGroup,
+              }
+            : {}),
         }
       })
 
@@ -536,6 +663,7 @@ export class FormsService {
         stageName: string
         status: FormSubmissionStatus
         visitId: string | null
+        payload: FormSubmissionPayload
         createdByName: string
         createdAt: Date | string
         updatedAt: Date | string
@@ -544,7 +672,7 @@ export class FormsService {
       }>(
         `SELECT s.id, s.template_id AS "templateId", s.template_code AS "templateCode", t.title AS "templateTitle",
           s.template_version AS "templateVersion", s.title, s.stage_name AS "stageName", s.status,
-          s.visit_id AS "visitId", s.created_by_name AS "createdByName",
+          s.visit_id AS "visitId", s.payload, s.created_by_name AS "createdByName",
           s.created_at AS "createdAt", s.updated_at AS "updatedAt",
           COALESCE(att.cnt, 0) AS "attachmentCount",
           internal.edits_form_submission(s.id) AS "canEdit"
@@ -563,22 +691,28 @@ export class FormsService {
 
       return {
         templates,
-        submissions: subRows.rows.map((r) => ({
-          id: r.id,
-          templateId: r.templateId,
-          templateCode: r.templateCode,
-          templateTitle: r.templateTitle,
-          templateVersion: r.templateVersion,
-          title: r.title,
-          stageName: r.stageName,
-          status: r.status,
-          visitId: r.visitId,
-          createdByName: r.createdByName,
-          createdAt: toIso(r.createdAt),
-          updatedAt: toIso(r.updatedAt),
-          attachmentCount: Number(r.attachmentCount),
-          canEdit: r.canEdit,
-        })),
+        submissions: subRows.rows.map((r) => {
+          const v17 = getV17FormByCode(r.templateCode)
+          const progress = computeV17SubmissionProgress(v17, r.payload)
+          return {
+            id: r.id,
+            templateId: r.templateId,
+            templateCode: r.templateCode,
+            templateTitle: v17?.title ?? r.templateTitle,
+            templateVersion: r.templateVersion,
+            title: r.title,
+            stageName: r.stageName,
+            status: r.status,
+            visitId: r.visitId,
+            createdByName: r.createdByName,
+            createdAt: toIso(r.createdAt),
+            updatedAt: toIso(r.updatedAt),
+            attachmentCount: Number(r.attachmentCount),
+            canEdit: r.canEdit,
+            completedItemsCount: progress.completedItems,
+            totalItemsCount: progress.totalItems,
+          }
+        }),
         canManageCustomization: perms.rows[0]?.canManage === true,
         isSystemAdmin: perms.rows[0]?.isAdmin === true,
       }
@@ -665,25 +799,41 @@ export class FormsService {
         [tid],
       )
 
+      const v17 = getV17FormByCode(row.code)
       const sections = row.schemaSnapshot?.sections ?? []
+      const v17SectionCount = v17
+        ? v17.layout === 'zone_matrix'
+          ? (v17.matrices?.length ?? 0)
+          : (v17.sections?.length ?? 0)
+        : sections.length
       return {
         id: row.id,
         code: row.code,
         formNumber: row.formNumber,
-        title: row.title,
-        categoryCode: row.categoryCode,
-        categoryLabel: row.categoryLabel,
-        description: row.description,
+        title: v17?.title ?? row.title,
+        categoryCode: v17 ? mapPortalStageToCategoryCode(v17.portalStage) : row.categoryCode,
+        categoryLabel: v17?.portalStageName ?? row.categoryLabel,
+        description: v17 ? `${v17.portalStageName} · وزن ${v17.weight.toFixed(1)}%` : row.description,
         projectId: row.projectId,
         activeVersion: row.activeVersion,
         activeVersionId: row.activeVersionId,
-        sectionCount: sections.length,
-        fieldCount: sections.reduce((sum, s) => sum + s.fields.length, 0),
+        sectionCount: v17SectionCount,
+        fieldCount: v17?.itemCount ?? sections.reduce((sum, s) => sum + s.fields.length, 0),
         hasRepeatableSections: sections.some((s) => s.repeatable),
         submissionCount: Number(row.submissionCount),
         latestSubmissionAt: row.latestSubmissionAt ? toIso(row.latestSubmissionAt) : null,
         hiddenInProject: customization?.hidden ?? false,
         hasCustomization: customization !== null,
+        ...(v17
+          ? {
+              weight: v17.weight,
+              portalStage: v17.portalStage,
+              portalStageName: v17.portalStageName,
+              layout: v17.layout,
+              itemCount: v17.itemCount,
+              subGroup: v17.subGroup,
+            }
+          : {}),
         schema: row.schemaSnapshot,
         customization,
         versions: versionsRes.rows.map((v) => ({

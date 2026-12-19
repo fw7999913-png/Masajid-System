@@ -1,16 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link, Route, Routes, useLocation, useParams } from 'react-router'
+import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router'
 import type { ProjectArchiveSummary } from '../../shared/archive'
 import type { ProjectDefectsResponse } from '../../shared/defects'
 import type { ObservationCategory, ObservationRecord, VisitRecord } from '../../shared/field'
 import type { ProjectRecord, FileChoice, Person } from '../../shared/projects'
 import type { FormSubmissionRecord, FormTemplateDetail, ProjectFormsCatalogResponse } from '../../shared/forms'
-import type { MeasurementRecord, ProjectCostsResponse, QuantityItemRecord } from '../../shared/quantities'
+import type { MeasurementRecord, QuantityItemRecord } from '../../shared/quantities'
 import { AdminPage } from '../features/admin/pages/AdminPage'
 import { ArchivePage } from '../features/archive/pages/ArchivePage'
 import { Login } from '../features/auth/Login'
 import { DefectsPage } from '../features/defects/pages/DefectsPage'
-import { FieldShortcuts } from '../features/field/components/FieldShortcuts'
 import { ProjectDashboard } from '../features/field/components/ProjectDashboard'
 import { DailyFollowUpPage } from '../features/field/pages/DailyFollowUpPage'
 import { ObservationsPage } from '../features/field/pages/ObservationsPage'
@@ -18,12 +17,10 @@ import { VisitsPage } from '../features/field/pages/VisitsPage'
 import { FormsCatalogPage } from '../features/forms/pages/FormsCatalogPage'
 import { FormSubmissionPage } from '../features/forms/pages/FormSubmissionPage'
 import { CalculatorPage } from '../features/quantities/pages/CalculatorPage'
-import { CostsPage } from '../features/quantities/pages/CostsPage'
 import { QuantitiesPage } from '../features/quantities/pages/QuantitiesPage'
 import { ReportsPage } from '../features/reports/pages/ReportsPage'
 import { AccountSettingsPage } from '../features/signatures/pages/AccountSettingsPage'
 import { ProjectsPage } from '../features/projects/pages/ProjectsPage'
-import { ProjectPage } from '../features/projects/pages/ProjectPage'
 import { EditProject } from '../features/projects/pages/EditProject'
 import { CreateProject } from '../features/projects/pages/CreateProject'
 import { ContentTopBar } from '../shared/components/ContentTopBar'
@@ -37,21 +34,16 @@ import { Sidebar } from './Sidebar'
 
 const SIDEBAR_STORAGE_KEY = 'masajid:sidebar-collapsed'
 
-function ConnectedDetail({ user, onProjectsChanged }: { user: Person; onProjectsChanged: () => void }) {
+function ConnectedDetail({ onProjectsChanged }: { user: Person; onProjectsChanged: () => void }) {
   const { projectId } = useParams()
   const [revision, setRevision] = useState(0)
   return (
     <RemoteData<ProjectRecord> key={projectId + ':' + revision} path={'projects/' + encodeURIComponent(projectId ?? '')} missing={<NotFoundPage project connected />}>
       {(project) => (
-        <>
-          <ContentTopBar
-            breadcrumbs={[{ label: 'المشاريع', to: '/' }, { label: project.name }]}
-          />
-          <ReadOnlyBanner project={project} />
-          <ProjectDashboard project={project} />
-          <ProjectPage project={project} supervisor={user}>
-            <FieldShortcuts project={project} />
-            {project.canManage && (
+        <ProjectDashboard
+          project={project}
+          managementSection={
+            project.canManage ? (
               <EditProject
                 project={project}
                 saved={() => {
@@ -59,9 +51,9 @@ function ConnectedDetail({ user, onProjectsChanged }: { user: Person; onProjects
                   onProjectsChanged()
                 }}
               />
-            )}
-          </ProjectPage>
-        </>
+            ) : undefined
+          }
+        />
       )}
     </RemoteData>
   )
@@ -213,40 +205,10 @@ function ConnectedQuantities() {
   )
 }
 
-function ConnectedCosts() {
+function ConnectedCostsRedirect() {
   const { projectId } = useParams()
-  const [revision, setRevision] = useState(0)
-  const encodedId = encodeURIComponent(projectId ?? '')
-  return (
-    <RemoteData<ProjectRecord> key={`proj:${projectId}`} path={`projects/${encodedId}`} missing={<NotFoundPage project connected />}>
-      {(project) => (
-        <>
-          <ContentTopBar
-            breadcrumbs={[
-              { label: 'المشاريع', to: '/' },
-              { label: project.name, to: `/projects/${encodedId}` },
-              { label: 'التكاليف والمقارنة' },
-            ]}
-          />
-          <ReadOnlyBanner project={project} />
-          <RemoteData<ProjectCostsResponse> key={`costs:${projectId}:${revision}`} path={`projects/${encodedId}/costs`}>
-            {(costs) => (
-              <RemoteData<QuantityItemRecord[]> key={`qty:${projectId}:${revision}`} path={`projects/${encodedId}/quantities`}>
-                {(quantities) => (
-                  <CostsPage
-                    project={project}
-                    costs={costs}
-                    quantities={quantities}
-                    onRefresh={() => setRevision((r) => r + 1)}
-                  />
-                )}
-              </RemoteData>
-            )}
-          </RemoteData>
-        </>
-      )}
-    </RemoteData>
-  )
+  const target = projectId ? `/projects/${encodeURIComponent(projectId)}` : '/'
+  return <Navigate to={target} replace />
 }
 
 function ConnectedFormsCatalog() {
@@ -594,7 +556,7 @@ function ConnectedWorkspace({
         <Route path="/projects/:projectId/forms/templates/:templateId/new" element={<ConnectedNewFormSubmission user={user} />} />
         <Route path="/projects/:projectId/forms/submissions/:submissionId" element={<ConnectedEditFormSubmission user={user} />} />
         <Route path="/projects/:projectId/quantities" element={<ConnectedQuantities />} />
-        <Route path="/projects/:projectId/costs" element={<ConnectedCosts />} />
+        <Route path="/projects/:projectId/costs" element={<ConnectedCostsRedirect />} />
         <Route path="/projects/:projectId/defects" element={<ConnectedDefects />} />
         <Route path="/projects/:projectId/reports" element={<ConnectedReports />} />
         <Route path="/projects/:projectId/archive" element={<ConnectedArchive />} />

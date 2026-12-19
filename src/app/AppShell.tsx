@@ -216,7 +216,7 @@ export function AppShell({
 
   // Connected authenticated workspace: Full-width Dark Top Bar + Collapsible RTL Right Sidebar
   if (sidebar) {
-    const isPortalHome = pathname === '/'
+    const isFullBleedHome = pathname === '/' || /^\/projects\/[^/]+$/.test(pathname) && pathname !== '/projects/new'
     return (
       <div className="portal-shell-root">
         <a className="skip-link" href="#main-content">تجاوز إلى المحتوى</a>
@@ -230,7 +230,7 @@ export function AppShell({
 
           <div className="workspace-column">
             <main
-              className={`workspace-main${isPortalHome ? ' workspace-main--portal' : ''}`}
+              className={`workspace-main${isFullBleedHome ? ' workspace-main--portal' : ''}`}
               id="main-content"
               tabIndex={-1}
               ref={mainRef}

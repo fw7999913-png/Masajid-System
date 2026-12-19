@@ -17,7 +17,8 @@ export async function projectRecords(db: PoolClient, id: string | null) {
         'completedTemplatesCount', coalesce(frm.completed_templates_count, 0),
         'draftTemplatesCount', coalesce(frm.draft_templates_count, 0),
         'visitsCount', coalesce(vis.visits_count, 0),
-        'latestStageName', frm.latest_stage_name
+        'latestStageName', frm.latest_stage_name,
+        'highestStageIndex', frm.highest_stage_index
       ) AS metrics
     FROM app.projects p
     LEFT JOIN LATERAL (
@@ -59,6 +60,16 @@ export async function projectRecords(db: PoolClient, id: string | null) {
         count(*) FILTER (WHERE s.status='completed')::int AS completed_forms_count,
         count(DISTINCT s.template_id) FILTER (WHERE s.status='completed')::int AS completed_templates_count,
         count(DISTINCT s.template_id) FILTER (WHERE s.status='draft')::int AS draft_templates_count,
+        max(
+          CASE
+            WHEN t.form_number >= 41 THEN 6
+            WHEN t.form_number IN (39, 40) THEN 5
+            WHEN t.category_code = 'finishing' THEN 4
+            WHEN t.category_code = 'mep_insulation' THEN 3
+            WHEN t.category_code = 'structure_masonry' THEN 2
+            ELSE 1
+          END
+        )::int AS highest_stage_index,
         (
           SELECT nullif(btrim(s2.stage_name), '')
           FROM app.engineering_form_submissions s2
@@ -67,6 +78,7 @@ export async function projectRecords(db: PoolClient, id: string | null) {
           LIMIT 1
         ) AS latest_stage_name
       FROM app.engineering_form_submissions s
+      LEFT JOIN app.engineering_form_templates t ON t.id = s.template_id
       WHERE s.project_id=p.id AND s.archived_at IS NULL
     ) frm ON true
     LEFT JOIN LATERAL (

@@ -6,13 +6,15 @@ import { formatNumber } from '../../../shared/lib/formatNumber'
 
 export function ProjectCard({
   project,
+  manualPercent,
   onOpenQuickCard,
 }: {
   project: Project
+  manualPercent?: number | null
   onOpenQuickCard?: (project: Project) => void
 }) {
   const { search } = useLocation()
-  const summary = deriveProjectPortalSummary(project)
+  const summary = deriveProjectPortalSummary(project, manualPercent)
   const mosqueTitle = project.mosqueName.trim() || project.name
   const subtitleParts = [project.area.trim(), project.mosqueName.trim() ? project.name.trim() : ''].filter(Boolean)
 
@@ -41,15 +43,15 @@ export function ProjectCard({
 
       <div className="portal-card-progress-row">
         <div className="portal-stage-block">
-          <div className="portal-stage-bars" aria-hidden="true">
-            {[1, 2, 3, 4].map((step) => (
+          <div className="portal-stage-bars portal-stage-bars--six" aria-hidden="true">
+            {[1, 2, 3, 4, 5, 6].map((step) => (
               <span
                 key={step}
                 className={`portal-stage-bar${step <= summary.stageBars ? ' is-filled' : ''}`}
               />
             ))}
           </div>
-          <span className="portal-stage-label">{summary.stageLabel}</span>
+          <span className="portal-stage-label">{summary.stageShortLabel}</span>
         </div>
 
         <div className="portal-progress-cell">

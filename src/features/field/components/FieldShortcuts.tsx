@@ -1,134 +1,135 @@
-// Project screen tools & collapsible Records & Archive section.
-// Works alongside ProjectDashboard (which holds the phase stepper, KPIs, and single green primary CTA)
-// so this section displays calm neutral tool cards + collapsed-by-default Records & Archive.
+// Redesigned Project Home bottom 4 tool cards (zero Costs) + collapsed-by-default Records & Archive.
 import { useState } from 'react'
 import { Link } from 'react-router'
 import type { ProjectRecord } from '../../../../shared/projects'
+import { TOTAL_ENGINEERING_FORMS } from '../../projects/domain/projectPortal'
 import { Icon } from '../../../shared/components/Icon'
+import { formatNumber } from '../../../shared/lib/formatNumber'
 
-export function FieldShortcuts({ project }: { project: ProjectRecord }) {
+export function FieldShortcuts({
+  project,
+  completedFormsCount,
+}: {
+  project: ProjectRecord
+  completedFormsCount?: number
+}) {
   const base = `/projects/${encodeURIComponent(project.id)}`
   const [recordsOpen, setRecordsOpen] = useState(false)
+  const completedCount = completedFormsCount ?? project.metrics?.completedTemplatesCount ?? 0
 
   return (
-    <section className="detail-panel field-shortcuts-panel" aria-labelledby="field-shortcuts-title">
-      <div className="field-shortcuts-head">
-        <div>
-          <p className="eyebrow">أدوات المشروع</p>
-          <h2 id="field-shortcuts-title">أدوات العمل الميداني</h2>
-        </div>
-      </div>
-
-      {/* Calm neutral tool shortcuts (Single green primary CTA lives in ProjectDashboard above) */}
-      <div className="field-tools-grid">
-        <Link className="shortcut-card" to={`${base}/daily-followup`}>
-          <span className="shortcut-icon"><Icon name="clipboard" /></span>
-          <span className="shortcut-body">
-            <strong>المتابعة اليومية</strong>
-            <span>{project.assigned ? 'تسجيل أعمال الزيارة والتصوير الفوري' : 'استعراض المتابعات اليومية المسجلة'}</span>
+    <section className="ph-tools-section" aria-label="أدوات المشروع والسجلات">
+      {/* 4 Compact Tool Cards (strictly without Costs) */}
+      <div className="ph-tools-grid">
+        <Link className="ph-tool-card" to={`${base}/forms`}>
+          <span className="ph-tool-icon ph-tool-icon--emerald" aria-hidden="true">
+            <Icon name="layers" />
           </span>
-          <Icon name="arrow" />
+          <span className="ph-tool-body">
+            <strong>الاستمارات الـ {formatNumber(TOTAL_ENGINEERING_FORMS)}</strong>
+            <span>{formatNumber(completedCount)} من {formatNumber(TOTAL_ENGINEERING_FORMS)} مكتملة</span>
+          </span>
+          <span className="ph-tool-arrow" aria-hidden="true">←</span>
         </Link>
 
-        <Link className="shortcut-card" to={`${base}/forms`}>
-          <span className="shortcut-icon"><Icon name="layers" /></span>
-          <span className="shortcut-body">
-            <strong>الاستمارات الهندسية</strong>
-            <span>الـ 41 استمارة مصنّفة حسب المراحل الإنشائية</span>
+        <Link className="ph-tool-card" to={`${base}/quantities`}>
+          <span className="ph-tool-icon ph-tool-icon--slate" aria-hidden="true">
+            <Icon name="ruler" />
           </span>
-          <Icon name="arrow" />
-        </Link>
-
-        <Link className="shortcut-card" to={`${base}/quantities`}>
-          <span className="shortcut-icon"><Icon name="ruler" /></span>
-          <span className="shortcut-body">
+          <span className="ph-tool-body">
             <strong>المقاسات والكميات</strong>
-            <span>حساب الأبعاد وبنود الحصر وربطها بالملاحظات</span>
+            <span>حصر البنود</span>
           </span>
-          <Icon name="arrow" />
+          <span className="ph-tool-arrow" aria-hidden="true">←</span>
         </Link>
 
-        <Link className="shortcut-card" to={`${base}/costs`}>
-          <span className="shortcut-icon"><Icon name="coins" /></span>
-          <span className="shortcut-body">
-            <strong>التكاليف</strong>
-            <span>التكلفة التقديرية والفعلية والمقارنة المالية</span>
+        <Link className="ph-tool-card" to={`/calculator?projectId=${encodeURIComponent(project.id)}`}>
+          <span className="ph-tool-icon ph-tool-icon--slate" aria-hidden="true">
+            <Icon name="calculator" />
           </span>
-          <Icon name="arrow" />
-        </Link>
-
-        <Link className="shortcut-card" to={`/calculator?projectId=${encodeURIComponent(project.id)}`}>
-          <span className="shortcut-icon"><Icon name="calculator" /></span>
-          <span className="shortcut-body">
+          <span className="ph-tool-body">
             <strong>الحاسبة الهندسية</strong>
-            <span>حساب فوري للمساحات والأحجام مع الحفظ في المشروع</span>
+            <span>خرسانة وسجاد</span>
           </span>
-          <Icon name="arrow" />
+          <span className="ph-tool-arrow" aria-hidden="true">←</span>
         </Link>
 
-        <Link className="shortcut-card" to={`${base}/reports`}>
-          <span className="shortcut-icon"><Icon name="report" /></span>
-          <span className="shortcut-body">
-            <strong>التقارير</strong>
-            <span>تصدير تقارير PDF وExcel رسمية بشعار الجمعية</span>
+        <Link className="ph-tool-card" to={`${base}/reports`}>
+          <span className="ph-tool-icon ph-tool-icon--slate" aria-hidden="true">
+            <Icon name="report" />
           </span>
-          <Icon name="arrow" />
+          <span className="ph-tool-body">
+            <strong>التقارير وPDF</strong>
+            <span>روابط صور مباشرة</span>
+          </span>
+          <span className="ph-tool-arrow" aria-hidden="true">←</span>
         </Link>
       </div>
 
-      {/* Tier 2: Records & Archive (collapsed by default) */}
-      <div className="records-accordion">
+      {/* Collapsed-by-default Records & Archive */}
+      <div className="ph-records-accordion">
         <button
           type="button"
-          className="records-accordion-toggle"
+          className="ph-accordion-toggle"
           aria-expanded={recordsOpen}
           aria-controls="project-records-panel"
           onClick={() => setRecordsOpen((open) => !open)}
         >
-          <span>السجلات والأرشيف</span>
-          <span className="records-accordion-meta">
+          <span className="ph-accordion-title">
+            <Icon name="archive" />
+            <span>السجلات والأرشيف</span>
+          </span>
+          <span className="ph-accordion-meta">
             <span>سجل الزيارات · الملاحظات · العيوب · الأرشفة</span>
-            <span aria-hidden="true">{recordsOpen ? '▴' : '▾'}</span>
+            <Icon name="chevronDown" className={`ph-accordion-caret${recordsOpen ? ' is-open' : ''}`} />
           </span>
         </button>
 
         {recordsOpen && (
-          <div id="project-records-panel" className="records-accordion-body">
-            <div className="records-grid">
-              <Link className="shortcut-card" to={`${base}/visits`}>
-                <span className="shortcut-icon"><Icon name="calendar" /></span>
-                <span className="shortcut-body">
+          <div id="project-records-panel" className="ph-accordion-body">
+            <div className="ph-records-grid">
+              <Link className="ph-tool-card ph-tool-card--compact" to={`${base}/visits`}>
+                <span className="ph-tool-icon ph-tool-icon--slate" aria-hidden="true">
+                  <Icon name="calendar" />
+                </span>
+                <span className="ph-tool-body">
                   <strong>سجل الزيارات</strong>
-                  <span>استعراض جميع الزيارات الميدانية بتوقيت السعودية</span>
+                  <span>الزيارات الميدانية بتوقيت السعودية</span>
                 </span>
-                <Icon name="arrow" />
+                <span className="ph-tool-arrow" aria-hidden="true">←</span>
               </Link>
 
-              <Link className="shortcut-card" to={`${base}/observations`}>
-                <span className="shortcut-icon"><Icon name="photo" /></span>
-                <span className="shortcut-body">
+              <Link className="ph-tool-card ph-tool-card--compact" to={`${base}/observations`}>
+                <span className="ph-tool-icon ph-tool-icon--slate" aria-hidden="true">
+                  <Icon name="photo" />
+                </span>
+                <span className="ph-tool-body">
                   <strong>الملاحظات والصور</strong>
-                  <span>متابعة البنود والصور أو إضافة ملاحظة سريعة</span>
+                  <span>استعراض البنود والصور المرفقة</span>
                 </span>
-                <Icon name="arrow" />
+                <span className="ph-tool-arrow" aria-hidden="true">←</span>
               </Link>
 
-              <Link className="shortcut-card" to={`${base}/defects`}>
-                <span className="shortcut-icon"><Icon name="alert" /></span>
-                <span className="shortcut-body">
+              <Link className="ph-tool-card ph-tool-card--compact" to={`${base}/defects`}>
+                <span className="ph-tool-icon ph-tool-icon--rose" aria-hidden="true">
+                  <Icon name="alert" />
+                </span>
+                <span className="ph-tool-body">
                   <strong>العيوب المفتوحة</strong>
-                  <span>متابعة المعالجة ومقارنة قبل / بعد وتقرير المقاول</span>
+                  <span>متابعة المعالجة ومقارنة قبل / بعد</span>
                 </span>
-                <Icon name="arrow" />
+                <span className="ph-tool-arrow" aria-hidden="true">←</span>
               </Link>
 
-              <Link className="shortcut-card" to={`${base}/archive`}>
-                <span className="shortcut-icon"><Icon name="archive" /></span>
-                <span className="shortcut-body">
-                  <strong>الأرشفة والمزامنة</strong>
-                  <span>تنزيل أرشيف المشروع (ZIP) والمزامنة مع الكمبيوتر</span>
+              <Link className="ph-tool-card ph-tool-card--compact" to={`${base}/archive`}>
+                <span className="ph-tool-icon ph-tool-icon--slate" aria-hidden="true">
+                  <Icon name="download" />
                 </span>
-                <Icon name="arrow" />
+                <span className="ph-tool-body">
+                  <strong>الأرشفة والمزامنة</strong>
+                  <span>أرشيف ZIP والمزامنة مع الكمبيوتر</span>
+                </span>
+                <span className="ph-tool-arrow" aria-hidden="true">←</span>
               </Link>
             </div>
           </div>

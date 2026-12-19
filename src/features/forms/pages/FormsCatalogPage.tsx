@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { engineeringFormCategories } from '../../../../shared/engineeringFormsCatalog'
 import type { FormTemplateSummary, ProjectFormsCatalogResponse } from '../../../../shared/forms'
 import type { ProjectRecord } from '../../../../shared/projects'
@@ -11,6 +11,7 @@ import { formatNumber } from '../../../shared/lib/formatNumber'
 import { filterFormTemplates, submissionStatusLabels } from '../domain/formsEngine'
 
 const CORE_FALLBACK_CODES = ['F01', 'F08', 'F16', 'F25']
+const VALID_CATEGORIES = new Set(engineeringFormCategories.map((c) => c.code))
 
 export function FormsCatalogPage({
   project,
@@ -21,11 +22,21 @@ export function FormsCatalogPage({
   catalog: ProjectFormsCatalogResponse
   onRefresh: () => void
 }) {
+  const [searchParams] = useSearchParams()
+  const requestedCategory = searchParams.get('category') ?? ''
   const [query, setQuery] = useState('')
-  const [categoryCode, setCategoryCode] = useState<string>('all')
+  const [categoryCode, setCategoryCode] = useState<string>(() =>
+    VALID_CATEGORIES.has(requestedCategory as never) ? requestedCategory : 'all',
+  )
   const [showHidden, setShowHidden] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [actionError, setActionError] = useState('')
+
+  useEffect(() => {
+    if (requestedCategory && VALID_CATEGORIES.has(requestedCategory as never)) {
+      setCategoryCode(requestedCategory)
+    }
+  }, [requestedCategory])
 
   useEffect(() => {
     document.title = `الاستمارات الهندسية — ${project.name} | مساجد`

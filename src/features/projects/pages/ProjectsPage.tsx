@@ -10,6 +10,7 @@ import {
 } from '../domain/projectPortal'
 import { ProjectCard } from '../components/ProjectCard'
 import { QuickMosqueCardModal } from '../components/QuickMosqueCardModal'
+import { loadManualProgress, PROGRESS_CHANGED_EVENT } from '../data/projectProgressStore'
 import { Icon } from '../../../shared/components/Icon'
 import { EmptyState } from '../../../shared/components/EmptyState'
 import { formatNumber } from '../../../shared/lib/formatNumber'
@@ -44,9 +45,17 @@ export function ProjectsPage({
   const manualModeRef = useRef(false)
   const [displayMode, setDisplayMode] = useState<DisplayMode>(() => defaultDisplayMode())
   const [quickCardProject, setQuickCardProject] = useState<Project | null>(null)
+  const [progressRevision, setProgressRevision] = useState(0)
 
   useEffect(() => {
     document.title = 'المشاريع الميدانية | بوابة الجمعية — نظام مساجد'
+  }, [])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const onProgressChange = () => setProgressRevision((r) => r + 1)
+    window.addEventListener(PROGRESS_CHANGED_EVENT, onProgressChange)
+    return () => window.removeEventListener(PROGRESS_CHANGED_EVENT, onProgressChange)
   }, [])
 
   useEffect(() => {
@@ -60,7 +69,17 @@ export function ProjectsPage({
     return () => window.removeEventListener('resize', onResize)
   }, [])
 
-  const kpis = useMemo(() => computePortalKpis(projects), [projects])
+  const manualOverrides = useMemo(() => {
+    void progressRevision
+    const map = new Map<string, number>()
+    for (const p of projects) {
+      const saved = loadManualProgress(p.id)
+      if (saved) map.set(p.id, saved.percent)
+    }
+    return map
+  }, [projects, progressRevision])
+
+  const kpis = useMemo(() => computePortalKpis(projects, manualOverrides), [projects, manualOverrides])
   const visibleProjects = useMemo(
     () => filterPortalProjects(projects, statusFilter, query),
     [projects, statusFilter, query],
@@ -343,7 +362,7 @@ export function ProjectsPage({
                   </thead>
                   <tbody>
                     {visibleProjects.map((project) => {
-                      const summary = deriveProjectPortalSummary(project)
+                      const summary = deriveProjectPortalSummary(project, manualOverrides.get(project.id) ?? null)
                       const mosqueTitle = project.mosqueName.trim() || project.name
                       const subtitleParts = [
                         project.area.trim(),
@@ -368,18 +387,18 @@ export function ProjectsPage({
                             </div>
                           </td>
 
-                          {/* 2. Construction Stage (4 bars + label) */}
+                          {/* 2. Construction Stage (6 compact bars + short label) */}
                           <td>
-                            <div className="portal-stage-block">
-                              <div className="portal-stage-bars" aria-hidden="true">
-                                {[1, 2, 3, 4].map((step) => (
+                            <div className="portal-stage-block" title={summary.stageLabel}>
+                              <div className="portal-stage-bars portal-stage-bars--six" aria-hidden="true">
+                                {[1, 2, 3, 4, 5, 6].map((step) => (
                                   <span
                                     key={step}
                                     className={`portal-stage-bar${step <= summary.stageBars ? ' is-filled' : ''}`}
                                   />
                                 ))}
                               </div>
-                              <span className="portal-stage-label">{summary.stageLabel}</span>
+                              <span className="portal-stage-label">{summary.stageShortLabel}</span>
                             </div>
                           </td>
 
@@ -469,6 +488,7 @@ export function ProjectsPage({
                   <ProjectCard
                     key={project.id}
                     project={project}
+                    manualPercent={manualOverrides.get(project.id) ?? null}
                     onOpenQuickCard={setQuickCardProject}
                   />
                 ))}

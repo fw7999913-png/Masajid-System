@@ -1,39 +1,56 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import type { Project, ProjectView, Supervisor } from '../domain/project'
-import { selectProjects } from '../domain/selectProjects'
-import { statusLabels } from '../domain/status'
+import type { Project, Supervisor } from '../domain/project'
+import {
+  computePortalKpis,
+  deriveProjectPortalSummary,
+  filterPortalProjects,
+  type PortalProjectStatus,
+  type PortalStatusFilter,
+} from '../domain/projectPortal'
 import { ProjectCard } from '../components/ProjectCard'
-import { ProjectTypeBadge } from '../components/ProjectTypeBadge'
-import { ProjectsTabs } from '../components/ProjectsTabs'
-import { ProjectsSummary } from '../components/ProjectsSummary'
+import { QuickMosqueCardModal } from '../components/QuickMosqueCardModal'
 import { Icon } from '../../../shared/components/Icon'
 import { EmptyState } from '../../../shared/components/EmptyState'
 import { formatNumber } from '../../../shared/lib/formatNumber'
 
-type DisplayMode = 'cards' | 'table'
+type DisplayMode = 'table' | 'cards'
 
-function defaultDisplayMode(connected?: boolean): DisplayMode {
-  if (connected && typeof window !== 'undefined' && window.innerWidth >= 1024) {
+function defaultDisplayMode(): DisplayMode {
+  if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
     return 'table'
   }
   return 'cards'
 }
 
-export function ProjectsPage({ projects, supervisor, connected }: {
+function parseStatusFilter(raw: string | null): PortalStatusFilter {
+  if (raw === 'active' || raw === 'delayed' || raw === 'completed' || raw === 'planned') {
+    return raw
+  }
+  return 'all'
+}
+
+export function ProjectsPage({
+  projects,
+  connected,
+}: {
   projects: readonly Project[]
   connected?: boolean
   supervisor: Supervisor
 }) {
   const [searchParams, setSearchParams] = useSearchParams()
-  const requestedView = searchParams.get('view')
-  const view: ProjectView = requestedView === 'all' || requestedView === 'shared' ? requestedView : 'mine'
+  const statusFilter = parseStatusFilter(searchParams.get('status'))
   const query = searchParams.get('q') ?? ''
   const manualModeRef = useRef(false)
-  const [displayMode, setDisplayMode] = useState<DisplayMode>(() => defaultDisplayMode(connected))
+  const [displayMode, setDisplayMode] = useState<DisplayMode>(() => defaultDisplayMode())
+  const [quickCardProject, setQuickCardProject] = useState<Project | null>(null)
 
   useEffect(() => {
-    if (!connected || typeof window === 'undefined') return
+    document.title = 'المشاريع الميدانية | بوابة الجمعية — نظام مساجد'
+  }, [])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
     function onResize() {
       if (!manualModeRef.current) {
         setDisplayMode(window.innerWidth >= 1024 ? 'table' : 'cards')
@@ -41,21 +58,29 @@ export function ProjectsPage({ projects, supervisor, connected }: {
     }
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
-  }, [connected])
+  }, [])
+
+  const kpis = useMemo(() => computePortalKpis(projects), [projects])
+  const visibleProjects = useMemo(
+    () => filterPortalProjects(projects, statusFilter, query),
+    [projects, statusFilter, query],
+  )
 
   function chooseDisplayMode(mode: DisplayMode) {
     manualModeRef.current = true
     setDisplayMode(mode)
   }
 
-  const counts = {
-    all: projects.length,
-    mine: selectProjects(projects, 'mine', supervisor.id).length,
-    shared: selectProjects(projects, 'shared', supervisor.id).length,
+  function updateStatusFilter(nextStatus: PortalStatusFilter) {
+    const next = new URLSearchParams(searchParams)
+    if (nextStatus === 'all') next.delete('status')
+    else next.set('status', nextStatus)
+    setSearchParams(next, { replace: true })
   }
-  const visibleProjects = selectProjects(projects, view, supervisor.id, query)
 
-  useEffect(() => { document.title = 'المشاريع | مساجد' }, [])
+  function toggleStatusFilter(target: PortalProjectStatus) {
+    updateStatusFilter(statusFilter === target ? 'all' : target)
+  }
 
   function updateQuery(value: string) {
     const next = new URLSearchParams(searchParams)
@@ -64,146 +89,434 @@ export function ProjectsPage({ projects, supervisor, connected }: {
     setSearchParams(next, { replace: true })
   }
 
-  function updateView(value: ProjectView) {
-    const next = new URLSearchParams(searchParams)
-    next.set('view', value)
-    setSearchParams(next)
+  const statusOrder: PortalProjectStatus[] = kpis.hasPlanned
+    ? ['active', 'delayed', 'completed', 'planned']
+    : ['active', 'delayed', 'completed']
+
+  const statusMeta: Record<PortalProjectStatus, { label: string; dotClass: string; segClass: string }> = {
+    active: { label: 'نشط', dotClass: 'is-active', segClass: 'is-active' },
+    delayed: { label: 'متأخر', dotClass: 'is-delayed', segClass: 'is-delayed' },
+    completed: { label: 'مكتمل', dotClass: 'is-completed', segClass: 'is-completed' },
+    planned: { label: 'مخطط', dotClass: 'is-planned', segClass: 'is-planned' },
   }
 
+  // SVG ring geometry for average completion KPI card
+  const ringRadius = 22
+  const ringCircumference = 2 * Math.PI * ringRadius
+  const ringDashOffset = ringCircumference * (1 - kpis.avgCompletionPercent / 100)
+
   return (
-    <>
-      <section className="page-heading" aria-labelledby="page-title">
-        <div>
-          <p className="eyebrow"><span />مساحة العمل الميدانية</p>
-          <h1 id="page-title">كل مشروع، <span>خطوة نحو العناية.</span></h1>
-          <p className="page-intro">تصفّح مشاريع الصيانة والترميم، واطّلع على فريق كل مشروع من مكان واحد.</p>
-        </div>
-        <div className="persona">
-          <span className="persona-icon"><Icon name="user" /></span>
-          <span>
-            <span className="field-label">تستعرض بصفتك</span>
-            <strong>{supervisor.name} {!connected && <small>· معاينة</small>}</strong>
-          </span>
+    <div className="portal-page">
+      {/* 1. Compact Single-Row Page Header Strip matching Reference Image 1 */}
+      <section className="portal-header-strip" aria-labelledby="portal-page-title">
+        <div className="portal-header-inner">
+          <div className="portal-header-titles">
+            <p className="portal-breadcrumb">
+              <span>نظام مساجد</span>
+              <span aria-hidden="true">/</span>
+              <span>بوابة الجمعية</span>
+            </p>
+            <h1 id="portal-page-title">المشاريع الميدانية</h1>
+          </div>
+
+          {connected && (
+            <Link className="portal-new-project-btn" to="/projects/new">
+              <Icon name="plus" />
+              <span>مشروع جديد</span>
+            </Link>
+          )}
         </div>
       </section>
 
-      <ProjectsSummary counts={counts} connected={connected} />
+      <div className="portal-body-container">
+        {/* 2. Three Compact KPI Cards (Total, In Progress + SVG Ring, Overdue Notes Rose Card) */}
+        <section className="portal-kpi-grid" aria-label="ملخص مؤشرات المشاريع">
+          {/* KPI 1: Total Projects + Segmented Distribution Bar */}
+          <article className="portal-kpi-card">
+            <div className="portal-kpi-top">
+              <div className="portal-kpi-text">
+                <span className="portal-kpi-label">إجمالي المشاريع</span>
+                <strong className="portal-kpi-value">{formatNumber(kpis.total)}</strong>
+              </div>
+              <span className="portal-kpi-icon portal-kpi-icon--emerald" aria-hidden="true">
+                <Icon name="mosque" />
+              </span>
+            </div>
 
-      <section className="projects-section" aria-labelledby="projects-title">
-        <div className="section-heading">
-          <div>
-            <p className="eyebrow">المشاريع</p>
-            <h2 id="projects-title">المشاريع الميدانية</h2>
+            <div className="portal-kpi-dist-bar" aria-hidden="true">
+              {kpis.total === 0 ? (
+                <span className="portal-dist-seg is-empty" style={{ flex: 1 }} />
+              ) : (
+                statusOrder
+                  .filter((st) => kpis.counts[st] > 0)
+                  .map((st) => (
+                    <span
+                      key={st}
+                      className={`portal-dist-seg ${statusMeta[st].segClass}`}
+                      style={{ flex: kpis.counts[st] }}
+                    />
+                  ))
+              )}
+            </div>
+          </article>
+
+          {/* KPI 2: In Progress + SVG Circular Completion Ring */}
+          <article className="portal-kpi-card">
+            <div className="portal-kpi-top">
+              <div className="portal-kpi-text">
+                <span className="portal-kpi-label">قيد التنفيذ</span>
+                <strong className="portal-kpi-value">{formatNumber(kpis.inProgressCount)}</strong>
+                <span className="portal-kpi-sub">متوسط الإنجاز</span>
+              </div>
+
+              <div
+                className="portal-ring-wrap"
+                role="img"
+                aria-label={`متوسط الإنجاز ${formatNumber(kpis.avgCompletionPercent)} بالمئة`}
+              >
+                <svg viewBox="0 0 56 56" width="56" height="56" className="portal-ring-svg">
+                  <circle
+                    cx="28"
+                    cy="28"
+                    r={ringRadius}
+                    className="portal-ring-track"
+                  />
+                  <circle
+                    cx="28"
+                    cy="28"
+                    r={ringRadius}
+                    className="portal-ring-fill"
+                    strokeDasharray={ringCircumference}
+                    strokeDashoffset={ringDashOffset}
+                  />
+                </svg>
+                <span className="portal-ring-label">{formatNumber(kpis.avgCompletionPercent)}%</span>
+              </div>
+            </div>
+          </article>
+
+          {/* KPI 3: Overdue Notes (Soft Rose Alert Card) */}
+          <article className="portal-kpi-card portal-kpi-card--alert">
+            <div className="portal-kpi-top">
+              <div className="portal-kpi-text">
+                <span className="portal-kpi-label portal-kpi-label--alert">
+                  <span className="portal-alert-dot" aria-hidden="true" />
+                  <span>ملاحظات متأخرة</span>
+                </span>
+                <strong className="portal-kpi-value portal-kpi-value--alert">
+                  {formatNumber(kpis.overdueNotesCount)}
+                </strong>
+                <span className="portal-kpi-sub portal-kpi-sub--alert">أولوية عاجلة</span>
+              </div>
+              <span className="portal-kpi-icon portal-kpi-icon--alert" aria-hidden="true">
+                <Icon name="alert" />
+              </span>
+            </div>
+          </article>
+        </section>
+
+        {/* 3. Interactive Project Health Status Strip */}
+        <section className="portal-health-card" aria-label="نظرة فورية على حالة المشاريع">
+          <div className="portal-health-head">
+            <h2>نظرة فورية على حالة المشاريع (اضغط على أي لون للتصفية)</h2>
+            <div className="portal-health-legend" role="group" aria-label="مفاتيح حالات المشاريع">
+              {statusOrder.map((st) => {
+                const isSelected = statusFilter === st
+                return (
+                  <button
+                    key={st}
+                    type="button"
+                    className={`portal-legend-btn${isSelected ? ' is-selected' : ''}`}
+                    aria-pressed={isSelected}
+                    onClick={() => toggleStatusFilter(st)}
+                  >
+                    <span className={`portal-legend-dot ${statusMeta[st].dotClass}`} aria-hidden="true" />
+                    <span>{statusMeta[st].label} ({formatNumber(kpis.counts[st])})</span>
+                  </button>
+                )
+              })}
+            </div>
           </div>
-          {connected ? (
-            <Link className="button-link" to="/projects/new">إنشاء مشروع</Link>
-          ) : (
-            <span className="section-caption">سجل واحد لكل مشروع مشترك</span>
-          )}
-        </div>
 
-        <div className="projects-toolbar">
-          <ProjectsTabs value={view} counts={counts} onChange={updateView} />
-          <div className="projects-toolbar-end">
-            <div className="project-search">
-              <label htmlFor="project-search">البحث في المشاريع</label>
-              <div className="search-input">
+          <div className="portal-health-bar" role="group" aria-label="تصفية حسب شريط الحالة">
+            {kpis.total === 0 ? (
+              <span className="portal-health-seg is-empty" style={{ flex: 1 }} />
+            ) : (
+              statusOrder
+                .filter((st) => kpis.counts[st] > 0)
+                .map((st) => {
+                  const isSelected = statusFilter === st
+                  const isDimmed = statusFilter !== 'all' && !isSelected
+                  return (
+                    <button
+                      key={st}
+                      type="button"
+                      className={`portal-health-seg ${statusMeta[st].segClass}${isSelected ? ' is-selected' : ''}${isDimmed ? ' is-dimmed' : ''}`}
+                      style={{ flex: kpis.counts[st] }}
+                      aria-label={`تصفية حسب ${statusMeta[st].label} (${formatNumber(kpis.counts[st])})`}
+                      aria-pressed={isSelected}
+                      onClick={() => toggleStatusFilter(st)}
+                    />
+                  )
+                })
+            )}
+          </div>
+        </section>
+
+        {/* 4. Projects Table / Cards Panel */}
+        <section className="portal-table-panel" aria-label="قائمة المشاريع الميدانية">
+          <div className="portal-table-toolbar">
+            {/* Status Filter Pills */}
+            <div className="portal-filter-pills" role="group" aria-label="تصفية حسب حالة المشروع">
+              <button
+                type="button"
+                className={`portal-filter-pill${statusFilter === 'all' ? ' is-active' : ''}`}
+                aria-pressed={statusFilter === 'all'}
+                onClick={() => updateStatusFilter('all')}
+              >
+                <span>الكل</span>
+                <span className="portal-filter-count">{formatNumber(kpis.total)}</span>
+              </button>
+
+              {statusOrder.map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  className={`portal-filter-pill${statusFilter === st ? ' is-active' : ''}`}
+                  aria-pressed={statusFilter === st}
+                  onClick={() => updateStatusFilter(st)}
+                >
+                  <span>{statusMeta[st].label}</span>
+                  <span className="portal-filter-count">{formatNumber(kpis.counts[st])}</span>
+                </button>
+              ))}
+            </div>
+
+            {/* Search + View Toggle */}
+            <div className="portal-toolbar-controls">
+              <div className="portal-search-box">
                 <Icon name="search" />
                 <input
-                  id="project-search"
+                  id="portal-project-search"
                   type="search"
-                  placeholder="اسم المسجد، المشروع أو المشرف…"
+                  aria-label="بحث سريع في المشاريع"
+                  placeholder="بحث سريع..."
                   value={query}
                   onChange={(event) => updateQuery(event.target.value)}
                 />
               </div>
-            </div>
 
-            <div className="view-mode-toggle" role="group" aria-label="طريقة عرض المشاريع">
-              <button
-                type="button"
-                aria-pressed={displayMode === 'cards'}
-                onClick={() => chooseDisplayMode('cards')}
-              >
-                بطاقات
-              </button>
-              <button
-                type="button"
-                aria-pressed={displayMode === 'table'}
-                onClick={() => chooseDisplayMode('table')}
-              >
-                جدول مضغوط
-              </button>
+              <div className="portal-view-toggle" role="group" aria-label="طريقة عرض المشاريع">
+                <button
+                  type="button"
+                  className={displayMode === 'table' ? 'is-active' : undefined}
+                  aria-pressed={displayMode === 'table'}
+                  onClick={() => chooseDisplayMode('table')}
+                >
+                  جدول
+                </button>
+                <button
+                  type="button"
+                  className={displayMode === 'cards' ? 'is-active' : undefined}
+                  aria-pressed={displayMode === 'cards'}
+                  onClick={() => chooseDisplayMode('cards')}
+                >
+                  بطاقات
+                </button>
+              </div>
             </div>
           </div>
-        </div>
 
-        <p className="view-description">
-          {view === 'mine' && 'المشاريع المستقلة والمشتركة التي تشارك في الإشراف عليها.'}
-          {view === 'shared' && 'المشاريع التي تشرف عليها مع مشرفين آخرين.'}
-          {view === 'all' && 'جميع المشاريع؛ مشاريع المشرفين الآخرين متاحة للاطلاع فقط.'}
-        </p>
-
-        <div role="tabpanel" id="projects-panel" aria-labelledby={`tab-${view}`} tabIndex={0}>
-          <p className="results-count" role="status">عدد المشاريع المعروضة: {formatNumber(visibleProjects.length)}</p>
           {visibleProjects.length > 0 ? (
-            displayMode === 'cards' ? (
-              <div className="projects-grid">
-                {visibleProjects.map((project) => <ProjectCard key={project.id} project={project} />)}
-              </div>
-            ) : (
-              <div className="projects-table-wrap">
-                <table className="projects-table">
+            displayMode === 'table' ? (
+              <div className="portal-table-scroll">
+                <table className="portal-table">
                   <thead>
                     <tr>
-                      <th>اسم المشروع</th>
-                      <th>المسجد</th>
-                      <th>النوع</th>
+                      <th>المسجد والحي</th>
+                      <th>المرحلة الإنشائية</th>
+                      <th>الإنجاز</th>
+                      <th>مؤشرات سريعة</th>
                       <th>الحالة</th>
-                      <th>المشرفون</th>
-                      <th>الإجراء</th>
+                      <th>إجراء</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {visibleProjects.map((project) => (
-                      <tr key={project.id}>
-                        <td><strong>{project.name}</strong></td>
-                        <td>{project.mosqueName}</td>
-                        <td><ProjectTypeBadge type={project.type} /></td>
-                        <td>{project.status ? statusLabels[project.status] : 'تجريبي'}</td>
-                        <td>{project.supervisors.map((s) => s.name).join('، ')}</td>
-                        <td>
-                          <Link
-                            className="button-secondary compact-btn"
-                            aria-label={`فتح مشروع ${project.name}`}
-                            to={{ pathname: `/projects/${encodeURIComponent(project.id)}`, search: searchParams.toString() ? `?${searchParams.toString()}` : '' }}
-                          >
-                            فتح المشروع
-                          </Link>
-                        </td>
-                      </tr>
-                    ))}
+                    {visibleProjects.map((project) => {
+                      const summary = deriveProjectPortalSummary(project)
+                      const mosqueTitle = project.mosqueName.trim() || project.name
+                      const subtitleParts = [
+                        project.area.trim(),
+                        project.mosqueName.trim() ? project.name.trim() : '',
+                      ].filter(Boolean)
+
+                      return (
+                        <tr key={project.id}>
+                          {/* 1. Mosque & District */}
+                          <td>
+                            <div className="portal-mosque-cell">
+                              <span
+                                className={`portal-mosque-icon portal-mosque-icon--${summary.displayStatus}`}
+                                aria-hidden="true"
+                              >
+                                <Icon name="mosque" />
+                              </span>
+                              <div className="portal-mosque-titles">
+                                <strong>{mosqueTitle}</strong>
+                                {subtitleParts.length > 0 && <span>{subtitleParts.join(' • ')}</span>}
+                              </div>
+                            </div>
+                          </td>
+
+                          {/* 2. Construction Stage (4 bars + label) */}
+                          <td>
+                            <div className="portal-stage-block">
+                              <div className="portal-stage-bars" aria-hidden="true">
+                                {[1, 2, 3, 4].map((step) => (
+                                  <span
+                                    key={step}
+                                    className={`portal-stage-bar${step <= summary.stageBars ? ' is-filled' : ''}`}
+                                  />
+                                ))}
+                              </div>
+                              <span className="portal-stage-label">{summary.stageLabel}</span>
+                            </div>
+                          </td>
+
+                          {/* 3. Completion Percentage + Progress Bar */}
+                          <td>
+                            <div className="portal-progress-cell">
+                              <span className="portal-progress-pct">
+                                {formatNumber(summary.completionPercent)}%
+                              </span>
+                              <div className="portal-progress-track" aria-hidden="true">
+                                <span
+                                  className={`portal-progress-fill${summary.displayStatus === 'delayed' ? ' is-delayed' : ''}`}
+                                  style={{ width: `${summary.completionPercent}%` }}
+                                />
+                              </div>
+                            </div>
+                          </td>
+
+                          {/* 4. Quick Metrics (Photos, Open Notes/Defects, Completed Forms) */}
+                          <td>
+                            <div className="portal-table-metrics">
+                              <span className="portal-metric-chip" title="الصور المرفقة">
+                                <Icon name="camera" />
+                                <span>{formatNumber(summary.photosCount)}</span>
+                              </span>
+                              <span
+                                className={`portal-metric-chip${summary.openObservationsCount > 0 ? ' is-alert' : ''}`}
+                                title="الملاحظات والعيوب المفتوحة"
+                              >
+                                <Icon name="alert" />
+                                <span>{formatNumber(summary.openObservationsCount)}</span>
+                              </span>
+                              <span className="portal-metric-chip" title="الاستمارات المكتملة">
+                                <Icon name="report" />
+                                <span>{formatNumber(summary.completedFormsCount)}</span>
+                              </span>
+                            </div>
+                          </td>
+
+                          {/* 5. Status Pill */}
+                          <td>
+                            <span className={`portal-status-badge portal-status-badge--${summary.displayStatus}`}>
+                              {summary.displayStatus === 'delayed' ? (
+                                <Icon name="alert" />
+                              ) : (
+                                <Icon name="check" />
+                              )}
+                              <span>{summary.statusLabel}</span>
+                            </span>
+                          </td>
+
+                          {/* 6. Actions (Quick Mosque Card Pill + Open) */}
+                          <td>
+                            <div className="portal-row-actions">
+                              <button
+                                type="button"
+                                className="portal-quick-card-btn"
+                                onClick={() => setQuickCardProject(project)}
+                                aria-label={`بطاقة المسجد السريعة لمشروع ${mosqueTitle}`}
+                              >
+                                <Icon name="info" />
+                                <span>بطاقة المسجد السريعة</span>
+                              </button>
+
+                              <Link
+                                className="portal-open-btn"
+                                aria-label={`فتح مشروع ${project.name}`}
+                                to={{
+                                  pathname: `/projects/${encodeURIComponent(project.id)}`,
+                                  search: searchParams.toString() ? `?${searchParams.toString()}` : '',
+                                }}
+                              >
+                                <span>فتح</span>
+                                <span className="portal-open-arrow" aria-hidden="true">←</span>
+                              </Link>
+                            </div>
+                          </td>
+                        </tr>
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>
+            ) : (
+              <div className="portal-cards-grid">
+                {visibleProjects.map((project) => (
+                  <ProjectCard
+                    key={project.id}
+                    project={project}
+                    onOpenQuickCard={setQuickCardProject}
+                  />
+                ))}
+              </div>
             )
           ) : (
-            <EmptyState title={query.trim() ? 'لا توجد مشاريع تطابق بحثك' : 'لا توجد مشاريع في هذا العرض'}>
-              <p>
-                {query.trim()
-                  ? 'جرّب اسم مسجد أو مشروع أو مشرف آخر، أو امسح مربع البحث.'
-                  : 'تجمع هذه القائمة مشاريع الصيانة والترميم لمتابعة الزيارات والاستمارات والتكاليف من مكان واحد.'}
-              </p>
-              {query ? (
-                <button className="button-secondary" type="button" onClick={() => updateQuery('')}>مسح البحث</button>
-              ) : (
-                connected && <Link className="button-link" to="/projects/new">إنشاء مشروع جديد</Link>
-              )}
-            </EmptyState>
+            <div className="portal-empty-wrap">
+              <EmptyState title={query.trim() || statusFilter !== 'all' ? 'لا توجد مشاريع مطابقة للتصفية' : 'لا توجد مشاريع مسجلة بعد'}>
+                <p>
+                  {query.trim() || statusFilter !== 'all'
+                    ? 'جرّب تعديل عبارة البحث أو إعادة ضبط حالة التصفية لعرض جميع المشاريع.'
+                    : 'ابدأ بإضافة أول مشروع ميداني لمتابعة الزيارات والاستمارات والملاحظات من بوابة الجمعية.'}
+                </p>
+                {query.trim() || statusFilter !== 'all' ? (
+                  <button
+                    className="button-secondary"
+                    type="button"
+                    onClick={() => {
+                      const next = new URLSearchParams(searchParams)
+                      next.delete('q')
+                      next.delete('status')
+                      setSearchParams(next, { replace: true })
+                    }}
+                  >
+                    إعادة ضبط التصفية
+                  </button>
+                ) : (
+                  connected && <Link className="portal-new-project-btn" to="/projects/new">+ مشروع جديد</Link>
+                )}
+              </EmptyState>
+            </div>
           )}
-        </div>
-      </section>
-      {!connected && <aside className="demo-note"><Icon name="info" /><p><strong>مساحة للتجربة.</strong> الأسماء والمشاريع افتراضية. تتيح هذه النسخة التصفّح فقط.</p></aside>}
-    </>
+        </section>
+
+        {!connected && (
+          <aside className="demo-note">
+            <Icon name="info" />
+            <p><strong>مساحة للتجربة.</strong> الأسماء والمشاريع افتراضية. تتيح هذه النسخة التصفّح فقط.</p>
+          </aside>
+        )}
+      </div>
+
+      {quickCardProject && (
+        <QuickMosqueCardModal
+          project={quickCardProject}
+          onClose={() => setQuickCardProject(null)}
+        />
+      )}
+    </div>
   )
 }

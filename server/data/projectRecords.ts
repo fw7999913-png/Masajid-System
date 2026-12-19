@@ -8,7 +8,17 @@ export async function projectRecords(db: PoolClient, id: string | null) {
     SELECT p.id,p.name,p.kind,p.primary_supervisor_id,p.kind AS type,p.status,
       coalesce(f.name,'') AS "mosqueName",coalesce(f.location,'') AS area,
       coalesce(team.people,'[]'::jsonb) AS supervisors,
-      internal.member_of(p.id) AS assigned, internal.manages(p.id) AS "canManage"
+      internal.member_of(p.id) AS assigned, internal.manages(p.id) AS "canManage",
+      jsonb_build_object(
+        'photosCount', coalesce(att.photos_count, 0),
+        'openObservationsCount', coalesce(obs.open_count, 0),
+        'overdueObservationsCount', coalesce(obs.overdue_count, 0),
+        'completedFormsCount', coalesce(frm.completed_forms_count, 0),
+        'completedTemplatesCount', coalesce(frm.completed_templates_count, 0),
+        'draftTemplatesCount', coalesce(frm.draft_templates_count, 0),
+        'visitsCount', coalesce(vis.visits_count, 0),
+        'latestStageName', frm.latest_stage_name
+      ) AS metrics
     FROM app.projects p
     LEFT JOIN LATERAL (
       SELECT mf.name,mf.location FROM app.project_mosque_links l
@@ -22,6 +32,48 @@ export async function projectRecords(db: PoolClient, id: string | null) {
       FROM app.project_memberships m JOIN app.users u ON u.id=m.user_id
       WHERE m.project_id=p.id AND m.role='responsible' AND m.starts_at<=now() AND m.ended_at IS NULL
     ) team ON true
+    LEFT JOIN LATERAL (
+      SELECT count(*)::int AS photos_count
+      FROM app.attachments a
+      WHERE a.project_id=p.id AND a.archived_at IS NULL
+    ) att ON true
+    LEFT JOIN LATERAL (
+      SELECT
+        count(*)::int AS open_count,
+        count(*) FILTER (WHERE o.created_at < now() - interval '7 days')::int AS overdue_count
+      FROM app.observations o
+      WHERE o.project_id=p.id
+        AND o.archived_at IS NULL
+        AND o.status IN ('open', 'in_progress')
+        AND NOT EXISTS (
+          SELECT 1 FROM app.defect_resolutions dr
+          WHERE dr.project_id=p.id
+            AND dr.source_type='observation'
+            AND dr.observation_id=o.id
+            AND dr.status='resolved'
+            AND dr.archived_at IS NULL
+        )
+    ) obs ON true
+    LEFT JOIN LATERAL (
+      SELECT
+        count(*) FILTER (WHERE s.status='completed')::int AS completed_forms_count,
+        count(DISTINCT s.template_id) FILTER (WHERE s.status='completed')::int AS completed_templates_count,
+        count(DISTINCT s.template_id) FILTER (WHERE s.status='draft')::int AS draft_templates_count,
+        (
+          SELECT nullif(btrim(s2.stage_name), '')
+          FROM app.engineering_form_submissions s2
+          WHERE s2.project_id=p.id AND s2.archived_at IS NULL AND btrim(s2.stage_name) <> ''
+          ORDER BY s2.updated_at DESC, s2.created_at DESC
+          LIMIT 1
+        ) AS latest_stage_name
+      FROM app.engineering_form_submissions s
+      WHERE s.project_id=p.id AND s.archived_at IS NULL
+    ) frm ON true
+    LEFT JOIN LATERAL (
+      SELECT count(*)::int AS visits_count
+      FROM app.visits v
+      WHERE v.project_id=p.id
+    ) vis ON true
     WHERE ($1::uuid IS NULL OR p.id=$1) ORDER BY p.name,p.id`, [id])
   return result.rows
 }

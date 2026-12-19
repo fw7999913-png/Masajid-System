@@ -1,13 +1,194 @@
-import { useEffect, useRef, type ReactNode } from 'react'
-import { Link, useLocation } from 'react-router'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router'
+import type { ProjectRecord } from '../../shared/projects'
 import associationLogo from '../assets/association-logo.png'
 import { Icon } from '../shared/components/Icon'
+import { useNavigationGuard } from '../shared/lib/unsavedGuard'
+
+type TopMenuKey = 'daily' | 'forms' | null
+
+function WorkspaceDarkTopBar({
+  projects,
+  mobileNavOpen,
+  onOpenMobileNav,
+}: {
+  projects: readonly ProjectRecord[]
+  mobileNavOpen: boolean
+  onOpenMobileNav?: () => void
+}) {
+  const { pathname } = useLocation()
+  const navigate = useNavigate()
+  const { guardNavigation } = useNavigationGuard()
+  const [openMenu, setOpenMenu] = useState<TopMenuKey>(null)
+  const navRef = useRef<HTMLDivElement>(null)
+
+  const isPortalActive = pathname === '/'
+  const isDailyActive = pathname.includes('/daily-followup')
+  const isFormsActive = pathname.includes('/forms')
+
+  useEffect(() => {
+    setOpenMenu(null)
+  }, [pathname])
+
+  useEffect(() => {
+    if (!openMenu) return
+    function onPointerDown(event: MouseEvent) {
+      if (navRef.current && !navRef.current.contains(event.target as Node)) {
+        setOpenMenu(null)
+      }
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setOpenMenu(null)
+    }
+    document.addEventListener('mousedown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [openMenu])
+
+  function goToProjectSubpage(projectId: string, section: 'daily-followup' | 'forms') {
+    setOpenMenu(null)
+    guardNavigation(() => {
+      navigate(`/projects/${encodeURIComponent(projectId)}/${section}`)
+    })
+  }
+
+  function goHome() {
+    setOpenMenu(null)
+    if (pathname === '/') return
+    guardNavigation(() => {
+      navigate('/')
+    })
+  }
+
+  return (
+    <header className="portal-dark-topbar" role="banner">
+      <div className="portal-dark-topbar-inner">
+        <div className="portal-topbar-brand-zone">
+          {onOpenMobileNav && (
+            <button
+              type="button"
+              className="portal-mobile-menu-btn"
+              aria-label="فتح القائمة الجانبية"
+              aria-expanded={mobileNavOpen}
+              onClick={onOpenMobileNav}
+            >
+              <Icon name="menu" />
+            </button>
+          )}
+          <Link className="portal-topbar-title" to="/" aria-label="نظام مساجد — جمعية عمارة بيوت الله">
+            <span className="portal-topbar-dot" aria-hidden="true" />
+            <span>نظام مساجد — جمعية عمارة بيوت الله</span>
+          </Link>
+        </div>
+
+        <nav className="portal-topbar-pills" aria-label="التنقل السريع العلوي" ref={navRef}>
+          <button
+            type="button"
+            className={`portal-topbar-pill${isPortalActive ? ' is-active' : ''}`}
+            aria-current={isPortalActive ? 'page' : undefined}
+            onClick={goHome}
+          >
+            بوابة الجمعية
+          </button>
+
+          <div className="portal-topbar-dropdown">
+            <button
+              type="button"
+              className={`portal-topbar-pill${isDailyActive ? ' is-active' : ''}`}
+              aria-expanded={openMenu === 'daily'}
+              aria-haspopup="menu"
+              onClick={() => setOpenMenu((prev) => (prev === 'daily' ? null : 'daily'))}
+            >
+              <span>المتابعة اليومية</span>
+              <Icon name="chevronDown" className={`portal-topbar-caret${openMenu === 'daily' ? ' is-open' : ''}`} />
+            </button>
+
+            {openMenu === 'daily' && (
+              <div className="portal-topbar-menu" role="menu" aria-label="اختر مسجدًا للمتابعة اليومية">
+                <p className="portal-topbar-menu-header">اختر المسجد للمتابعة اليومية</p>
+                {projects.length === 0 ? (
+                  <p className="portal-topbar-menu-empty">لا توجد مشاريع متاحة حاليًا</p>
+                ) : (
+                  <ul className="portal-topbar-menu-list">
+                    {projects.map((p) => (
+                      <li key={p.id} role="none">
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="portal-topbar-menu-item"
+                          onClick={() => goToProjectSubpage(p.id, 'daily-followup')}
+                        >
+                          <span className="portal-topbar-menu-icon"><Icon name="mosque" /></span>
+                          <span className="portal-topbar-menu-text">
+                            <strong>{p.mosqueName || p.name}</strong>
+                            <span>{p.area ? `${p.area} • ` : ''}{p.name}</span>
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="portal-topbar-dropdown">
+            <button
+              type="button"
+              className={`portal-topbar-pill${isFormsActive ? ' is-active' : ''}`}
+              aria-expanded={openMenu === 'forms'}
+              aria-haspopup="menu"
+              onClick={() => setOpenMenu((prev) => (prev === 'forms' ? null : 'forms'))}
+            >
+              <span>الاستمارات (41)</span>
+              <Icon name="chevronDown" className={`portal-topbar-caret${openMenu === 'forms' ? ' is-open' : ''}`} />
+            </button>
+
+            {openMenu === 'forms' && (
+              <div className="portal-topbar-menu" role="menu" aria-label="اختر مسجدًا للاستمارات الهندسية">
+                <p className="portal-topbar-menu-header">اختر المسجد للاستمارات (41)</p>
+                {projects.length === 0 ? (
+                  <p className="portal-topbar-menu-empty">لا توجد مشاريع متاحة حاليًا</p>
+                ) : (
+                  <ul className="portal-topbar-menu-list">
+                    {projects.map((p) => (
+                      <li key={p.id} role="none">
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="portal-topbar-menu-item"
+                          onClick={() => goToProjectSubpage(p.id, 'forms')}
+                        >
+                          <span className="portal-topbar-menu-icon"><Icon name="layers" /></span>
+                          <span className="portal-topbar-menu-text">
+                            <strong>{p.mosqueName || p.name}</strong>
+                            <span>{p.area ? `${p.area} • ` : ''}{p.name}</span>
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+        </nav>
+
+        <div className="portal-topbar-spacer" aria-hidden="true" />
+      </div>
+    </header>
+  )
+}
 
 export function AppShell({
   children,
   actions,
   connected,
   sidebar,
+  projects = [],
   sidebarCollapsed = false,
   mobileNavOpen = false,
   onOpenMobileNav,
@@ -16,6 +197,7 @@ export function AppShell({
   actions?: ReactNode
   connected?: boolean
   sidebar?: ReactNode
+  projects?: readonly ProjectRecord[]
   sidebarCollapsed?: boolean
   mobileNavOpen?: boolean
   onOpenMobileNav?: () => void
@@ -32,39 +214,35 @@ export function AppShell({
     }
   }, [pathname])
 
-  // Connected authenticated workspace: Collapsible RTL Right Sidebar (desktop) + compact single-row mobile drawer bar (< 1024px)
+  // Connected authenticated workspace: Full-width Dark Top Bar + Collapsible RTL Right Sidebar
   if (sidebar) {
+    const isPortalHome = pathname === '/'
     return (
-      <div className={`app-workspace${sidebarCollapsed ? ' is-sidebar-collapsed' : ''}`}>
+      <div className="portal-shell-root">
         <a className="skip-link" href="#main-content">تجاوز إلى المحتوى</a>
-        {sidebar}
+        <WorkspaceDarkTopBar
+          projects={projects}
+          mobileNavOpen={mobileNavOpen}
+          onOpenMobileNav={onOpenMobileNav}
+        />
+        <div className={`app-workspace${sidebarCollapsed ? ' is-sidebar-collapsed' : ''}`}>
+          {sidebar}
 
-        <div className="workspace-column">
-          <header className="mobile-shell-bar">
-            <button
-              type="button"
-              className="mobile-menu-btn"
-              aria-label="فتح القائمة الجانبية"
-              aria-expanded={mobileNavOpen}
-              onClick={onOpenMobileNav}
+          <div className="workspace-column">
+            <main
+              className={`workspace-main${isPortalHome ? ' workspace-main--portal' : ''}`}
+              id="main-content"
+              tabIndex={-1}
+              ref={mainRef}
             >
-              <Icon name="menu" />
-              <span>القائمة</span>
-            </button>
-            <Link className="mobile-shell-brand" to="/" aria-label="جمعية عمارة بيوت الله — صفحة المشاريع">
-              <img src={associationLogo} alt="شعار جمعية عمارة بيوت الله" width={30} height={30} />
-              <strong>جمعية عمارة بيوت الله</strong>
-            </Link>
-          </header>
+              {children}
+            </main>
 
-          <main className="workspace-main" id="main-content" tabIndex={-1} ref={mainRef}>
-            {children}
-          </main>
-
-          <footer className="workspace-footer">
-            <span>جمعية عمارة بيوت الله <span aria-hidden="true">/</span> نظام مساجد لإدارة المشاريع الميدانية</span>
-            <span>واجهة متصلة ومحمية · التوقيت بتوقيت السعودية (Asia/Riyadh)</span>
-          </footer>
+            <footer className="workspace-footer">
+              <span>جمعية عمارة بيوت الله <span aria-hidden="true">/</span> نظام مساجد لإدارة المشاريع الميدانية</span>
+              <span>واجهة متصلة ومحمية · التوقيت بتوقيت السعودية (Asia/Riyadh)</span>
+            </footer>
+          </div>
         </div>
       </div>
     )

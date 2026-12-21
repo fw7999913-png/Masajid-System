@@ -1,70 +1,67 @@
-// Redesigned Daily Follow-Up page:
-// - Compact 4-item summary card (Mosque, Project, Supervisor, Visit Date)
-// - Clear Arabic field sequence with live character counters (0 / 500)
-// - Immediate photo capture & selection with thumbnails BEFORE saving (auto-uploads on Save with live progress)
-// - Unified bottom action bar (Save Daily Follow-Up, Attach Photos, Reset)
-// - Strictly NO "تحديد الكل: مطابق" button (reserved for the 41 Engineering Forms only).
-import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router'
-import type {
-  AttachmentRecord,
-  ObservationCategory,
-  ObservationRecord,
-  ObservationStatus,
-  VisitRecord,
-} from '../../../../shared/field'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router'
+import {
+  CONTRACTOR_DEFECTS_SECTION_ID,
+  DEFAULT_STICKY_SECTIONS,
+  GENERIC_QUICK_PHRASES,
+  type DailyVisitSectionRecord,
+  type DailyVisitV2Payload,
+  type RafidUploadStatus,
+} from '../../../../shared/dailyVisit'
+import type { AttachmentRecord, ObservationCategory, VisitRecord } from '../../../../shared/field'
 import type { Person, ProjectRecord } from '../../../../shared/projects'
 import { EmptyState } from '../../../shared/components/EmptyState'
-import { Icon } from '../../../shared/components/Icon'
-import { SaveStatusBadge } from '../../../shared/components/SaveStatusBadge'
 import { api, errorMessage, uploadAttachmentFile } from '../../../shared/lib/api'
-import { formatSaudiDateTime, fromRiyadhInputValue, toRiyadhInputValue } from '../../../shared/lib/formatDateTime'
+import { fromRiyadhInputValue, toRiyadhInputValue } from '../../../shared/lib/formatDateTime'
 import { formatNumber } from '../../../shared/lib/formatNumber'
 import { useUnsavedChangesGuard } from '../../../shared/lib/unsavedGuard'
-import { copyTextToClipboard, formatVisitWhatsAppSummary } from '../../../shared/lib/whatsappSummary'
-import { ObservationItemCard } from '../components/ObservationItemCard'
-import { PendingPhotoPicker } from '../components/PendingPhotoPicker'
-import { PhotoAttachments } from '../components/PhotoAttachments'
-import { createRequestId, observationStatusLabels } from '../domain/observationStatus'
+import { copyTextToClipboard } from '../../../shared/lib/whatsappSummary'
+import { compressFormImage } from '../../forms/lib/compressImage'
+import {
+  buildEmptyContractorDefects,
+  buildReadableVisitSummary,
+  countDefectPhotos,
+  countRafidPhotos,
+  formatDatedSectionText,
+  formatSaudiShortTime,
+  formatSaudiSlashDate,
+  generateVisitRafidText,
+  getAttachmentsForSection,
+  getRafidSections,
+  isInternalSectionId,
+  parseVisitToDailyV2,
+  serializeDailyVisitPayload,
+  sharePhotosWithSections,
+  unsharePhotoFromSection,
+} from '../domain/dailyVisitState'
+import { createRequestId } from '../domain/observationStatus'
 import { clearDraft, loadDraft, saveDraft } from '../lib/drafts'
+import { downloadRafidZipBundle } from '../lib/rafidZip'
 
-const WORK_DESC_MAX = 500
-const NOTES_MAX = 1000
+type MainTab = 'new_visit' | 'office_log'
+type OfficeFilter = 'all' | 'pending' | 'uploaded'
 
-interface VisitDraft {
-  occurredAtLocal: string
-  followUpActions: string
-  notes: string
-  clientRequestId: string
-  firstItemDescription?: string
-  firstItemLocation?: string
-  firstItemStatus?: ObservationStatus
-  firstItemNotes?: string
-  firstItemRequestId?: string
-}
-
-interface NewItemDraft {
-  description: string
-  location: string
-  status: ObservationStatus
-  categoryCode: string
-  notes: string
-  clientRequestId: string
-}
-
-interface FailedUpload {
+interface PendingSectionPhoto {
   id: string
-  visitId: string
-  observationId?: string
+  sectionId: string
   file: File
-  error: string
+  previewUrl: string
+}
+
+interface LocalNewVisitDraft {
+  occurredAtLocal: string
+  activeSectionId: string
+  notesBySection: Record<string, string>
+  customSections: Array<{ id: string; label: string }>
+  internalFollowUpNote: string
+  clientRequestId: string
 }
 
 export function DailyFollowUpPage({
   project,
   user,
   visits,
-  categories,
+  categories: _categories,
   activeVisitId,
   onRefresh,
 }: {
@@ -75,738 +72,1624 @@ export function DailyFollowUpPage({
   activeVisitId?: string
   onRefresh: () => void
 }) {
-  const navigate = useNavigate()
-  const activeVisit = activeVisitId ? visits.find((v) => v.id === activeVisitId) : undefined
-  const visitDraftKey = `visit:${user.id}:${project.id}:${activeVisit?.id ?? 'new'}`
-  const itemDraftKey = `item:${user.id}:${project.id}:${activeVisit?.id ?? 'none'}`
+  const base = `/projects/${encodeURIComponent(project.id)}`
+  const canCreate = project.assigned
+  const draftStorageKey = `daily-v2:${user.id}:${project.id}`
 
   useEffect(() => {
     document.title = `المتابعة اليومية — ${project.name} | مساجد`
   }, [project.name])
 
-  const initialVisitDraft = (): VisitDraft => {
-    const stored = loadDraft<VisitDraft>(visitDraftKey)
-    if (stored) return stored
-    return {
-      occurredAtLocal: toRiyadhInputValue(activeVisit?.occurredAt),
-      followUpActions: activeVisit?.followUpActions ?? '',
-      notes: activeVisit?.notes ?? '',
-      clientRequestId: createRequestId(),
-      firstItemDescription: '',
-      firstItemLocation: '',
-      firstItemStatus: 'in_progress',
-      firstItemNotes: '',
-      firstItemRequestId: createRequestId(),
-    }
-  }
-
-  const initialItemDraft = (): NewItemDraft => {
-    const stored = loadDraft<NewItemDraft>(itemDraftKey)
-    if (stored) return stored
-    return {
-      description: '',
-      location: '',
-      status: 'in_progress',
-      categoryCode: categories.some((c) => c.code === 'followup') ? 'followup' : '',
-      notes: '',
-      clientRequestId: createRequestId(),
-    }
-  }
-
-  const [visitDraft, setVisitDraft] = useState<VisitDraft>(initialVisitDraft)
-  const [hasUnsavedVisitDraft, setHasUnsavedVisitDraft] = useState<boolean>(() => Boolean(loadDraft<VisitDraft>(visitDraftKey)))
-  const [lastSavedAt, setLastSavedAt] = useState<string | null>(() => activeVisit?.updatedAt ?? activeVisit?.createdAt ?? null)
-  const [visitPendingFiles, setVisitPendingFiles] = useState<File[]>([])
-  const [savingVisit, setSavingVisit] = useState(false)
-  const [uploadProgressText, setUploadProgressText] = useState('')
-  const [visitError, setVisitError] = useState('')
-  const [visitNotice, setVisitNotice] = useState('')
-
-  const [itemDraft, setItemDraft] = useState<NewItemDraft>(initialItemDraft)
-  const [hasItemDraft, setHasItemDraft] = useState<boolean>(() => Boolean(loadDraft<NewItemDraft>(itemDraftKey)))
-  const [pendingItemFiles, setPendingItemFiles] = useState<File[]>([])
-  const [savingItem, setSavingItem] = useState(false)
-  const [itemUploadProgress, setItemUploadProgress] = useState('')
-  const [itemError, setItemError] = useState('')
-  const [failedUploads, setFailedUploads] = useState<FailedUpload[]>([])
-
-  const visitGalleryRef = useRef<HTMLInputElement>(null)
-  const visitCameraRef = useRef<HTMLInputElement>(null)
-
-  const isFormDirty =
-    (activeVisit ? activeVisit.canEdit : project.assigned)
-    && (hasUnsavedVisitDraft || visitPendingFiles.length > 0 || hasItemDraft || pendingItemFiles.length > 0)
-
-  useUnsavedChangesGuard(
-    isFormDirty,
-    'لديك بيانات متابعة يومية أو صور غير محفوظة. هل تريد المغادرة وتجاهل التعديلات؟',
+  // Parse all server visits cleanly (with full backward compatibility for legacy visits)
+  const parsedVisits = useMemo(
+    () =>
+      visits.map((visit) => ({
+        visit,
+        ...parseVisitToDailyV2(visit),
+      })),
+    [visits],
   )
 
-  function updateVisitDraft(patch: Partial<VisitDraft>) {
-    setVisitDraft((prev) => {
-      const next = { ...prev, ...patch }
-      saveDraft(visitDraftKey, next)
-      return next
-    })
-    setHasUnsavedVisitDraft(true)
-    setVisitNotice('')
-  }
+  const pendingVisitsCount = useMemo(
+    () => parsedVisits.filter((v) => v.payload.rafidStatus !== 'uploaded').length,
+    [parsedVisits],
+  )
 
-  function updateItemDraft(patch: Partial<NewItemDraft>) {
-    setItemDraft((prev) => {
-      const next = { ...prev, ...patch }
-      saveDraft(itemDraftKey, next)
-      return next
-    })
-    setHasItemDraft(true)
-  }
+  const [mainTab, setMainTab] = useState<MainTab>(() =>
+    activeVisitId ? 'office_log' : 'new_visit',
+  )
+  const [selectedVisitId, setSelectedVisitId] = useState<string>(
+    () => activeVisitId || visits[0]?.id || '',
+  )
+  const [officeFilter, setOfficeFilter] = useState<OfficeFilter>('all')
+  const [officeSectionFilter, setOfficeSectionFilter] = useState<string>('all')
 
-  function resetVisitForm() {
-    clearDraft(visitDraftKey)
-    setHasUnsavedVisitDraft(false)
-    setVisitPendingFiles([])
-    setVisitError('')
-    setVisitNotice('')
-    setVisitDraft({
-      occurredAtLocal: toRiyadhInputValue(activeVisit?.occurredAt),
-      followUpActions: activeVisit?.followUpActions ?? '',
-      notes: activeVisit?.notes ?? '',
+  // Keep selectedVisitId valid when visits list refreshes
+  useEffect(() => {
+    if (activeVisitId && visits.some((v) => v.id === activeVisitId)) {
+      setSelectedVisitId(activeVisitId)
+      setMainTab('office_log')
+      return
+    }
+    if ((!selectedVisitId || !visits.some((v) => v.id === selectedVisitId)) && visits[0]) {
+      setSelectedVisitId(visits[0].id)
+    }
+  }, [activeVisitId, visits, selectedVisitId])
+
+  // ============================================================================
+  // TAB 1 STATE: New Field Visit (Supervisor Sticky-Tag Flow)
+  // ============================================================================
+  const initialNewDraft = (): LocalNewVisitDraft => {
+    const stored = loadDraft<LocalNewVisitDraft>(draftStorageKey)
+    if (stored) return stored
+    return {
+      occurredAtLocal: toRiyadhInputValue(undefined),
+      activeSectionId: 'plastering',
+      notesBySection: {},
+      customSections: [],
+      internalFollowUpNote: '',
       clientRequestId: createRequestId(),
-      firstItemDescription: '',
-      firstItemLocation: '',
-      firstItemStatus: 'in_progress',
-      firstItemNotes: '',
-      firstItemRequestId: createRequestId(),
+    }
+  }
+
+  const [draft, setDraft] = useState<LocalNewVisitDraft>(initialNewDraft)
+  const [hasEditedDraft, setHasEditedDraft] = useState<boolean>(() =>
+    Boolean(loadDraft<LocalNewVisitDraft>(draftStorageKey)),
+  )
+  const [editingDateTime, setEditingDateTime] = useState(false)
+  const [pendingPhotos, setPendingPhotos] = useState<PendingSectionPhoto[]>([])
+  const [savingNewVisit, setSavingNewVisit] = useState(false)
+  const [saveProgress, setSaveProgress] = useState('')
+  const [newVisitError, setNewVisitError] = useState('')
+
+  // Custom section modal (shared between Tab 1 & Tab 2)
+  const [customSectionMode, setCustomSectionMode] = useState<'none' | 'new_visit' | 'office_visit'>('none')
+  const [customSectionName, setCustomSectionName] = useState('')
+
+  // Lightbox preview (shared)
+  const [lightbox, setLightbox] = useState<{ url: string; title: string; badge: string } | null>(null)
+  const [toastMsg, setToastMsg] = useState('')
+
+  const camInputRef = useRef<HTMLInputElement>(null)
+  const galInputRef = useRef<HTMLInputElement>(null)
+
+  // Clean up object URLs on unmount
+  useEffect(() => {
+    return () => {
+      for (const p of pendingPhotos) URL.revokeObjectURL(p.previewUrl)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const isDirty = canCreate && (hasEditedDraft || pendingPhotos.length > 0)
+  useUnsavedChangesGuard(
+    isDirty,
+    'لديك صور أو ملاحظات غير محفوظة في الزيارة الميدانية. هل تريد المغادرة وتجاهلها؟',
+  )
+
+  function showToast(msg: string) {
+    setToastMsg(msg)
+    window.setTimeout(() => setToastMsg((curr) => (curr === msg ? '' : curr)), 3000)
+  }
+
+  function updateDraft(patch: Partial<LocalNewVisitDraft>) {
+    setDraft((prev) => {
+      const next = { ...prev, ...patch }
+      saveDraft(draftStorageKey, next)
+      return next
+    })
+    setHasEditedDraft(true)
+    setNewVisitError('')
+  }
+
+  const allNewVisitTags = useMemo(() => {
+    const rafidPresets = DEFAULT_STICKY_SECTIONS.filter((s) => !s.isInternal)
+    const custom = draft.customSections.map((c) => ({
+      id: c.id,
+      label: c.label,
+      isInternal: false,
+      isCustom: true,
+      quickPhrases: GENERIC_QUICK_PHRASES,
+    }))
+    const defectsPreset = DEFAULT_STICKY_SECTIONS.find((s) => s.isInternal)!
+    return {
+      rafidTags: [
+        ...rafidPresets.map((p) => ({ ...p, isCustom: false })),
+        ...custom,
+      ],
+      defectsTag: { ...defectsPreset, isCustom: false },
+    }
+  }, [draft.customSections])
+
+  const activeNewTag = useMemo(() => {
+    if (draft.activeSectionId === CONTRACTOR_DEFECTS_SECTION_ID) {
+      return allNewVisitTags.defectsTag
+    }
+    return (
+      allNewVisitTags.rafidTags.find((t) => t.id === draft.activeSectionId) ??
+      allNewVisitTags.rafidTags[0]!
+    )
+  }, [draft.activeSectionId, allNewVisitTags])
+
+  const activeSectionPendingPhotos = useMemo(
+    () => pendingPhotos.filter((p) => p.sectionId === activeNewTag.id),
+    [pendingPhotos, activeNewTag.id],
+  )
+
+  const newVisitCounts = useMemo(() => {
+    let rafidPhotos = 0
+    let defectPhotos = 0
+    const touchedSections = new Set<string>()
+    for (const p of pendingPhotos) {
+      touchedSections.add(p.sectionId)
+      if (isInternalSectionId(p.sectionId)) defectPhotos += 1
+      else rafidPhotos += 1
+    }
+    for (const [sid, txt] of Object.entries(draft.notesBySection)) {
+      if (txt.trim()) touchedSections.add(sid)
+    }
+    return {
+      rafidPhotos,
+      defectPhotos,
+      sectionsCount: touchedSections.size,
+    }
+  }, [pendingPhotos, draft.notesBySection])
+
+  async function handlePickNewVisitPhotos(files: FileList | null) {
+    if (!files || files.length === 0 || !canCreate) return
+    const rawList = Array.from(files)
+    if (camInputRef.current) camInputRef.current.value = ''
+    if (galInputRef.current) galInputRef.current.value = ''
+
+    const targetSectionId = activeNewTag.id
+    setSaveProgress(`جارٍ ضغط ${rawList.length === 1 ? 'الصورة' : `${rawList.length} صور`}…`)
+    const added: PendingSectionPhoto[] = []
+    for (const f of rawList) {
+      const compressed = await compressFormImage(f)
+      added.push({
+        id: createRequestId(),
+        sectionId: targetSectionId,
+        file: compressed,
+        previewUrl: URL.createObjectURL(compressed),
+      })
+    }
+    setPendingPhotos((prev) => [...prev, ...added])
+    setHasEditedDraft(true)
+    setSaveProgress('')
+    showToast(`تمت إضافة ${added.length === 1 ? 'صورة واحدة' : `${added.length} صور`} في «${activeNewTag.label}»`)
+  }
+
+  function removePendingPhoto(photoId: string) {
+    setPendingPhotos((prev) => {
+      const target = prev.find((p) => p.id === photoId)
+      if (target) URL.revokeObjectURL(target.previewUrl)
+      return prev.filter((p) => p.id !== photoId)
     })
   }
 
-  async function saveVisit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (savingVisit) return
-    const occurredAt = fromRiyadhInputValue(visitDraft.occurredAtLocal)
-    if (!occurredAt) {
-      setVisitError('اختر تاريخ ووقت الزيارة بصيغة صحيحة قبل الحفظ.')
-      return
-    }
-    setSavingVisit(true)
-    setVisitError('')
-    setVisitNotice('')
-    setUploadProgressText('')
-    try {
-      if (activeVisit) {
-        await api<VisitRecord>(
-          `projects/${encodeURIComponent(project.id)}/visits/${encodeURIComponent(activeVisit.id)}`,
-          'PATCH',
-          {
-            occurredAt,
-            followUpActions: visitDraft.followUpActions,
-            notes: visitDraft.notes,
-          },
-        )
-        const filesToUpload = [...visitPendingFiles]
-        const newFailures: FailedUpload[] = []
-        for (let i = 0; i < filesToUpload.length; i++) {
-          const file = filesToUpload[i]!
-          setUploadProgressText(`جارٍ رفع الصورة ${i + 1} من ${filesToUpload.length}…`)
-          const reqId = createRequestId()
-          try {
-            await uploadAttachmentFile<AttachmentRecord>({
-              projectId: project.id,
-              visitId: activeVisit.id,
-              clientRequestId: reqId,
-              file,
-            })
-          } catch (err) {
-            newFailures.push({ id: reqId, visitId: activeVisit.id, file, error: errorMessage(err) })
-          }
-        }
-        setVisitPendingFiles([])
-        if (newFailures.length > 0) setFailedUploads((prev) => [...prev, ...newFailures])
-        clearDraft(visitDraftKey)
-        setHasUnsavedVisitDraft(false)
-        setLastSavedAt(new Date().toISOString())
-        setVisitNotice(
-          newFailures.length > 0
-            ? 'تم حفظ المتابعة، وتعذّر رفع بعض الصور — يمكنك إعادة المحاولة أدناه دون فقدان النص.'
-            : 'تم حفظ تحديثات المتابعة اليومية في النظام.',
-        )
-        onRefresh()
-      } else {
-        const created = await api<VisitRecord>(
-          `projects/${encodeURIComponent(project.id)}/visits`,
-          'POST',
-          {
-            occurredAt,
-            followUpActions: visitDraft.followUpActions,
-            notes: visitDraft.notes,
-            clientRequestId: visitDraft.clientRequestId,
-          },
-        )
-        let firstObservationId: string | undefined
-        if (visitDraft.firstItemDescription?.trim()) {
-          const createdObs = await api<ObservationRecord>(
-            `projects/${encodeURIComponent(project.id)}/observations`,
-            'POST',
-            {
-              visitId: created.id,
-              description: visitDraft.firstItemDescription.trim(),
-              location: visitDraft.firstItemLocation?.trim() || null,
-              status: visitDraft.firstItemStatus ?? 'in_progress',
-              notes: visitDraft.firstItemNotes?.trim() || '',
-              categoryCode: categories.some((c) => c.code === 'followup') ? 'followup' : null,
-              clientRequestId: visitDraft.firstItemRequestId ?? createRequestId(),
-            },
-          )
-          firstObservationId = createdObs.id
-        }
-
-        // Automatically upload any photos picked before saving!
-        const filesToUpload = [...visitPendingFiles]
-        const newFailures: FailedUpload[] = []
-        for (let i = 0; i < filesToUpload.length; i++) {
-          const file = filesToUpload[i]!
-          setUploadProgressText(`جارٍ رفع الصورة ${i + 1} من ${filesToUpload.length}…`)
-          const reqId = createRequestId()
-          try {
-            await uploadAttachmentFile<AttachmentRecord>({
-              projectId: project.id,
-              visitId: created.id,
-              observationId: firstObservationId,
-              clientRequestId: reqId,
-              file,
-            })
-          } catch (err) {
-            newFailures.push({
-              id: reqId,
-              visitId: created.id,
-              observationId: firstObservationId,
-              file,
-              error: errorMessage(err),
-            })
-          }
-        }
-        setVisitPendingFiles([])
-        if (newFailures.length > 0) setFailedUploads((prev) => [...prev, ...newFailures])
-        clearDraft(visitDraftKey)
-        setHasUnsavedVisitDraft(false)
-        setLastSavedAt(new Date().toISOString())
-        navigate(`/projects/${encodeURIComponent(project.id)}/daily-followup/${encodeURIComponent(created.id)}`, { replace: true })
-        onRefresh()
-      }
-    } catch (err) {
-      setVisitError(errorMessage(err))
-    } finally {
-      setSavingVisit(false)
-      setUploadProgressText('')
-    }
+  function appendQuickPhrase(phrase: string) {
+    if (!canCreate) return
+    const prevNote = draft.notesBySection[activeNewTag.id] ?? ''
+    const nextNote = prevNote.trim() ? `${prevNote.trim()}\n${phrase}` : phrase
+    updateDraft({
+      notesBySection: {
+        ...draft.notesBySection,
+        [activeNewTag.id]: nextNote,
+      },
+    })
   }
 
-  async function saveNewItem(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!activeVisit || savingItem) return
-    if (!itemDraft.description.trim()) {
-      setItemError('أدخل تفاصيل الأعمال التي تمت متابعتها قبل الحفظ.')
+  async function handleSaveAndCloseVisit() {
+    if (!canCreate || savingNewVisit) return
+    const occurredAt = fromRiyadhInputValue(draft.occurredAtLocal)
+    if (!occurredAt) {
+      setNewVisitError('اختر تاريخ ووقت الزيارة بصيغة صحيحة قبل الحفظ.')
       return
     }
-    setSavingItem(true)
-    setItemError('')
-    setItemUploadProgress('')
+    if (
+      newVisitCounts.sectionsCount === 0 &&
+      !draft.internalFollowUpNote.trim()
+    ) {
+      setNewVisitError('أضف صورة واحدة أو ملاحظة في أي قسم على الأقل قبل حفظ الزيارة.')
+      return
+    }
+
+    setSavingNewVisit(true)
+    setNewVisitError('')
+    setSaveProgress('جارٍ إنشاء سجل الزيارة الميدانية…')
+
     try {
-      const created = await api<ObservationRecord>(
-        `projects/${encodeURIComponent(project.id)}/observations`,
+      // Build active sections list (only sections with photos or notes)
+      const allTags = [...allNewVisitTags.rafidTags, allNewVisitTags.defectsTag]
+      const activeSections: DailyVisitSectionRecord[] = []
+      for (const tag of allTags) {
+        const note = (draft.notesBySection[tag.id] ?? '').trim()
+        const hasPhotos = pendingPhotos.some((p) => p.sectionId === tag.id)
+        if (!note && !hasPhotos) continue
+        activeSections.push({
+          id: tag.id,
+          label: tag.label,
+          note,
+          ...(tag.isInternal ? { isInternal: true } : {}),
+          ...(tag.isCustom ? { isCustom: true } : {}),
+        })
+      }
+
+      const initialPayload: DailyVisitV2Payload = {
+        v: 2,
+        rafidStatus: 'pending',
+        rafidUploadedAt: null,
+        internalFollowUpNote: draft.internalFollowUpNote.trim(),
+        sections: activeSections,
+        photoSections: {},
+        contractorDefects: buildEmptyContractorDefects(occurredAt),
+      }
+
+      const created = await api<VisitRecord>(
+        `projects/${encodeURIComponent(project.id)}/visits`,
         'POST',
         {
-          visitId: activeVisit.id,
-          description: itemDraft.description.trim(),
-          location: itemDraft.location.trim() || null,
-          status: itemDraft.status,
-          categoryCode: itemDraft.categoryCode || null,
-          notes: itemDraft.notes.trim(),
-          clientRequestId: itemDraft.clientRequestId,
+          occurredAt,
+          notes: buildReadableVisitSummary(initialPayload, occurredAt),
+          followUpActions: serializeDailyVisitPayload(initialPayload, occurredAt),
+          clientRequestId: draft.clientRequestId,
         },
       )
 
-      const filesToUpload = [...pendingItemFiles]
-      clearDraft(itemDraftKey)
-      setHasItemDraft(false)
-      setItemDraft({
-        description: '',
-        location: '',
-        status: 'in_progress',
-        categoryCode: categories.some((c) => c.code === 'followup') ? 'followup' : '',
-        notes: '',
-        clientRequestId: createRequestId(),
-      })
-      setPendingItemFiles([])
+      // Upload all compressed photos and collect ONLY real server attachment IDs (no base64)
+      const uploadedPhotoSections: Record<string, string[]> = {}
+      const labelBySectionId = new Map(allTags.map((t) => [t.id, t.label]))
+      let failedCount = 0
 
-      const newFailures: FailedUpload[] = []
-      for (let i = 0; i < filesToUpload.length; i++) {
-        const file = filesToUpload[i]!
-        setItemUploadProgress(`جارٍ رفع الصورة ${i + 1} من ${filesToUpload.length}…`)
-        const reqId = createRequestId()
+      for (let i = 0; i < pendingPhotos.length; i++) {
+        const item = pendingPhotos[i]!
+        setSaveProgress(`جارٍ رفع الصورة ${i + 1} من ${pendingPhotos.length}…`)
         try {
-          await uploadAttachmentFile<AttachmentRecord>({
+          const uploaded = await uploadAttachmentFile<AttachmentRecord>({
             projectId: project.id,
-            visitId: activeVisit.id,
-            observationId: created.id,
-            clientRequestId: reqId,
-            file,
+            visitId: created.id,
+            caption: labelBySectionId.get(item.sectionId) ?? '',
+            clientRequestId: createRequestId(),
+            file: item.file,
           })
-        } catch (err) {
-          newFailures.push({ id: reqId, visitId: activeVisit.id, observationId: created.id, file, error: errorMessage(err) })
+          uploadedPhotoSections[uploaded.id] = [item.sectionId]
+        } catch {
+          failedCount += 1
         }
       }
-      if (newFailures.length > 0) setFailedUploads((prev) => [...prev, ...newFailures])
-      setLastSavedAt(new Date().toISOString())
+
+      if (Object.keys(uploadedPhotoSections).length > 0) {
+        setSaveProgress('جارٍ ربط الصور بالأقسام وحفظ الزيارة…')
+        const finalPayload: DailyVisitV2Payload = {
+          ...initialPayload,
+          photoSections: uploadedPhotoSections,
+        }
+        await api<VisitRecord>(
+          `projects/${encodeURIComponent(project.id)}/visits/${encodeURIComponent(created.id)}`,
+          'PATCH',
+          {
+            notes: buildReadableVisitSummary(finalPayload, occurredAt),
+            followUpActions: serializeDailyVisitPayload(finalPayload, occurredAt),
+          },
+        )
+      }
+
+      // Clean local draft & switch straight to Office Station with this visit selected
+      for (const p of pendingPhotos) URL.revokeObjectURL(p.previewUrl)
+      setPendingPhotos([])
+      clearDraft(draftStorageKey)
+      setHasEditedDraft(false)
+      setDraft({
+        occurredAtLocal: toRiyadhInputValue(undefined),
+        activeSectionId: 'plastering',
+        notesBySection: {},
+        customSections: [],
+        internalFollowUpNote: '',
+        clientRequestId: createRequestId(),
+      })
+      setSelectedVisitId(created.id)
+      setOfficeFilter('all')
+      setOfficeSectionFilter('all')
+      setMainTab('office_log')
       onRefresh()
+      showToast(
+        failedCount > 0
+          ? `تم حفظ الزيارة وإرسالها لتجهيز رافد (تعذّر رفع ${failedCount} صور).`
+          : '✓ تم حفظ وإغلاق الزيارة وإرسالها لمحطة تجهيز رافد.',
+      )
     } catch (err) {
-      setItemError(errorMessage(err))
+      setNewVisitError(errorMessage(err))
     } finally {
-      setSavingItem(false)
-      setItemUploadProgress('')
+      setSavingNewVisit(false)
+      setSaveProgress('')
     }
   }
 
-  async function retryFailedUpload(failed: FailedUpload) {
+  // ============================================================================
+  // TAB 2 STATE: Office Station (Saved Visits + Batch Sharing + Rafid ZIP)
+  // ============================================================================
+  const [officeBusy, setOfficeBusy] = useState(false)
+  const [zipProgress, setZipProgress] = useState('')
+  const [officeError, setOfficeError] = useState('')
+  const [selectedPhotoIds, setSelectedPhotoIds] = useState<string[]>([])
+  const [showShareModal, setShowShareModal] = useState(false)
+  const [shareTargetIds, setShareTargetIds] = useState<string[]>([])
+  const [editingNotesMap, setEditingNotesMap] = useState<Record<string, string>>({})
+
+  const activeOfficeEntry = useMemo(
+    () => parsedVisits.find((v) => v.visit.id === selectedVisitId) ?? parsedVisits[0] ?? null,
+    [parsedVisits, selectedVisitId],
+  )
+
+  // Reset per-visit selection & local note edits whenever the active saved visit changes
+  useEffect(() => {
+    setSelectedPhotoIds([])
+    setOfficeSectionFilter('all')
+    setOfficeError('')
+    if (activeOfficeEntry) {
+      const notesMap: Record<string, string> = {}
+      for (const sec of activeOfficeEntry.payload.sections) {
+        notesMap[sec.id] = formatDatedSectionText(sec, activeOfficeEntry.visit.occurredAt)
+      }
+      setEditingNotesMap(notesMap)
+    } else {
+      setEditingNotesMap({})
+    }
+  }, [activeOfficeEntry])
+
+  const officeKpis = useMemo(() => {
+    let pending = 0
+    let uploaded = 0
+    let readyPhotos = 0
+    for (const item of parsedVisits) {
+      if (item.payload.rafidStatus === 'uploaded') uploaded += 1
+      else pending += 1
+      readyPhotos += countRafidPhotos(item.allAttachments, item.payload.photoSections)
+    }
+    return {
+      total: parsedVisits.length,
+      pending,
+      uploaded,
+      readyPhotos,
+    }
+  }, [parsedVisits])
+
+  const filteredVisits = useMemo(() => {
+    if (officeFilter === 'all') return parsedVisits
+    return parsedVisits.filter((v) => v.payload.rafidStatus === officeFilter)
+  }, [parsedVisits, officeFilter])
+
+  async function persistOfficePayload(
+    visit: VisitRecord,
+    nextPayload: DailyVisitV2Payload,
+    successToast: string,
+  ) {
+    if (!visit.canEdit) return
+    setOfficeBusy(true)
+    setOfficeError('')
     try {
-      await uploadAttachmentFile<AttachmentRecord>({
-        projectId: project.id,
-        visitId: failed.visitId,
-        observationId: failed.observationId,
-        clientRequestId: failed.id,
-        file: failed.file,
-      })
-      setFailedUploads((prev) => prev.filter((item) => item.id !== failed.id))
+      await api<VisitRecord>(
+        `projects/${encodeURIComponent(project.id)}/visits/${encodeURIComponent(visit.id)}`,
+        'PATCH',
+        {
+          notes: buildReadableVisitSummary(nextPayload, visit.occurredAt),
+          followUpActions: serializeDailyVisitPayload(nextPayload, visit.occurredAt),
+        },
+      )
       onRefresh()
+      showToast(successToast)
     } catch (err) {
-      setFailedUploads((prev) =>
-        prev.map((item) => (item.id === failed.id ? { ...item, error: errorMessage(err) } : item)),
+      setOfficeError(errorMessage(err))
+    } finally {
+      setOfficeBusy(false)
+    }
+  }
+
+  function handleSaveSectionNote(sectionId: string) {
+    if (!activeOfficeEntry || !activeOfficeEntry.visit.canEdit) return
+    const nextText = (editingNotesMap[sectionId] ?? '').trim()
+    const currentSec = activeOfficeEntry.payload.sections.find((s) => s.id === sectionId)
+    if (!currentSec) return
+    const prevFormatted = formatDatedSectionText(currentSec, activeOfficeEntry.visit.occurredAt)
+    if (nextText === prevFormatted) return
+
+    const nextPayload: DailyVisitV2Payload = {
+      ...activeOfficeEntry.payload,
+      sections: activeOfficeEntry.payload.sections.map((s) =>
+        s.id === sectionId ? { ...s, note: nextText } : s,
+      ),
+    }
+    void persistOfficePayload(
+      activeOfficeEntry.visit,
+      nextPayload,
+      `تم حفظ نص قسم «${currentSec.label}».`,
+    )
+  }
+
+  function handleToggleRafidStatus() {
+    if (!activeOfficeEntry || !activeOfficeEntry.visit.canEdit) return
+    const nextStatus: RafidUploadStatus =
+      activeOfficeEntry.payload.rafidStatus === 'uploaded' ? 'pending' : 'uploaded'
+    const nextPayload: DailyVisitV2Payload = {
+      ...activeOfficeEntry.payload,
+      rafidStatus: nextStatus,
+      rafidUploadedAt: nextStatus === 'uploaded' ? new Date().toISOString() : null,
+    }
+    void persistOfficePayload(
+      activeOfficeEntry.visit,
+      nextPayload,
+      nextStatus === 'uploaded'
+        ? '✓ تم اعتماد الزيارة: تم الرفع في رافد.'
+        : 'تمت إعادة حالة الزيارة إلى «بانتظار الرفع لرافد».',
+    )
+  }
+
+  function toggleSelectPhoto(attachmentId: string) {
+    setSelectedPhotoIds((prev) =>
+      prev.includes(attachmentId)
+        ? prev.filter((id) => id !== attachmentId)
+        : [...prev, attachmentId],
+    )
+  }
+
+  function handleConfirmSharePhotos() {
+    if (!activeOfficeEntry || selectedPhotoIds.length === 0 || shareTargetIds.length === 0) return
+    const nextPayload = sharePhotosWithSections(
+      activeOfficeEntry.payload,
+      selectedPhotoIds,
+      shareTargetIds,
+    )
+    setShowShareModal(false)
+    setSelectedPhotoIds([])
+    setShareTargetIds([])
+    void persistOfficePayload(
+      activeOfficeEntry.visit,
+      nextPayload,
+      `🔗 تمت مشاركة ${selectedPhotoIds.length === 1 ? 'صورة واحدة' : `${selectedPhotoIds.length} صور`} مع الأقسام المختارة دون إعادة رفع.`,
+    )
+  }
+
+  function handleUnsharePhoto(attachmentId: string, sectionId: string, sectionLabel: string) {
+    if (!activeOfficeEntry || !activeOfficeEntry.visit.canEdit) return
+    const nextPayload = unsharePhotoFromSection(activeOfficeEntry.payload, attachmentId, sectionId)
+    void persistOfficePayload(
+      activeOfficeEntry.visit,
+      nextPayload,
+      `تمت إزالة النسخة المشتركة من «${sectionLabel}» مع الإبقاء عليها في قسمها الأصلي.`,
+    )
+  }
+
+  function handleConfirmAddCustomSection() {
+    const clean = customSectionName.trim().slice(0, 60)
+    if (!clean) return
+    const slug = `custom_${Date.now().toString(36)}`
+
+    if (customSectionMode === 'new_visit') {
+      updateDraft({
+        customSections: [...draft.customSections, { id: slug, label: clean }],
+        activeSectionId: slug,
+      })
+      setCustomSectionMode('none')
+      setCustomSectionName('')
+      showToast(`تمت إضافة قسم «${clean}»`)
+      return
+    }
+
+    if (customSectionMode === 'office_visit' && activeOfficeEntry) {
+      // Allow activating an existing preset OR creating a new custom sorting section
+      const existingByName = activeOfficeEntry.payload.sections.find(
+        (s) => s.label.trim() === clean,
+      )
+      if (existingByName) {
+        setOfficeSectionFilter(existingByName.id)
+        setCustomSectionMode('none')
+        setCustomSectionName('')
+        return
+      }
+      const preset = DEFAULT_STICKY_SECTIONS.find((p) => !p.isInternal && p.label === clean)
+      const nextSec: DailyVisitSectionRecord = {
+        id: preset?.id ?? slug,
+        label: preset?.label ?? clean,
+        note: '',
+        ...(preset ? {} : { isCustom: true }),
+      }
+      const nextPayload: DailyVisitV2Payload = {
+        ...activeOfficeEntry.payload,
+        sections: [...activeOfficeEntry.payload.sections, nextSec],
+      }
+      setCustomSectionMode('none')
+      setCustomSectionName('')
+      void persistOfficePayload(
+        activeOfficeEntry.visit,
+        nextPayload,
+        `تمت إضافة قسم «${nextSec.label}» للفرز.`,
       )
     }
   }
 
-  const base = `/projects/${encodeURIComponent(project.id)}`
-  const canCreateOrEditVisit = activeVisit ? activeVisit.canEdit : project.assigned
-  const visitDisplayDate = activeVisit
-    ? formatSaudiDateTime(activeVisit.occurredAt)
-    : fromRiyadhInputValue(visitDraft.occurredAtLocal)
-      ? formatSaudiDateTime(fromRiyadhInputValue(visitDraft.occurredAtLocal))
-      : 'الآن'
+  function handleAddPresetSortingSection(presetId: string, presetLabel: string) {
+    if (!activeOfficeEntry || !activeOfficeEntry.visit.canEdit) return
+    if (activeOfficeEntry.payload.sections.some((s) => s.id === presetId)) {
+      setOfficeSectionFilter(presetId)
+      setCustomSectionMode('none')
+      return
+    }
+    const nextPayload: DailyVisitV2Payload = {
+      ...activeOfficeEntry.payload,
+      sections: [
+        ...activeOfficeEntry.payload.sections,
+        { id: presetId, label: presetLabel, note: '' },
+      ],
+    }
+    setCustomSectionMode('none')
+    void persistOfficePayload(
+      activeOfficeEntry.visit,
+      nextPayload,
+      `تمت إضافة قسم «${presetLabel}» للفرز.`,
+    )
+  }
 
-  const firstDescLen = (visitDraft.firstItemDescription ?? '').length
-  const firstNotesLen = (visitDraft.firstItemNotes ?? '').length
+  async function handleCopyText(onlySectionId?: string) {
+    if (!activeOfficeEntry) return
+    // Use latest edited textarea text when copying
+    const mergedPayload: DailyVisitV2Payload = {
+      ...activeOfficeEntry.payload,
+      sections: activeOfficeEntry.payload.sections.map((s) => ({
+        ...s,
+        note: editingNotesMap[s.id] !== undefined ? editingNotesMap[s.id]! : s.note,
+      })),
+    }
+    const text = generateVisitRafidText({
+      mosqueName: project.mosqueName || project.name,
+      occurredAtIso: activeOfficeEntry.visit.occurredAt,
+      supervisorName: activeOfficeEntry.visit.createdByName,
+      payload: mergedPayload,
+      onlySectionId,
+    })
+    await copyTextToClipboard(text)
+    showToast(onlySectionId ? '✓ تم نسخ نص القسم الجاهز لرافد!' : '✓ تم نسخ نص رافد الجاهز للزيارة كاملة!')
+  }
+
+  async function handleDownloadZip(onlySectionId?: string) {
+    if (!activeOfficeEntry || officeBusy) return
+    setOfficeBusy(true)
+    setOfficeError('')
+    setZipProgress('جارٍ تجميع حزمة رافد (ZIP)…')
+    try {
+      const mergedPayload: DailyVisitV2Payload = {
+        ...activeOfficeEntry.payload,
+        sections: activeOfficeEntry.payload.sections.map((s) => ({
+          ...s,
+          note: editingNotesMap[s.id] !== undefined ? editingNotesMap[s.id]! : s.note,
+        })),
+      }
+      const res = await downloadRafidZipBundle({
+        mosqueName: project.mosqueName || project.name,
+        occurredAtIso: activeOfficeEntry.visit.occurredAt,
+        supervisorName: activeOfficeEntry.visit.createdByName,
+        payload: mergedPayload,
+        allAttachments: activeOfficeEntry.allAttachments,
+        onlySectionId,
+        onProgress: setZipProgress,
+      })
+      showToast(
+        `📦 تم تنزيل حزمة رافد (${formatNumber(res.exportedSections)} أقسام • ${formatNumber(res.exportedPhotos)} صورة + ملف النصوص).`,
+      )
+    } catch (err) {
+      setOfficeError(errorMessage(err))
+    } finally {
+      setOfficeBusy(false)
+      setZipProgress('')
+    }
+  }
+
+  const activeVisitIsoPreview = fromRiyadhInputValue(draft.occurredAtLocal) ?? new Date().toISOString()
 
   return (
-    <div className="field-stack">
-      <header className="field-page-header">
-        <div>
-          <p className="eyebrow">{project.mosqueName} · {project.name}</p>
-          <h1>{activeVisit ? 'استكمال استمارة المتابعة اليومية' : 'استمارة المتابعة اليومية'}</h1>
-        </div>
-        <div className="field-item-badges">
-          <SaveStatusBadge
-            dirty={isFormDirty}
-            saving={savingVisit || savingItem}
-            lastSavedAt={lastSavedAt}
-            isSavedRecord={Boolean(activeVisit)}
-          />
-          {activeVisit && project.assigned && (
-            <Link className="button-secondary compact-btn" to={`${base}/daily-followup`}>
-              بدء متابعة جديدة
-            </Link>
-          )}
-          <Link className="button-secondary compact-btn" to={`${base}/visits`}>
-            سجل الزيارات
-          </Link>
-        </div>
-      </header>
+    <div className="dv-page">
+      {/* Hidden Camera & Gallery inputs for Tab 1 */}
+      <input
+        ref={camInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="sr-only"
+        aria-hidden="true"
+        tabIndex={-1}
+        onChange={(e) => void handlePickNewVisitPhotos(e.target.files)}
+      />
+      <input
+        ref={galInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        className="sr-only"
+        aria-hidden="true"
+        tabIndex={-1}
+        onChange={(e) => void handlePickNewVisitPhotos(e.target.files)}
+      />
 
-      {failedUploads.length > 0 && (
-        <ul className="upload-queue" aria-live="polite">
-          {failedUploads.map((failed) => (
-            <li key={failed.id} className="upload-item upload-item--failed">
-              <div className="upload-item-info">
-                <strong>تعذّر رفع الصورة: {failed.file.name}</strong>
-                <span role="alert">{failed.error}</span>
+      {/* Unified Quiet Header Row: Back Button + Two-Tab Mode Switcher */}
+      <div className="dv-top-nav">
+        <Link className="dv-back-pill" to={base}>
+          ← العودة لرئيسية المشروع
+        </Link>
+
+        <div className="dv-main-tabs" role="tablist" aria-label="أوضاع المتابعة اليومية">
+          <button
+            type="button"
+            role="tab"
+            className={`dv-main-tab${mainTab === 'new_visit' ? ' is-active' : ''}`}
+            aria-selected={mainTab === 'new_visit'}
+            onClick={() => setMainTab('new_visit')}
+          >
+            زيارة ميدانية جديدة
+          </button>
+          <button
+            type="button"
+            role="tab"
+            className={`dv-main-tab${mainTab === 'office_log' ? ' is-active' : ''}`}
+            aria-selected={mainTab === 'office_log'}
+            onClick={() => setMainTab('office_log')}
+          >
+            <span>سجل الزيارات وتجهيز رافد</span>
+            {pendingVisitsCount > 0 && (
+              <span className="dv-tab-badge" aria-label={`${pendingVisitsCount} زيارات بانتظار الرفع`}>
+                {formatNumber(pendingVisitsCount)}
+              </span>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* =====================================================================
+          TAB 1: NEW FIELD VISIT (SUPERVISOR STICKY-TAG MODE — image_2.png)
+         ===================================================================== */}
+      {mainTab === 'new_visit' && (
+        <div className="dv-stack">
+          {/* Header Card */}
+          <header className="dv-card dv-new-header">
+            <div className="dv-new-header-top">
+              <div className="dv-new-title-group">
+                <h1>المتابعة اليومية والزيارة الميدانية</h1>
+                {hasEditedDraft && (
+                  <span className="dv-pill dv-pill--mint">مسودة محلية تلقائية</span>
+                )}
               </div>
-              <div className="upload-item-actions">
-                <button type="button" className="button-link" onClick={() => void retryFailedUpload(failed)}>
-                  إعادة المحاولة
+              {canCreate && (
+                <button
+                  type="button"
+                  className="dv-btn dv-btn--primary"
+                  disabled={savingNewVisit}
+                  onClick={() => void handleSaveAndCloseVisit()}
+                >
+                  {savingNewVisit ? 'جارٍ الحفظ…' : '✓ حفظ وإغلاق الزيارة'}
+                </button>
+              )}
+            </div>
+
+            <div className="dv-new-meta-strip">
+              <div className="dv-new-meta-right">
+                <span>
+                  المشرف: <strong>{user.name}</strong>
+                </span>
+                {editingDateTime && canCreate ? (
+                  <span className="dv-inline-dt-edit">
+                    <input
+                      type="datetime-local"
+                      aria-label="تاريخ ووقت الزيارة"
+                      value={draft.occurredAtLocal}
+                      onChange={(e) => updateDraft({ occurredAtLocal: e.target.value })}
+                    />
+                    <button
+                      type="button"
+                      className="dv-btn dv-btn--subtle dv-btn--sm"
+                      onClick={() => setEditingDateTime(false)}
+                    >
+                      تم
+                    </button>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className="dv-dt-pill"
+                    disabled={!canCreate}
+                    onClick={() => setEditingDateTime(true)}
+                    title="اضغط لتعديل تاريخ ووقت الزيارة"
+                  >
+                    <span dir="ltr">
+                      {formatSaudiSlashDate(activeVisitIsoPreview)} · {formatSaudiShortTime(activeVisitIsoPreview)}
+                    </span>
+                    {canCreate && <span aria-hidden="true">✎</span>}
+                  </button>
+                )}
+              </div>
+
+              <div className="dv-new-meta-counters">
+                <span className="dv-pill dv-pill--mint">
+                  صور رافد: {formatNumber(newVisitCounts.rafidPhotos)}
+                </span>
+                <span className="dv-pill dv-pill--danger">
+                  عيوب داخلية: {formatNumber(newVisitCounts.defectPhotos)}
+                </span>
+              </div>
+            </div>
+
+            {saveProgress && <p className="dv-status-info" role="status">{saveProgress}</p>}
+            {newVisitError && <p className="field-error" role="alert">{newVisitError}</p>}
+          </header>
+
+          {/* Sticky-Tag Section Bar */}
+          <section className="dv-card dv-tags-card" aria-label="شريط الأقسام بالوسم اللاصق">
+            <div className="dv-tags-head">
+              <h2>شريط الأقسام بالوسم اللاصق</h2>
+              <span className="dv-muted-hint">
+                اختر القسم ثم التقط أو ارفع صوره — تُصنّف وتُضغط تلقائيًا
+              </span>
+            </div>
+
+            <div className="dv-tags-row" role="tablist" aria-label="أقسام المتابعة اليومية">
+              {allNewVisitTags.rafidTags.map((tag) => {
+                const isActive = activeNewTag.id === tag.id
+                const count = pendingPhotos.filter((p) => p.sectionId === tag.id).length
+                const hasNote = Boolean((draft.notesBySection[tag.id] ?? '').trim())
+                return (
+                  <button
+                    key={tag.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    className={`dv-tag-pill${isActive ? ' is-active' : ''}${count > 0 || hasNote ? ' has-content' : ''}`}
+                    onClick={() => updateDraft({ activeSectionId: tag.id })}
+                  >
+                    <span>{tag.label}</span>
+                    {count > 0 && <span className="dv-tag-count">{formatNumber(count)}</span>}
+                  </button>
+                )
+              })}
+
+              <span className="dv-tags-divider" aria-hidden="true" />
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeNewTag.id === CONTRACTOR_DEFECTS_SECTION_ID}
+                className={`dv-tag-pill dv-tag-pill--defect${activeNewTag.id === CONTRACTOR_DEFECTS_SECTION_ID ? ' is-active' : ''}`}
+                onClick={() => updateDraft({ activeSectionId: CONTRACTOR_DEFECTS_SECTION_ID })}
+              >
+                <span>⚠️ {allNewVisitTags.defectsTag.label}</span>
+                {newVisitCounts.defectPhotos > 0 && (
+                  <span className="dv-tag-count">{formatNumber(newVisitCounts.defectPhotos)}</span>
+                )}
+              </button>
+
+              {canCreate && (
+                <button
+                  type="button"
+                  className="dv-tag-pill dv-tag-pill--add"
+                  onClick={() => {
+                    setCustomSectionName('')
+                    setCustomSectionMode('new_visit')
+                  }}
+                >
+                  + قسم مخصص
+                </button>
+              )}
+            </div>
+          </section>
+
+          {/* Active Sticky Section Workspace */}
+          <section
+            className={`dv-card dv-section-editor${activeNewTag.isInternal ? ' dv-section-editor--defect' : ''}`}
+            aria-label={`قسم ${activeNewTag.label}`}
+          >
+            <div className="dv-section-editor-head">
+              <div className="dv-section-editor-title">
+                <h3>
+                  {activeNewTag.isInternal ? '⚠️ ' : ''}
+                  {activeNewTag.label}
+                </h3>
+                {activeNewTag.isInternal ? (
+                  <span className="dv-pill dv-pill--danger">
+                    داخلي فقط — مستبعد تلقائيًا من تصدير رافد
+                  </span>
+                ) : (
+                  <span className="dv-pill dv-pill--mint">يُجهّز لحزمة رافد ✓</span>
+                )}
+              </div>
+              <span className="dv-muted-hint">
+                {formatNumber(activeSectionPendingPhotos.length)} صور مرفقة
+              </span>
+            </div>
+
+            {canCreate && (
+              <div className="dv-capture-bar">
+                <button
+                  type="button"
+                  className="dv-btn dv-btn--primary"
+                  disabled={savingNewVisit}
+                  onClick={() => camInputRef.current?.click()}
+                >
+                  📷 تصوير
                 </button>
                 <button
                   type="button"
-                  className="button-secondary"
-                  onClick={() => setFailedUploads((prev) => prev.filter((item) => item.id !== failed.id))}
+                  className="dv-btn dv-btn--outline"
+                  disabled={savingNewVisit}
+                  onClick={() => galInputRef.current?.click()}
                 >
-                  تجاهل
+                  🖼️ الاستوديو
                 </button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {activeVisitId && !activeVisit ? (
-        <EmptyState title="المتابعة غير موجودة">
-          <p>تعذّر العثور على سجل المتابعة اليومية المطلوب ضمن هذا المشروع.</p>
-          <Link className="button-link" to={`${base}/daily-followup`}>الانتقال إلى المتابعة اليومية</Link>
-        </EmptyState>
-      ) : (
-        <>
-          <section className="detail-panel field-stack" aria-labelledby="visit-summary-title">
-            <h2 id="visit-summary-title" className="visually-hidden">ملخص وبيانات المتابعة اليومية</h2>
-
-            {/* 4-item clean top summary card */}
-            <dl className="summary-strip-4">
-              <div><dt>المسجد</dt><dd>{project.mosqueName}</dd></div>
-              <div><dt>المشروع</dt><dd>{project.name}</dd></div>
-              <div><dt>المشرف</dt><dd>{activeVisit ? activeVisit.createdByName : user.name}</dd></div>
-              <div><dt>تاريخ الزيارة</dt><dd>{visitDisplayDate}</dd></div>
-            </dl>
-
-            {canCreateOrEditVisit ? (
-              <form className="project-form inline-edit-form" onSubmit={saveVisit}>
-                <label>
-                  تاريخ ووقت الزيارة (بتوقيت السعودية)
-                  <input
-                    type="datetime-local"
-                    dir="ltr"
-                    required
-                    value={visitDraft.occurredAtLocal}
-                    onChange={(e) => updateVisitDraft({ occurredAtLocal: e.target.value })}
-                  />
-                </label>
-
-                {!activeVisit && (
-                  <>
-                    <label>
-                      <span className="label-head-row">
-                        <span>الأعمال التي تمت متابعتها</span>
-                        <span className={`char-counter${firstDescLen > WORK_DESC_MAX * 0.9 ? ' char-counter--warn' : ''}`}>
-                          {firstDescLen} / {WORK_DESC_MAX}
-                        </span>
-                      </span>
-                      <textarea
-                        rows={3}
-                        maxLength={WORK_DESC_MAX}
-                        value={visitDraft.firstItemDescription ?? ''}
-                        onChange={(e) => updateVisitDraft({ firstItemDescription: e.target.value })}
-                        placeholder="اكتب وصف الأعمال التي تمت متابعتها اليوم في المسجد…"
-                      />
-                    </label>
-
-                    <div className="form-grid-2">
-                      <label>
-                        موقع العمل داخل المسجد (اختياري)
-                        <input
-                          value={visitDraft.firstItemLocation ?? ''}
-                          onChange={(e) => updateVisitDraft({ firstItemLocation: e.target.value })}
-                          placeholder="مثال: قاعة الصلاة / دورات المياه / السطح"
-                          maxLength={500}
-                        />
-                      </label>
-                      <label>
-                        حالة الأعمال
-                        <select
-                          value={visitDraft.firstItemStatus ?? 'in_progress'}
-                          onChange={(e) => updateVisitDraft({ firstItemStatus: e.target.value as ObservationStatus })}
-                        >
-                          {Object.entries(observationStatusLabels).map(([val, lbl]) => (
-                            <option key={val} value={val}>{lbl}</option>
-                          ))}
-                        </select>
-                      </label>
-                    </div>
-
-                    <label>
-                      <span className="label-head-row">
-                        <span>الملاحظات والمشكلات (اختيارية)</span>
-                        <span className={`char-counter${firstNotesLen > NOTES_MAX * 0.9 ? ' char-counter--warn' : ''}`}>
-                          {firstNotesLen} / {NOTES_MAX}
-                        </span>
-                      </span>
-                      <textarea
-                        rows={2}
-                        maxLength={NOTES_MAX}
-                        value={visitDraft.firstItemNotes ?? ''}
-                        onChange={(e) => updateVisitDraft({ firstItemNotes: e.target.value })}
-                        placeholder="أي ملاحظات ميدانية أو مشكلات تستدعي المعالجة…"
-                      />
-                    </label>
-                  </>
-                )}
-
-                <div className="form-grid-2">
-                  <label>
-                    الأعمال المطلوبة للمتابعة القادمة (اختيارية)
-                    <textarea
-                      value={visitDraft.followUpActions}
-                      onChange={(e) => updateVisitDraft({ followUpActions: e.target.value })}
-                      rows={2}
-                      maxLength={10000}
-                      placeholder="مثال: توريد قطع غيار ومراجعة المقاول غدًا"
-                    />
-                  </label>
-                  <label>
-                    ملاحظات عامة للزيارة (اختيارية)
-                    <textarea
-                      value={visitDraft.notes}
-                      onChange={(e) => updateVisitDraft({ notes: e.target.value })}
-                      rows={2}
-                      maxLength={10000}
-                      placeholder="ملاحظات عامة إضافية حول الزيارة…"
-                    />
-                  </label>
-                </div>
-
-                {/* Immediate photos picked BEFORE saving — rendered with thumbnails and uploaded automatically on Save */}
-                <PendingPhotoPicker
-                  files={visitPendingFiles}
-                  onAdd={(added) => setVisitPendingFiles((prev) => [...prev, ...added])}
-                  onRemove={(idx) => setVisitPendingFiles((prev) => prev.filter((_, i) => i !== idx))}
-                  label="صور المتابعة اليومية"
-                  disabled={savingVisit}
-                  hideActionButtons
-                  externalGalleryRef={visitGalleryRef}
-                  externalCameraRef={visitCameraRef}
-                />
-
-                {uploadProgressText && <p className="success-banner" role="status">{uploadProgressText}</p>}
-                {visitError && <p role="alert">{visitError}</p>}
-                {visitNotice && <p className="success-banner" role="status">{visitNotice}</p>}
-
-                {/* Unified bottom action bar */}
-                <div className="followup-action-bar">
-                  <div className="followup-action-bar-group">
-                    <button type="submit" className="button-link" disabled={savingVisit}>
-                      <Icon name="check" />
-                      <span>
-                        {savingVisit
-                          ? (uploadProgressText || 'جارٍ الحفظ…')
-                          : activeVisit
-                            ? 'حفظ تحديثات المتابعة'
-                            : 'حفظ المتابعة اليومية'}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      className="button-secondary"
-                      disabled={savingVisit}
-                      onClick={() => visitGalleryRef.current?.click()}
-                    >
-                      <Icon name="photo" />
-                      <span>
-                        إرفاق صور{visitPendingFiles.length > 0 ? ` (${formatNumber(visitPendingFiles.length)})` : ''}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      className="button-secondary"
-                      disabled={savingVisit}
-                      onClick={() => visitCameraRef.current?.click()}
-                    >
-                      <Icon name="camera" />
-                      <span>التقاط صورة</span>
-                    </button>
-                  </div>
-
-                  <button
-                    type="button"
-                    className="button-secondary compact-btn"
-                    disabled={savingVisit}
-                    onClick={resetVisitForm}
-                  >
-                    إعادة تعيين
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <div className="field-stack">
-                {activeVisit?.followUpActions && (
-                  <p><strong>الأعمال المطلوبة للمتابعة القادمة:</strong> {activeVisit.followUpActions}</p>
-                )}
-                {activeVisit?.notes && (
-                  <p><strong>ملاحظات عامة:</strong> {activeVisit.notes}</p>
-                )}
-                {!project.assigned && (
-                  <p className="view-description">أنت تستعرض هذا المشروع للقراءة فقط، ولا يمكنك إضافة أو تعديل المتابعات اليومية.</p>
-                )}
               </div>
             )}
 
-            {activeVisit && (
-              <div className="field-stack" style={{ marginBlockStart: '12px' }}>
-                <h3>صور عامة للزيارة</h3>
-                <PhotoAttachments
-                  projectId={project.id}
-                  visitId={activeVisit.id}
-                  attachments={activeVisit.attachments}
-                  canEdit={activeVisit.canEdit}
-                  label="صور عامة للزيارة"
-                  onChanged={onRefresh}
-                />
+            {activeSectionPendingPhotos.length === 0 ? (
+              <div className="dv-empty-photos-box">
+                لا توجد صور في قسم «{activeNewTag.label}» بعد — اضغط 📷 تصوير أو 🖼️ الاستوديو لإرفاق صور مضغوطة تلقائيًا.
+              </div>
+            ) : (
+              <div className="dv-thumb-grid">
+                {activeSectionPendingPhotos.map((photo, idx) => (
+                  <div key={photo.id} className="dv-thumb-item">
+                    <button
+                      type="button"
+                      className="dv-thumb-preview-btn"
+                      onClick={() =>
+                        setLightbox({
+                          url: photo.previewUrl,
+                          title: `${activeNewTag.label} — صورة ${idx + 1}`,
+                          badge: `#${String(idx + 1).padStart(2, '0')}`,
+                        })
+                      }
+                    >
+                      <img src={photo.previewUrl} alt={`${activeNewTag.label} ${idx + 1}`} />
+                      <span className="dv-thumb-num">#{String(idx + 1).padStart(2, '0')}</span>
+                    </button>
+                    {canCreate && (
+                      <button
+                        type="button"
+                        className="dv-thumb-remove"
+                        aria-label={`حذف صورة ${idx + 1}`}
+                        onClick={() => removePendingPhoto(photo.id)}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Active Section Note + One-Tap Quick Phrases */}
+            <div className="dv-note-block">
+              <div className="dv-note-head">
+                <label htmlFor="dv-active-section-note">
+                  ملاحظة قسم: <strong>{activeNewTag.label}</strong>
+                </label>
+              </div>
+              {canCreate && (
+                <div className="dv-quick-phrases" role="group" aria-label="جمل سريعة">
+                  {activeNewTag.quickPhrases.map((phrase) => (
+                    <button
+                      key={phrase}
+                      type="button"
+                      className="dv-phrase-btn"
+                      onClick={() => appendQuickPhrase(phrase)}
+                    >
+                      + {phrase}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <textarea
+                id="dv-active-section-note"
+                rows={3}
+                maxLength={800}
+                className="dv-note-textarea"
+                disabled={!canCreate}
+                placeholder={
+                  activeNewTag.isInternal
+                    ? 'اكتب وصف العيب أو الملاحظة الهندسية الداخلية للمقاول (لن تُرفع لرافد)…'
+                    : `اكتب ملاحظة مختصرة لقسم «${activeNewTag.label}»…`
+                }
+                value={draft.notesBySection[activeNewTag.id] ?? ''}
+                onChange={(e) =>
+                  updateDraft({
+                    notesBySection: {
+                      ...draft.notesBySection,
+                      [activeNewTag.id]: e.target.value,
+                    },
+                  })
+                }
+              />
+            </div>
+          </section>
+
+          {/* Bottom Internal Follow-Up Input + Save & Close Bar */}
+          <footer className="dv-card dv-bottom-submit">
+            <input
+              type="text"
+              maxLength={400}
+              className="dv-internal-input"
+              disabled={!canCreate}
+              aria-label="ملاحظة داخلية أو متابعة الغد (لا تُصدّر لرافد)"
+              placeholder="ملاحظة داخلية / متابعة الزيارة القادمة (اختيارية — لا تُرفع لرافد)…"
+              value={draft.internalFollowUpNote}
+              onChange={(e) => updateDraft({ internalFollowUpNote: e.target.value })}
+            />
+            <div className="dv-bottom-submit-actions">
+              <span className="dv-bottom-summary">
+                {formatNumber(newVisitCounts.sectionsCount)} أقسام •{' '}
+                {formatNumber(newVisitCounts.rafidPhotos)} صور رافد
+                {newVisitCounts.defectPhotos > 0
+                  ? ` • ${formatNumber(newVisitCounts.defectPhotos)} عيوب داخلية`
+                  : ''}
+              </span>
+              {canCreate && (
+                <button
+                  type="button"
+                  className="dv-btn dv-btn--primary"
+                  disabled={savingNewVisit}
+                  onClick={() => void handleSaveAndCloseVisit()}
+                >
+                  {savingNewVisit
+                    ? 'جارٍ الحفظ والرفع…'
+                    : '✓ حفظ وإغلاق الزيارة (إرسال لتجهيز رافد)'}
+                </button>
+              )}
+            </div>
+          </footer>
+        </div>
+      )}
+
+      {/* =====================================================================
+          TAB 2: OFFICE STATION (SAVED VISITS + BATCH SHARING + RAFID ZIP)
+         ===================================================================== */}
+      {mainTab === 'office_log' && (
+        <div className="dv-stack">
+          {/* 4 KPI Summary Cards */}
+          <section className="dv-kpi-grid" aria-label="إحصاءات الزيارات وتجهيز رافد">
+            <div className="dv-kpi-card">
+              <span>إجمالي الزيارات</span>
+              <strong>{formatNumber(officeKpis.total)}</strong>
+            </div>
+            <div className="dv-kpi-card dv-kpi-card--amber">
+              <span>بانتظار الرفع لرافد</span>
+              <strong>{formatNumber(officeKpis.pending)}</strong>
+            </div>
+            <div className="dv-kpi-card dv-kpi-card--mint">
+              <span>تم الرفع في رافد ✓</span>
+              <strong>{formatNumber(officeKpis.uploaded)}</strong>
+            </div>
+            <div className="dv-kpi-card">
+              <span>إجمالي صور رافد الجاهزة</span>
+              <strong className="dv-kpi-accent">{formatNumber(officeKpis.readyPhotos)}</strong>
+            </div>
+          </section>
+
+          {/* Saved Visits Selector Strip */}
+          <section className="dv-card dv-visits-list-card" aria-label="سجل الزيارات الميدانية">
+            <div className="dv-visits-list-head">
+              <h2>سجل الزيارات الميدانية</h2>
+              <div className="dv-filter-pills" role="group" aria-label="تصفية الزيارات حسب حالة رافد">
+                {(
+                  [
+                    ['all', `الكل (${formatNumber(officeKpis.total)})`],
+                    ['pending', `بانتظار الرفع لرافد (${formatNumber(officeKpis.pending)})`],
+                    ['uploaded', `تم الرفع في رافد ✓ (${formatNumber(officeKpis.uploaded)})`],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    className={`dv-filter-pill${officeFilter === key ? ' is-active' : ''}`}
+                    aria-pressed={officeFilter === key}
+                    onClick={() => setOfficeFilter(key)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {filteredVisits.length === 0 ? (
+              <EmptyState title="لا توجد زيارات ميدانية مطابقة للتصفية الحالية">
+                <p>سجّل زيارة ميدانية جديدة أو غيّر حالة التصفية أعلاه.</p>
+                {canCreate && (
+                  <button
+                    type="button"
+                    className="dv-btn dv-btn--primary"
+                    onClick={() => setMainTab('new_visit')}
+                  >
+                    + تسجيل زيارة ميدانية جديدة
+                  </button>
+                )}
+              </EmptyState>
+            ) : (
+              <div className="dv-visits-strip">
+                {filteredVisits.map((entry) => {
+                  const isSel = activeOfficeEntry?.visit.id === entry.visit.id
+                  const rafidSecs = getRafidSections(entry.payload)
+                  const rafidCount = countRafidPhotos(entry.allAttachments, entry.payload.photoSections)
+                  const defectCount = countDefectPhotos(entry.allAttachments, entry.payload.photoSections)
+                  const isUploaded = entry.payload.rafidStatus === 'uploaded'
+
+                  return (
+                    <button
+                      key={entry.visit.id}
+                      type="button"
+                      className={`dv-visit-chip${isSel ? ' is-selected' : ''}`}
+                      onClick={() => setSelectedVisitId(entry.visit.id)}
+                    >
+                      <div className="dv-visit-chip-top">
+                        <strong>زيارة ميدانية — {formatSaudiSlashDate(entry.visit.occurredAt)}</strong>
+                        <span className={`dv-pill ${isUploaded ? 'dv-pill--mint' : 'dv-pill--amber'}`}>
+                          {isUploaded ? 'تم الرفع ✓' : 'بانتظار رافد'}
+                        </span>
+                      </div>
+                      <div className="dv-visit-chip-meta">
+                        <span>{entry.visit.createdByName}</span>
+                        <span>·</span>
+                        <span>
+                          {formatNumber(rafidSecs.length)} أقسام ({formatNumber(rafidCount)} صورة)
+                        </span>
+                        {defectCount > 0 && (
+                          <>
+                            <span>·</span>
+                            <span className="dv-meta-defect">
+                              {formatNumber(defectCount)} عيوب داخلية
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    </button>
+                  )
+                })}
               </div>
             )}
           </section>
 
-          {activeVisit && (
-            <section className="detail-panel field-stack" aria-labelledby="visit-items-title">
-              <div className="field-item-head">
-                <h2 id="visit-items-title">بنود المتابعة في هذه الزيارة ({formatNumber(activeVisit.observations.length)})</h2>
-                {hasItemDraft && <span className="status-pill status-pill--draft"><Icon name="clock" />مسودة بند محلية</span>}
-              </div>
-
-              {project.assigned && (
-                <form className="project-form inline-edit-form" onSubmit={saveNewItem}>
-                  <h3>إضافة بند متابعة جديد</h3>
-                  <label>
-                    <span className="label-head-row">
-                      <span>الأعمال التي تمت متابعتها</span>
-                      <span className={`char-counter${itemDraft.description.length > WORK_DESC_MAX * 0.9 ? ' char-counter--warn' : ''}`}>
-                        {itemDraft.description.length} / {WORK_DESC_MAX}
-                      </span>
-                    </span>
-                    <textarea
-                      required
-                      rows={2}
-                      maxLength={WORK_DESC_MAX}
-                      value={itemDraft.description}
-                      onChange={(e) => updateItemDraft({ description: e.target.value })}
-                      placeholder="اكتب البند أو العمل الذي تمت متابعته…"
-                    />
-                  </label>
-                  <div className="form-grid-2">
-                    <label>
-                      موقع العمل داخل المسجد (اختياري)
-                      <input
-                        maxLength={500}
-                        value={itemDraft.location}
-                        onChange={(e) => updateItemDraft({ location: e.target.value })}
-                        placeholder="مثال: المدخل الشمالي / السطح"
-                      />
-                    </label>
-                    <label>
-                      حالة الأعمال
-                      <select
-                        value={itemDraft.status}
-                        onChange={(e) => updateItemDraft({ status: e.target.value as ObservationStatus })}
+          {/* Active Visit Rafid Sorting & Export Workstation */}
+          {activeOfficeEntry && (
+            <>
+              <section className="dv-card dv-station-header" aria-label="محطة الفرز وتجهيز رافد">
+                <div className="dv-station-top">
+                  <div className="dv-station-title-wrap">
+                    <div className="dv-station-title-line">
+                      <h2>
+                        محطة الفرز وتجهيز رافد — زيارة ميدانية —{' '}
+                        {formatSaudiSlashDate(activeOfficeEntry.visit.occurredAt)}
+                      </h2>
+                      <span
+                        className={`dv-pill ${activeOfficeEntry.payload.rafidStatus === 'uploaded' ? 'dv-pill--mint' : 'dv-pill--amber'}`}
                       >
-                        {Object.entries(observationStatusLabels).map(([val, lbl]) => (
-                          <option key={val} value={val}>{lbl}</option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
-                  <div className="form-grid-2">
-                    <label>
-                      التصنيف (اختياري)
-                      <select
-                        value={itemDraft.categoryCode}
-                        onChange={(e) => updateItemDraft({ categoryCode: e.target.value })}
-                      >
-                        <option value="">بدون تصنيف</option>
-                        {categories.map((cat) => (
-                          <option key={cat.code} value={cat.code}>{cat.label}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
-                      <span className="label-head-row">
-                        <span>الملاحظات والمشكلات (اختيارية)</span>
-                        <span className="char-counter">{itemDraft.notes.length} / {NOTES_MAX}</span>
+                        {activeOfficeEntry.payload.rafidStatus === 'uploaded'
+                          ? 'تم الرفع في رافد ✓'
+                          : 'بانتظار الرفع لرافد'}
                       </span>
-                      <textarea
-                        rows={2}
-                        maxLength={NOTES_MAX}
-                        value={itemDraft.notes}
-                        onChange={(e) => updateItemDraft({ notes: e.target.value })}
-                      />
-                    </label>
-                  </div>
-
-                  <PendingPhotoPicker
-                    files={pendingItemFiles}
-                    onAdd={(added) => setPendingItemFiles((prev) => [...prev, ...added])}
-                    onRemove={(idx) => setPendingItemFiles((prev) => prev.filter((_, i) => i !== idx))}
-                    label="صور البند الجديد"
-                    disabled={savingItem}
-                  />
-
-                  {itemUploadProgress && <p className="success-banner" role="status">{itemUploadProgress}</p>}
-                  {itemError && <p role="alert">{itemError}</p>}
-                  <div className="form-actions">
-                    <button className="button-link" disabled={savingItem}>
-                      {savingItem ? (itemUploadProgress || 'جارٍ إضافة البند…') : 'إضافة البند للمتابعة'}
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              {activeVisit.observations.length > 0 ? (
-                <div className="field-stack">
-                  {activeVisit.observations.map((obs) => (
-                    <ObservationItemCard
-                      key={obs.id}
-                      item={obs}
-                      categories={categories}
-                      onChanged={onRefresh}
-                    />
-                  ))}
-                </div>
-              ) : (
-                <p className="view-description">لا توجد بنود مضافة لهذه الزيارة بعد.</p>
-              )}
-            </section>
-          )}
-        </>
-      )}
-
-      <section className="detail-panel field-stack" aria-labelledby="previous-followups-title">
-        <h2 id="previous-followups-title">المتابعات اليومية السابقة ({formatNumber(visits.length)})</h2>
-        {visits.length > 0 ? (
-          <div className="field-stack">
-            {visits.map((visit) => {
-              const photoCount = visit.attachments.length + visit.observations.reduce((sum, o) => sum + o.attachments.length, 0)
-              return (
-                <article key={visit.id} className="visit-card">
-                  <div className="visit-card-head">
-                    <div>
-                      <strong>{formatSaudiDateTime(visit.occurredAt)}</strong>
-                      <p className="field-label">المشرف: {visit.createdByName}</p>
                     </div>
-                    <div className="visit-counts">
-                      <span className="meta-chip">{formatNumber(visit.observations.length)} بنود</span>
-                      <span className="meta-chip">{formatNumber(photoCount)} صور</span>
-                    </div>
+                    <p className="dv-station-sub">
+                      المشرف: <strong>{activeOfficeEntry.visit.createdByName}</strong> · الوقت:{' '}
+                      <span dir="ltr">{formatSaudiShortTime(activeOfficeEntry.visit.occurredAt)}</span>
+                      {activeOfficeEntry.isLegacy ? ' · (زيارة محفوظة سابقًا — توافق عكسي)' : ''}
+                    </p>
                   </div>
-                  {visit.followUpActions && <p><strong>للمتابعة القادمة:</strong> {visit.followUpActions}</p>}
-                  {visit.notes && <p className="field-item-notes">{visit.notes}</p>}
-                  <div className="form-actions">
-                    <Link className="button-secondary compact-btn" to={`${base}/daily-followup/${encodeURIComponent(visit.id)}`}>
-                      {visit.canEdit ? 'استكمال / تعديل المتابعة' : 'عرض المتابعة'}
-                    </Link>
+
+                  <div className="dv-station-actions">
                     <button
                       type="button"
-                      className="button-secondary compact-btn"
-                      onClick={async () => {
-                        const ok = await copyTextToClipboard(formatVisitWhatsAppSummary(project, visit))
-                        if (ok) setVisitNotice('تم نسخ الملخص للواتساب')
+                      className="dv-btn dv-btn--primary"
+                      disabled={officeBusy}
+                      onClick={() => void handleDownloadZip()}
+                    >
+                      📦 تنزيل حزمة رافد (ZIP)
+                    </button>
+                    <button
+                      type="button"
+                      className="dv-btn dv-btn--amber"
+                      onClick={() => void handleCopyText()}
+                    >
+                      📋 نسخ نص رافد الجاهز
+                    </button>
+                    {activeOfficeEntry.visit.canEdit && (
+                      <button
+                        type="button"
+                        className={`dv-btn ${activeOfficeEntry.payload.rafidStatus === 'uploaded' ? 'dv-btn--outline' : 'dv-btn--mint-outline'}`}
+                        disabled={officeBusy}
+                        onClick={handleToggleRafidStatus}
+                      >
+                        {activeOfficeEntry.payload.rafidStatus === 'uploaded'
+                          ? 'إعادة لـ بانتظار الرفع'
+                          : 'اعتماد: تم الرفع في رافد ✓'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="dv-tip-bar">
+                  💡 <strong>لفرز الصور المشتركة (مثل اللياسة وألواح الطين):</strong> حدّد الصور المطلوبة ثم اضغط «🔗 مشاركة نسخة مع قسم آخر» — ستُدرج تلقائيًا داخل المجلدين عند تنزيل ملف الـ ZIP دون إعادة رفع.
+                </div>
+
+                {/* Section Filter Pills + Add Sorting Section */}
+                <div className="dv-station-sections-bar">
+                  <button
+                    type="button"
+                    className={`dv-sec-filter-pill${officeSectionFilter === 'all' ? ' is-active' : ''}`}
+                    onClick={() => setOfficeSectionFilter('all')}
+                  >
+                    كل أقسام رافد ({formatNumber(getRafidSections(activeOfficeEntry.payload).length)})
+                  </button>
+                  {getRafidSections(activeOfficeEntry.payload).map((sec) => {
+                    const cnt = getAttachmentsForSection(
+                      sec.id,
+                      activeOfficeEntry.allAttachments,
+                      activeOfficeEntry.payload.photoSections,
+                    ).length
+                    return (
+                      <button
+                        key={sec.id}
+                        type="button"
+                        className={`dv-sec-filter-pill${officeSectionFilter === sec.id ? ' is-active' : ''}`}
+                        onClick={() => setOfficeSectionFilter(sec.id)}
+                      >
+                        {sec.label} ({formatNumber(cnt)})
+                      </button>
+                    )
+                  })}
+                  {activeOfficeEntry.visit.canEdit && (
+                    <button
+                      type="button"
+                      className="dv-sec-filter-pill dv-sec-filter-pill--add"
+                      onClick={() => {
+                        setCustomSectionName('')
+                        setCustomSectionMode('office_visit')
                       }}
                     >
-                      <Icon name="copy" />
-                      <span>نسخ للواتساب</span>
+                      + إظهار/إضافة قسم للفرز
                     </button>
+                  )}
+                </div>
+
+                {/* Batch Selection Action Bar */}
+                {selectedPhotoIds.length > 0 && activeOfficeEntry.visit.canEdit && (
+                  <div className="dv-batch-share-bar">
+                    <span>
+                      تم تحديد <strong>{formatNumber(selectedPhotoIds.length)}</strong>{' '}
+                      {selectedPhotoIds.length === 1 ? 'صورة' : 'صور'}
+                    </span>
+                    <div className="dv-batch-share-btns">
+                      <button
+                        type="button"
+                        className="dv-btn dv-btn--primary dv-btn--sm"
+                        onClick={() => {
+                          setShareTargetIds([])
+                          setShowShareModal(true)
+                        }}
+                      >
+                        🔗 مشاركة نسخة مع قسم آخر
+                      </button>
+                      <button
+                        type="button"
+                        className="dv-btn dv-btn--outline dv-btn--sm"
+                        onClick={() => setSelectedPhotoIds([])}
+                      >
+                        إلغاء التحديد
+                      </button>
+                    </div>
                   </div>
-                </article>
-              )
-            })}
+                )}
+
+                {zipProgress && <p className="dv-status-info" role="status">{zipProgress}</p>}
+                {officeError && <p className="field-error" role="alert">{officeError}</p>}
+              </section>
+
+              {/* Rafid Sections Cards */}
+              {getRafidSections(activeOfficeEntry.payload)
+                .filter((s) => officeSectionFilter === 'all' || s.id === officeSectionFilter)
+                .map((sec) => {
+                  const secPhotos = getAttachmentsForSection(
+                    sec.id,
+                    activeOfficeEntry.allAttachments,
+                    activeOfficeEntry.payload.photoSections,
+                  )
+                  const currentText =
+                    editingNotesMap[sec.id] ??
+                    formatDatedSectionText(sec, activeOfficeEntry.visit.occurredAt)
+
+                  return (
+                    <section key={sec.id} className="dv-card dv-office-sec-card">
+                      <div className="dv-office-sec-head">
+                        <div className="dv-office-sec-title">
+                          <span aria-hidden="true">📁</span>
+                          <h3>{sec.label}</h3>
+                          <span className="dv-pill dv-pill--neutral">
+                            {formatNumber(secPhotos.length)} صور
+                          </span>
+                        </div>
+                        <div className="dv-office-sec-actions">
+                          <button
+                            type="button"
+                            className="dv-btn dv-btn--subtle dv-btn--sm"
+                            disabled={officeBusy}
+                            onClick={() => void handleDownloadZip(sec.id)}
+                          >
+                            📦 ZIP القسم
+                          </button>
+                          <button
+                            type="button"
+                            className="dv-btn dv-btn--amber dv-btn--sm"
+                            onClick={() => void handleCopyText(sec.id)}
+                          >
+                            📋 نسخ نص هذا القسم
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="dv-office-note-wrap">
+                        <div className="dv-office-note-head">
+                          <label htmlFor={`office-note-${sec.id}`}>
+                            نص التقرير لهذا القسم (قابل للتنقيح قبل النسخ):
+                          </label>
+                          {activeOfficeEntry.visit.canEdit && (
+                            <button
+                              type="button"
+                              className="dv-link-save-btn"
+                              disabled={officeBusy}
+                              onClick={() => handleSaveSectionNote(sec.id)}
+                            >
+                              حفظ التنقيح
+                            </button>
+                          )}
+                        </div>
+                        <textarea
+                          id={`office-note-${sec.id}`}
+                          rows={2}
+                          className="dv-note-textarea"
+                          disabled={!activeOfficeEntry.visit.canEdit}
+                          value={currentText}
+                          onChange={(e) =>
+                            setEditingNotesMap((prev) => ({ ...prev, [sec.id]: e.target.value }))
+                          }
+                          onBlur={() => handleSaveSectionNote(sec.id)}
+                        />
+                      </div>
+
+                      {secPhotos.length > 0 ? (
+                        <div className="dv-office-photo-grid">
+                          {secPhotos.map((item, idx) => {
+                            const att = item.attachment
+                            const isChecked = selectedPhotoIds.includes(att.id)
+                            const numLabel = `#${String(idx + 1).padStart(2, '0')}`
+                            const fileLabel = `${sec.label}_${String(idx + 1).padStart(2, '0')}.jpg`
+                            const imgUrl = `/api/attachments/${encodeURIComponent(att.id)}/content`
+
+                            return (
+                              <div
+                                key={`${sec.id}:${att.id}`}
+                                className={`dv-office-photo-card${isChecked ? ' is-checked' : ''}`}
+                              >
+                                <div className="dv-office-photo-frame">
+                                  {activeOfficeEntry.visit.canEdit && (
+                                    <label className="dv-photo-check-wrap" title="تحديد للمشاركة">
+                                      <input
+                                        type="checkbox"
+                                        checked={isChecked}
+                                        onChange={() => toggleSelectPhoto(att.id)}
+                                      />
+                                    </label>
+                                  )}
+                                  {item.isShared && (
+                                    <span className="dv-shared-badge">🔗 مشتركة</span>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className="dv-office-photo-imgbtn"
+                                    onClick={() =>
+                                      setLightbox({ url: imgUrl, title: fileLabel, badge: numLabel })
+                                    }
+                                  >
+                                    <img src={imgUrl} alt={fileLabel} loading="lazy" />
+                                  </button>
+                                  <span className="dv-thumb-num">{numLabel}</span>
+                                </div>
+                                <div className="dv-office-photo-foot">
+                                  <span className="dv-photo-filename" title={fileLabel}>
+                                    {fileLabel}
+                                  </span>
+                                  {item.isShared && !item.isOriginHere && activeOfficeEntry.visit.canEdit && (
+                                    <button
+                                      type="button"
+                                      className="dv-unshare-btn"
+                                      disabled={officeBusy}
+                                      onClick={() => handleUnsharePhoto(att.id, sec.id, sec.label)}
+                                      title="إزالة الصورة المشتركة من هذا القسم فقط دون حذفها من قسمها الأصلي"
+                                    >
+                                      × إزالة من القسم
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      ) : (
+                        <p className="dv-empty-sec-hint">
+                          لا توجد صور في هذا القسم بعد — حدّد صورًا من قسم آخر واضغط «🔗 مشاركة نسخة مع قسم آخر».
+                        </p>
+                      )}
+                    </section>
+                  )
+                })}
+
+              {/* Dedicated Internal Contractor Defects & Follow-Up Card (Excluded from Rafid) */}
+              {(() => {
+                const defects = activeOfficeEntry.payload.contractorDefects
+                const defectPhotos = getAttachmentsForSection(
+                  CONTRACTOR_DEFECTS_SECTION_ID,
+                  activeOfficeEntry.allAttachments,
+                  activeOfficeEntry.payload.photoSections,
+                )
+                const hasInternalContent =
+                  Boolean(activeOfficeEntry.payload.internalFollowUpNote.trim()) ||
+                  Boolean(defects.notes.trim()) ||
+                  defectPhotos.length > 0
+
+                if (!hasInternalContent) return null
+
+                return (
+                  <section
+                    className="dv-card dv-internal-card"
+                    aria-label="عيوب المقاول وملاحظات داخلية مستبعدة من رافد"
+                  >
+                    <div className="dv-internal-head">
+                      <h3>⚠️ عيوب المقاول وملاحظات داخلية (مستبعدة تلقائيًا من رافد)</h3>
+                      <span className="dv-pill dv-pill--danger">داخلي للفريق الهندسي فقط</span>
+                    </div>
+
+                    {activeOfficeEntry.payload.internalFollowUpNote.trim() && (
+                      <div className="dv-internal-box">
+                        <strong>متابعة الزيارة القادمة:</strong>{' '}
+                        <span>{activeOfficeEntry.payload.internalFollowUpNote}</span>
+                      </div>
+                    )}
+
+                    {(defects.notes.trim() || defectPhotos.length > 0) && (
+                      <div className="dv-internal-box">
+                        <strong className="dv-internal-defect-label">ملاحظات عيوب المقاول:</strong>
+                        {defects.notes.trim() && (
+                          <p className="dv-internal-note-text">
+                            {defects.notes} (بتاريخ {formatSaudiSlashDate(activeOfficeEntry.visit.occurredAt)})
+                          </p>
+                        )}
+                        {defectPhotos.length > 0 && (
+                          <div className="dv-thumb-grid" style={{ marginTop: 10 }}>
+                            {defectPhotos.map((item, idx) => {
+                              const imgUrl = `/api/attachments/${encodeURIComponent(item.attachment.id)}/content`
+                              return (
+                                <div key={item.attachment.id} className="dv-thumb-item">
+                                  <button
+                                    type="button"
+                                    className="dv-thumb-preview-btn"
+                                    onClick={() =>
+                                      setLightbox({
+                                        url: imgUrl,
+                                        title: `عيب مقاول داخلي #${idx + 1}`,
+                                        badge: `داخلي #${idx + 1}`,
+                                      })
+                                    }
+                                  >
+                                    <img src={imgUrl} alt={`عيب داخلي ${idx + 1}`} loading="lazy" />
+                                    <span className="dv-thumb-num">#{String(idx + 1).padStart(2, '0')}</span>
+                                  </button>
+                                </div>
+                              )
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </section>
+                )
+              })()}
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Modal 1: Add Custom / Sorting Section */}
+      {customSectionMode !== 'none' && (
+        <div
+          className="fe-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="dv-custom-sec-title"
+          onClick={() => setCustomSectionMode('none')}
+        >
+          <div className="fe-modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="fe-modal-head">
+              <h2 id="dv-custom-sec-title">
+                {customSectionMode === 'office_visit' ? 'إظهار أو إضافة قسم للفرز' : 'إضافة قسم مخصص'}
+              </h2>
+              <button
+                type="button"
+                className="fe-modal-close"
+                aria-label="إغلاق"
+                onClick={() => setCustomSectionMode('none')}
+              >
+                ×
+              </button>
+            </div>
+
+            {customSectionMode === 'office_visit' && activeOfficeEntry && (
+              <div className="dv-preset-pick-wrap">
+                <p className="fe-modal-desc">أقسام جاهزة غير ظاهرة في هذه الزيارة:</p>
+                <div className="dv-quick-phrases">
+                  {DEFAULT_STICKY_SECTIONS.filter(
+                    (p) =>
+                      !p.isInternal &&
+                      !activeOfficeEntry.payload.sections.some((s) => s.id === p.id),
+                  ).map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className="dv-phrase-btn"
+                      onClick={() => handleAddPresetSortingSection(p.id, p.label)}
+                    >
+                      + {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <label className="fe-field">
+              <span>أو اكتب اسم قسم جديد</span>
+              <input
+                type="text"
+                maxLength={60}
+                placeholder="مثال: أعمال القبة أو التكييف المركزي"
+                value={customSectionName}
+                onChange={(e) => setCustomSectionName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    handleConfirmAddCustomSection()
+                  }
+                }}
+              />
+            </label>
+
+            <div className="fe-modal-actions">
+              <button
+                type="button"
+                className="dv-btn dv-btn--primary"
+                disabled={!customSectionName.trim()}
+                onClick={handleConfirmAddCustomSection}
+              >
+                إضافة القسم
+              </button>
+              <button
+                type="button"
+                className="dv-btn dv-btn--outline"
+                onClick={() => setCustomSectionMode('none')}
+              >
+                إلغاء
+              </button>
+            </div>
           </div>
-        ) : (
-          <EmptyState title="لا توجد متابعات يومية مسجلة بعد">
-            <p>ابدأ بتسجيل أول متابعة يومية من النموذج أعلاه.</p>
-          </EmptyState>
-        )}
-      </section>
+        </div>
+      )}
+
+      {/* Modal 2: Share Selected Photos with Additional Sections */}
+      {showShareModal && activeOfficeEntry && (
+        <div
+          className="fe-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="dv-share-title"
+          onClick={() => setShowShareModal(false)}
+        >
+          <div className="fe-modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="fe-modal-head">
+              <h2 id="dv-share-title">
+                🔗 مشاركة {formatNumber(selectedPhotoIds.length)}{' '}
+                {selectedPhotoIds.length === 1 ? 'صورة' : 'صور'} مع قسم آخر
+              </h2>
+              <button
+                type="button"
+                className="fe-modal-close"
+                aria-label="إغلاق"
+                onClick={() => setShowShareModal(false)}
+              >
+                ×
+              </button>
+            </div>
+            <p className="fe-modal-desc">
+              اختر القسم أو الأقسام الإضافية (مثل «ألواح الطين» أو «اللياسة»). ستظهر الصور تلقائيًا بشارة «مشتركة» وتُنسخ في مجلد كل قسم داخل ملف الـ ZIP دون إعادة رفع.
+            </p>
+            <div className="dv-share-targets-list">
+              {[
+                ...getRafidSections(activeOfficeEntry.payload),
+                ...DEFAULT_STICKY_SECTIONS.filter(
+                  (p) =>
+                    !p.isInternal &&
+                    !activeOfficeEntry.payload.sections.some((s) => s.id === p.id),
+                ).map((p) => ({ id: p.id, label: p.label })),
+              ].map((sec) => {
+                const checked = shareTargetIds.includes(sec.id)
+                return (
+                  <label key={sec.id} className={`dv-share-target-row${checked ? ' is-checked' : ''}`}>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() =>
+                        setShareTargetIds((prev) =>
+                          prev.includes(sec.id)
+                            ? prev.filter((id) => id !== sec.id)
+                            : [...prev, sec.id],
+                        )
+                      }
+                    />
+                    <span>📁 {sec.label}</span>
+                  </label>
+                )
+              })}
+            </div>
+            <div className="fe-modal-actions">
+              <button
+                type="button"
+                className="dv-btn dv-btn--primary"
+                disabled={shareTargetIds.length === 0 || officeBusy}
+                onClick={handleConfirmSharePhotos}
+              >
+                حفظ المشاركة الآن
+              </button>
+              <button
+                type="button"
+                className="dv-btn dv-btn--outline"
+                onClick={() => setShowShareModal(false)}
+              >
+                إلغاء
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Lightbox Modal */}
+      {lightbox && (
+        <div
+          className="fe-lightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label={lightbox.title}
+          onClick={() => setLightbox(null)}
+        >
+          <div className="fe-lightbox-inner" onClick={(e) => e.stopPropagation()}>
+            <div className="fe-lightbox-head">
+              <div className="fe-lightbox-badges">
+                <span className="pdf-photo-badge-num">{lightbox.badge}</span>
+                <strong>{lightbox.title}</strong>
+              </div>
+              <button
+                type="button"
+                className="dv-btn dv-btn--subtle dv-btn--sm"
+                onClick={() => setLightbox(null)}
+              >
+                إغلاق ×
+              </button>
+            </div>
+            <img src={lightbox.url} alt={lightbox.title} />
+          </div>
+        </div>
+      )}
+
+      {/* Toast Notification */}
+      {toastMsg && (
+        <div className="dv-toast" role="status" aria-live="polite">
+          {toastMsg}
+        </div>
+      )}
     </div>
   )
 }

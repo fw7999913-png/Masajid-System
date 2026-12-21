@@ -1,4 +1,5 @@
 import type {
+  V17BatchRecord,
   V17FormItem,
   V17FormPayload,
   V17FormTemplate,
@@ -8,7 +9,8 @@ import type { ProjectRecord } from '../../../../shared/projects'
 import { Icon } from '../../../shared/components/Icon'
 import { formatNumber } from '../../../shared/lib/formatNumber'
 import {
-  computeLiveProgress,
+  computeBatchProgress,
+  formatSlashDate,
   formatWeightPercent,
   getMultiDaySummary,
   type IndexedPdfPhoto,
@@ -43,13 +45,12 @@ function PdfSubfieldsTable({
   if (cols.length === 0) return null
   const values = data?.subfields ?? {}
 
-  // Variant A: subRows matrix (e.g., F02 #13 اختبار هبوط الميدة: الميدة/الأعمدة/السقف × خلاط 1..4)
   if (item.subRows && item.subRows.length > 0) {
     return (
       <table className="pdf-subtable">
         <thead>
           <tr>
-            <th>العنصر</th>
+            <th className="pdf-subtable-rowhead">العنصر</th>
             {cols.map((col, ci) => (
               <th key={ci}>{col}</th>
             ))}
@@ -70,7 +71,6 @@ function PdfSubfieldsTable({
     )
   }
 
-  // Variant B: multi-row entry table (e.g., F02 #1 أبعاد البيارة entryRows=2, F03 #1 entryRows=3)
   if (item.entryRows && item.entryRows > 0) {
     return (
       <table className="pdf-subtable">
@@ -100,7 +100,6 @@ function PdfSubfieldsTable({
     )
   }
 
-  // Variant C: single-row labeled columns (e.g., F02 #14..17, F01 #3, F04 #11..14)
   return (
     <table className="pdf-subtable">
       <thead>
@@ -126,6 +125,8 @@ export function FormOfficialPdfView({
   project,
   form,
   v17,
+  activeBatch,
+  isMultiBatchMode,
   stageStartDate,
   stageEndDate,
   generalNotes,
@@ -137,6 +138,8 @@ export function FormOfficialPdfView({
   project: ProjectRecord
   form: V17FormTemplate
   v17: V17FormPayload
+  activeBatch: V17BatchRecord
+  isMultiBatchMode: boolean
   stageStartDate: string
   stageEndDate: string
   generalNotes: string
@@ -145,16 +148,24 @@ export function FormOfficialPdfView({
   photoDensity: 12 | 16
   blankMode: boolean
 }) {
-  const progress = computeLiveProgress(form, v17)
+  const progress = computeBatchProgress(form, activeBatch)
   const photoPages = blankMode ? [] : chunkArray(allPhotos, photoDensity)
   const totalPagesEstimate = 1 + photoPages.length
   const projectCode = v17.projectCode?.trim() || `MSJ-${project.id.slice(0, 6).toUpperCase()}`
-  const supervisorDisplay = v17.supervisorName?.trim() || project.supervisors[0]?.name || '—'
+  const supervisorDisplay =
+    activeBatch.supervisorName?.trim() ||
+    v17.supervisorName?.trim() ||
+    project.supervisors[0]?.name ||
+    '—'
   const managerDisplay = v17.managerName?.trim() || ''
+  const batchDate = activeBatch.date || v17.visitDate || ''
+  const batchItems = activeBatch.items ?? v17.items ?? {}
+  const batchMatrices = activeBatch.matrices ?? v17.matrices ?? {}
+  const batchFixedNotes = activeBatch.fixedNotesChecked ?? v17.fixedNotesChecked ?? []
 
   return (
     <div className="pdf-workspace" dir="rtl">
-      {/* Main Official A4 Document Sheet */}
+      {/* Main Official A4 Document Sheet (Active Batch Only) */}
       <article className="pdf-sheet pdf-sheet--main" aria-label={`معاينة PDF الرسمية — ${form.code}`}>
         {/* Emerald Official Header Banner */}
         <header className="pdf-banner">
@@ -168,6 +179,12 @@ export function FormOfficialPdfView({
                 <span className="pdf-banner-code" dir="ltr">{form.code}</span>
                 <h2 className="pdf-banner-title">{form.title}</h2>
               </div>
+              {isMultiBatchMode && (
+                <p className="pdf-banner-batch">
+                  {activeBatch.name}
+                  {activeBatch.description ? ` (${activeBatch.description})` : ''}
+                </p>
+              )}
             </div>
           </div>
           <div className="pdf-banner-left">
@@ -178,8 +195,8 @@ export function FormOfficialPdfView({
           </div>
         </header>
 
-        {/* Project Metadata Grid */}
-        <section className="pdf-meta-grid" aria-label="بيانات المشروع والزيارة">
+        {/* Project & Active Batch Metadata Grid */}
+        <section className="pdf-meta-grid" aria-label="بيانات المشروع والدفعة">
           <div className="pdf-meta-cell">
             <span className="pdf-meta-label">اسم المسجد</span>
             <strong className="pdf-meta-value">
@@ -193,31 +210,39 @@ export function FormOfficialPdfView({
           </div>
           <div className="pdf-meta-cell">
             <span className="pdf-meta-label">
-              {form.hasStageNumberField ? 'المرحلة رقم' : 'المرحلة الإنشائية'}
+              {isMultiBatchMode
+                ? 'الدفعة / الصبّة'
+                : form.hasStageNumberField
+                  ? 'المرحلة رقم'
+                  : 'المرحلة الإنشائية'}
             </span>
             <strong className="pdf-meta-value">
-              {form.hasStageNumberField
-                ? (blankMode ? '______' : (v17.stageNumber?.trim() || '1'))
-                : `${formatNumber(form.portalStage)}. ${form.portalStageName}`}
+              {isMultiBatchMode
+                ? blankMode
+                  ? '____________'
+                  : `${activeBatch.name}${activeBatch.description ? ` (${activeBatch.description})` : ''}`
+                : form.hasStageNumberField
+                  ? (blankMode ? '______' : (v17.stageNumber?.trim() || '1'))
+                  : `${formatNumber(form.portalStage)}. ${form.portalStageName}`}
             </strong>
           </div>
           <div className="pdf-meta-cell">
-            <span className="pdf-meta-label">تاريخ الزيارة</span>
+            <span className="pdf-meta-label">{isMultiBatchMode ? 'تاريخ الصب / التنفيذ' : 'تاريخ الزيارة'}</span>
             <strong className="pdf-meta-value" dir="ltr">
-              {blankMode ? '____-__-__' : (v17.visitDate || '—')}
+              {blankMode ? '____/__/__' : (batchDate ? formatSlashDate(batchDate) : '—')}
             </strong>
           </div>
 
           <div className="pdf-meta-cell">
             <span className="pdf-meta-label">بداية المرحلة</span>
             <strong className="pdf-meta-value" dir="ltr">
-              {blankMode ? '____-__-__' : (stageStartDate || '—')}
+              {blankMode ? '____/__/__' : (stageStartDate ? formatSlashDate(stageStartDate) : '—')}
             </strong>
           </div>
           <div className="pdf-meta-cell">
             <span className="pdf-meta-label">نهاية المرحلة</span>
             <strong className="pdf-meta-value" dir="ltr">
-              {blankMode ? '____-__-__' : (stageEndDate || '—')}
+              {blankMode ? '____/__/__' : (stageEndDate ? formatSlashDate(stageEndDate) : '—')}
             </strong>
           </div>
           <div className="pdf-meta-cell">
@@ -227,7 +252,9 @@ export function FormOfficialPdfView({
             </strong>
           </div>
           <div className="pdf-meta-cell">
-            <span className="pdf-meta-label">نسبة الإنجاز</span>
+            <span className="pdf-meta-label">
+              {isMultiBatchMode ? 'إنجاز الدفعة' : 'نسبة الإنجاز'}
+            </span>
             <strong className="pdf-meta-value pdf-meta-value--accent">
               {blankMode
                 ? `___ / ${formatNumber(progress.totalItems)} ${form.layout === 'zone_matrix' ? 'منطقة' : 'بند'}`
@@ -246,7 +273,7 @@ export function FormOfficialPdfView({
         {form.layout === 'zone_matrix' ? (
           <div className="pdf-matrices-stack">
             {(form.matrices ?? []).map((matrix) => {
-              const cells = v17.matrices?.[String(matrix.matrixIndex)]?.cells ?? {}
+              const cells = batchMatrices[String(matrix.matrixIndex)]?.cells ?? {}
               return (
                 <section key={matrix.matrixIndex} className="pdf-matrix-block">
                   <div className="pdf-matrix-title">
@@ -304,7 +331,7 @@ export function FormOfficialPdfView({
                 <h3>ملاحظات تنفيذية ثابتة</h3>
                 <ul>
                   {form.fixedNotes.map((note, idx) => {
-                    const checked = !blankMode && Boolean(v17.fixedNotesChecked?.[idx])
+                    const checked = !blankMode && Boolean(batchFixedNotes[idx])
                     return (
                       <li key={idx}>
                         <span className={`pdf-checkbox pdf-checkbox--sm${checked ? ' is-checked' : ''}`}>
@@ -335,7 +362,7 @@ export function FormOfficialPdfView({
                     key={sIdx}
                     sectionTitle={section.title}
                     items={section.items}
-                    v17={v17}
+                    itemsMap={batchItems}
                     byItemNumber={byItemNumber}
                     blankMode={blankMode}
                   />
@@ -345,10 +372,10 @@ export function FormOfficialPdfView({
           </div>
         )}
 
-        {/* General Notes (if any) */}
+        {/* General Notes */}
         {!blankMode && generalNotes.trim() && (
           <section className="pdf-general-notes">
-            <strong>ملاحظات عامة على الاستمارة:</strong>
+            <strong>ملاحظات عامة {isMultiBatchMode ? `(${activeBatch.name})` : 'على الاستمارة'}:</strong>
             <p>{generalNotes}</p>
           </section>
         )}
@@ -363,7 +390,7 @@ export function FormOfficialPdfView({
             <div className="pdf-signature-line" />
             <div className="pdf-signature-foot">
               <span>التوقيع</span>
-              <span dir="ltr">التاريخ: {blankMode ? '____ / __ / 2026' : (v17.visitDate || '____ / __ / 2026')}</span>
+              <span dir="ltr">التاريخ: {blankMode ? '____ / __ / 2026' : (batchDate ? formatSlashDate(batchDate) : '____ / __ / 2026')}</span>
             </div>
           </div>
 
@@ -381,7 +408,7 @@ export function FormOfficialPdfView({
         </footer>
       </article>
 
-      {/* Compact Photo Appendix Pages (12 photos 3×4 OR 16 photos 4×4 per A4 sheet) */}
+      {/* Compact Photo Appendix Pages (Active Batch Photos Only — 12 or 16 per A4 sheet) */}
       {photoPages.map((pagePhotos, pageIdx) => {
         const pageNumber = pageIdx + 2
         return (
@@ -393,7 +420,10 @@ export function FormOfficialPdfView({
             <header className="pdf-appendix-head">
               <div className="pdf-appendix-head-right">
                 <span className="pdf-appendix-code" dir="ltr">{form.code}</span>
-                <h3>ملحق التوثيق المصوّر المضغوط</h3>
+                <h3>
+                  ملحق التوثيق المصوّر المضغوط
+                  {isMultiBatchMode ? ` — ${activeBatch.name}` : ''}
+                </h3>
               </div>
               <div className="pdf-appendix-head-left">
                 <span className="pdf-appendix-density-pill">
@@ -423,7 +453,7 @@ export function FormOfficialPdfView({
                   </div>
                   <figcaption className="pdf-photo-caption">
                     <strong>{photo.caption}</strong>
-                    <span dir="ltr">{photo.dateLabel}</span>
+                    <span dir="ltr">{formatSlashDate(photo.dateLabel)}</span>
                   </figcaption>
                 </figure>
               ))}
@@ -438,13 +468,13 @@ export function FormOfficialPdfView({
 function PdfSectionRows({
   sectionTitle,
   items,
-  v17,
+  itemsMap,
   byItemNumber,
   blankMode,
 }: {
   sectionTitle: string
   items: readonly V17FormItem[]
-  v17: V17FormPayload
+  itemsMap: Readonly<Record<string, V17ItemData>>
   byItemNumber: ReadonlyMap<number, IndexedPdfPhoto[]>
   blankMode: boolean
 }) {
@@ -454,7 +484,7 @@ function PdfSectionRows({
         <td colSpan={4}>{sectionTitle}</td>
       </tr>
       {items.map((item) => {
-        const data = v17.items?.[String(item.number)]
+        const data = itemsMap[String(item.number)]
         const checked = !blankMode && Boolean(data?.checked)
         const noteText = blankMode ? '' : (data?.note?.trim() ?? '')
         const photos = blankMode ? [] : (byItemNumber.get(item.number) ?? [])

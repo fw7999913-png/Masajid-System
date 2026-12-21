@@ -20,7 +20,7 @@ import {
   type StageFilterValue,
 } from '../domain/v17FormState'
 
-type CardStatusFilter = 'all' | 'not_started' | 'draft' | 'completed'
+type CardStatusFilter = 'all' | 'multi_batch' | 'draft' | 'completed' | 'not_started'
 
 export function FormsCatalogPage({
   project,
@@ -67,18 +67,20 @@ export function FormsCatalogPage({
     [catalog.templates],
   )
 
-  // Map latest submission + counts per templateId
+  // Map latest submission + batch metrics per templateId
   const templateActivity = useMemo(() => {
     const map = new Map<
       string,
       {
         latestId: string
         latestStatus: 'draft' | 'completed'
-        completedCount: number
-        draftCount: number
         totalCount: number
         completedItems: number
         totalItems: number
+        totalBatches: number
+        completedBatches: number
+        itemClosed: boolean
+        activeBatchName: string
         updatedAt: string
         attachmentCount: number
         canEdit: boolean
@@ -87,14 +89,20 @@ export function FormsCatalogPage({
     for (const sub of catalog.submissions) {
       const existing = map.get(sub.templateId)
       if (!existing) {
+        const totalBatches = sub.totalBatches ?? 1
+        const completedBatches = sub.completedBatches ?? (sub.status === 'completed' ? 1 : 0)
+        const itemClosed =
+          typeof sub.itemClosed === 'boolean' ? sub.itemClosed : sub.status === 'completed'
         map.set(sub.templateId, {
           latestId: sub.id,
           latestStatus: sub.status,
-          completedCount: sub.status === 'completed' ? 1 : 0,
-          draftCount: sub.status === 'draft' ? 1 : 0,
           totalCount: 1,
           completedItems: sub.completedItemsCount ?? 0,
           totalItems: sub.totalItemsCount ?? 0,
+          totalBatches,
+          completedBatches,
+          itemClosed,
+          activeBatchName: sub.activeBatchName ?? 'الدفعة 1',
           updatedAt: sub.updatedAt,
           attachmentCount: sub.attachmentCount,
           canEdit: sub.canEdit,
@@ -102,43 +110,57 @@ export function FormsCatalogPage({
       } else {
         existing.totalCount += 1
         existing.attachmentCount += sub.attachmentCount
-        if (sub.status === 'completed') existing.completedCount += 1
-        else existing.draftCount += 1
       }
     }
     return map
   }, [catalog.submissions])
 
-  // Compute overall KPIs (completed forms, drafts, earned engineering weight out of 100%)
+  function getCardState(item: ResolvedTemplateSummary) {
+    const act = templateActivity.get(item.template.id)
+    const isMultiBatch = item.defaultMultiBatch || (act ? act.totalBatches > 1 : false)
+    let statusKey: 'not_started' | 'draft' | 'completed' = 'not_started'
+
+    if (act && act.totalCount > 0) {
+      if (isMultiBatch) {
+        // Multi-batch form counts as fully completed ONLY when the item is explicitly closed
+        statusKey = act.itemClosed ? 'completed' : 'draft'
+      } else {
+        // Single-batch regular form counts immediately when approved/completed
+        statusKey = act.itemClosed || act.latestStatus === 'completed' ? 'completed' : 'draft'
+      }
+    }
+    return { act, isMultiBatch, statusKey }
+  }
+
+  // Compute overall KPIs (matching reference design: Completed, In-Progress, Multi-Batch, Total Weight)
   const overview = useMemo(() => {
     let completedTemplates = 0
-    let draftTemplates = 0
+    let inProgressTemplates = 0
+    let multiBatchTemplates = 0
     let earnedWeight = 0
-    let totalPhotos = 0
 
     for (const item of resolvedTemplates) {
       if (item.template.hiddenInProject) continue
-      const act = templateActivity.get(item.template.id)
-      if (!act) continue
-      totalPhotos += act.attachmentCount
-      if (act.completedCount > 0) {
+      const { isMultiBatch, statusKey } = getCardState(item)
+      if (isMultiBatch) multiBatchTemplates += 1
+      if (statusKey === 'completed') {
         completedTemplates += 1
         earnedWeight += item.weight
-      } else if (act.draftCount > 0) {
-        draftTemplates += 1
-        const ratio = act.totalItems > 0 ? act.completedItems / act.totalItems : 0.35
-        earnedWeight += item.weight * Math.max(0, Math.min(1, ratio))
+      } else if (statusKey === 'draft') {
+        inProgressTemplates += 1
       }
     }
 
     const totalVisible = resolvedTemplates.filter((t) => !t.template.hiddenInProject).length
+    const roundedWeight = Math.min(V17_TOTAL_WEIGHT, Math.round(earnedWeight * 10) / 10)
     return {
       totalVisible,
       completedTemplates,
-      draftTemplates,
-      earnedWeight: Math.min(V17_TOTAL_WEIGHT, Math.round(earnedWeight * 10) / 10),
-      totalPhotos,
+      inProgressTemplates,
+      multiBatchTemplates,
+      earnedWeight: roundedWeight,
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resolvedTemplates, templateActivity])
 
   const stageFiltered = useMemo(
@@ -149,15 +171,11 @@ export function FormsCatalogPage({
   const visibleTemplates = useMemo(() => {
     if (statusFilter === 'all') return stageFiltered
     return stageFiltered.filter((item) => {
-      const act = templateActivity.get(item.template.id)
-      const cardStatus: Exclude<CardStatusFilter, 'all'> =
-        !act || act.totalCount === 0
-          ? 'not_started'
-          : act.completedCount > 0
-            ? 'completed'
-            : 'draft'
-      return cardStatus === statusFilter
+      const { isMultiBatch, statusKey } = getCardState(item)
+      if (statusFilter === 'multi_batch') return isMultiBatch
+      return statusKey === statusFilter
     })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stageFiltered, statusFilter, templateActivity])
 
   function selectStage(next: StageFilterValue) {
@@ -209,38 +227,87 @@ export function FormsCatalogPage({
 
   return (
     <div className="fc-page">
-      {/* Header & Weighted Progress Strip */}
+      {/* Header & 4-KPI Weighted Progress Card */}
       <header className="fc-header-card">
-        <div className="fc-header-main">
+        <div className="fc-header-top-row">
           <div>
-            <p className="fc-eyebrow">{project.mosqueName || project.name} · دليل الاستمارات الهندسية الموزون</p>
-            <h1 className="fc-title">فهرس الاستمارات الهندسية ({formatNumber(catalog.templates.length)})</h1>
-            <p className="fc-subtitle">
-              الاستمارات الـ 41 المعتمدة بمحتواها الحرفي وأوزانها الهندسية (المجموع {formatWeightPercent(V17_TOTAL_WEIGHT)}) مقسّمة على المراحل الإنشائية الست.
-            </p>
+            <p className="fc-eyebrow">المشروع النشط • نظام الأوزان الهندسية (V17)</p>
+            <h1 className="fc-title">
+              {project.mosqueName || project.name} — فهرس الاستمارات الهندسية ({formatNumber(catalog.templates.length)})
+            </h1>
           </div>
-          <div className="fc-kpi-strip" aria-label="ملخص إنجاز الاستمارات">
-            <div className="fc-kpi-box fc-kpi-box--accent">
-              <span className="fc-kpi-label">الإنجاز الموزون</span>
-              <strong className="fc-kpi-value">{formatWeightPercent(overview.earnedWeight)}</strong>
-              <span className="fc-kpi-sub">من أصل 100.0%</span>
-            </div>
-            <div className="fc-kpi-box">
-              <span className="fc-kpi-label">استمارات مكتملة</span>
-              <strong className="fc-kpi-value">{formatNumber(overview.completedTemplates)}</strong>
-              <span className="fc-kpi-sub">من {formatNumber(overview.totalVisible)} استمارة</span>
-            </div>
-            <div className="fc-kpi-box">
-              <span className="fc-kpi-label">مسودات قيد التعبئة</span>
-              <strong className="fc-kpi-value">{formatNumber(overview.draftTemplates)}</strong>
-              <span className="fc-kpi-sub">{formatNumber(overview.totalPhotos)} صورة موثّقة</span>
-            </div>
+          <div className="fc-header-weight-readout">
+            <span>نسبة الإنجاز الموزونة:</span>
+            <strong>{formatWeightPercent(overview.earnedWeight)}</strong>
+          </div>
+        </div>
+
+        <div className="fc-overall-bar" aria-label={`الإنجاز الموزون ${formatWeightPercent(overview.earnedWeight)}`}>
+          <div
+            className="fc-overall-bar-fill"
+            style={{ width: `${Math.min(100, overview.earnedWeight)}%` }}
+          />
+        </div>
+
+        <div className="fc-kpi-strip fc-kpi-strip--4" aria-label="ملخص مؤشرات الاستمارات">
+          <div className="fc-kpi-box fc-kpi-box--accent">
+            <span className="fc-kpi-label">الاستمارات المكتملة</span>
+            <strong className="fc-kpi-value">
+              {formatNumber(overview.completedTemplates)} / {formatNumber(overview.totalVisible)}
+            </strong>
+          </div>
+          <div className="fc-kpi-box fc-kpi-box--amber">
+            <span className="fc-kpi-label">الاستمارات الجارية</span>
+            <strong className="fc-kpi-value">{formatNumber(overview.inProgressTemplates)}</strong>
+          </div>
+          <div className="fc-kpi-box fc-kpi-box--teal">
+            <span className="fc-kpi-label">متعددة الدفعات</span>
+            <strong className="fc-kpi-value">{formatNumber(overview.multiBatchTemplates)} استمارات</strong>
+          </div>
+          <div className="fc-kpi-box">
+            <span className="fc-kpi-label">إجمالي الأوزان</span>
+            <strong className="fc-kpi-value">{formatWeightPercent(V17_TOTAL_WEIGHT)}</strong>
           </div>
         </div>
       </header>
 
-      {/* Search + 6-Stage Filter Chips + Status Filter */}
+      {/* 6 Construction Stages Tabs + Search + Status Filter */}
       <section className="fc-controls-card" aria-label="البحث والتصفية بالمراحل الست">
+        <div className="fc-stage-tabs" role="tablist" aria-label="تصفية حسب المراحل الإنشائية الست">
+          <button
+            type="button"
+            role="tab"
+            className={`fc-stage-tab${stageFilter === 'all' ? ' is-active' : ''}`}
+            aria-selected={stageFilter === 'all'}
+            onClick={() => selectStage('all')}
+          >
+            <span className="fc-stage-tab-label">
+              الكل ({formatNumber(resolvedTemplates.filter((t) => showHidden || !t.template.hiddenInProject).length)})
+            </span>
+          </button>
+
+          {PORTAL_STAGE_CATEGORIES.map((st) => {
+            const stageItems = resolvedTemplates.filter(
+              (t) => t.portalStage === st.stage && (showHidden || !t.template.hiddenInProject),
+            )
+            const stageWeight = Math.round(stageItems.reduce((acc, i) => acc + i.weight, 0) * 10) / 10
+            return (
+              <button
+                key={st.key}
+                type="button"
+                role="tab"
+                className={`fc-stage-tab${stageFilter === st.stage ? ' is-active' : ''}`}
+                aria-selected={stageFilter === st.stage}
+                onClick={() => selectStage(st.stage)}
+              >
+                <span className="fc-stage-tab-label">
+                  {formatNumber(st.stage)}. {st.label} ({formatNumber(stageWeight)}%)
+                </span>
+              </button>
+            )
+          })}
+        </div>
+
         <div className="fc-search-row">
           <div className="fc-search-box">
             <Icon name="search" className="fc-search-icon" />
@@ -248,7 +315,7 @@ export function FormsCatalogPage({
               type="search"
               className="fc-search-input"
               aria-label="ابحث في الاستمارات الهندسية بالاسم أو الرمز"
-              placeholder="ابحث بالرمز (مثل F02 أو F22) أو اسم الاستمارة (مثل البيارات، الأعمدة، اللياسة)…"
+              placeholder="ابحث بالرمز (مثلاً F08) أو باسم الاستمارة…"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -268,9 +335,10 @@ export function FormsCatalogPage({
             {(
               [
                 ['all', 'الكل'],
-                ['not_started', 'لم تبدأ'],
-                ['draft', 'مسودة'],
+                ['multi_batch', 'متعددة الدفعات'],
+                ['draft', 'جارية'],
                 ['completed', 'مكتملة'],
+                ['not_started', 'لم تبدأ'],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -284,46 +352,6 @@ export function FormsCatalogPage({
               </button>
             ))}
           </div>
-        </div>
-
-        {/* 6 Construction Stages Tabs */}
-        <div className="fc-stage-tabs" role="tablist" aria-label="تصفية حسب المراحل الإنشائية الست">
-          <button
-            type="button"
-            role="tab"
-            className={`fc-stage-tab${stageFilter === 'all' ? ' is-active' : ''}`}
-            aria-selected={stageFilter === 'all'}
-            onClick={() => selectStage('all')}
-          >
-            <span className="fc-stage-tab-label">الكل</span>
-            <span className="fc-stage-tab-meta">
-              {formatNumber(resolvedTemplates.filter((t) => showHidden || !t.template.hiddenInProject).length)} · 100%
-            </span>
-          </button>
-
-          {PORTAL_STAGE_CATEGORIES.map((st) => {
-            const stageItems = resolvedTemplates.filter(
-              (t) => t.portalStage === st.stage && (showHidden || !t.template.hiddenInProject),
-            )
-            const stageWeight = Math.round(stageItems.reduce((acc, i) => acc + i.weight, 0) * 10) / 10
-            return (
-              <button
-                key={st.key}
-                type="button"
-                role="tab"
-                className={`fc-stage-tab${stageFilter === st.stage ? ' is-active' : ''}`}
-                aria-selected={stageFilter === st.stage}
-                onClick={() => selectStage(st.stage)}
-              >
-                <span className="fc-stage-tab-label">
-                  {formatNumber(st.stage)}. {st.label}
-                </span>
-                <span className="fc-stage-tab-meta">
-                  {formatNumber(stageItems.length)} · {formatWeightPercent(stageWeight)}
-                </span>
-              </button>
-            )
-          })}
         </div>
 
         {hiddenCount > 0 && (
@@ -346,32 +374,29 @@ export function FormsCatalogPage({
       {visibleTemplates.length > 0 ? (
         <section className="fc-grid" aria-label="قائمة الاستمارات الهندسية">
           {visibleTemplates.map((item) => {
-            const act = templateActivity.get(item.template.id)
+            const { act, isMultiBatch, statusKey } = getCardState(item)
             const totalItems = act && act.totalItems > 0 ? act.totalItems : item.itemCount
             const doneItems =
-              act?.completedCount && act.completedCount > 0 && act.completedItems === 0
+              statusKey === 'completed' && (!act || act.completedItems === 0)
                 ? totalItems
                 : (act?.completedItems ?? 0)
             const progressPct = totalItems > 0 ? Math.min(100, Math.round((doneItems / totalItems) * 100)) : 0
-            const statusKey: 'not_started' | 'draft' | 'completed' =
-              !act || act.totalCount === 0
-                ? 'not_started'
-                : act.completedCount > 0
-                  ? 'completed'
-                  : 'draft'
+
             const statusLabel =
-              statusKey === 'completed' ? 'مكتملة' : statusKey === 'draft' ? 'مسودة' : 'لم تبدأ'
+              statusKey === 'completed' ? 'مكتملة ✓' : statusKey === 'draft' ? 'جارية' : 'لم تبدأ'
 
             const primaryTo = act
               ? `${base}/forms/submissions/${encodeURIComponent(act.latestId)}`
               : `${base}/forms/templates/${encodeURIComponent(item.template.id)}/new`
             const primaryLabel = act
               ? act.canEdit
-                ? 'فتح واستكمال'
+                ? 'فتح الاستمارة'
                 : 'عرض الاستمارة'
               : project.assigned
-                ? 'بدء التعبئة'
+                ? 'فتح الاستمارة'
                 : 'استعراض القالب'
+
+            const inProgressBatches = act ? Math.max(0, act.totalBatches - act.completedBatches) : 0
 
             return (
               <article
@@ -388,31 +413,36 @@ export function FormsCatalogPage({
                     )}
                   </div>
                   <span className={`fc-status-badge fc-status-badge--${statusKey}`}>
-                    {statusKey === 'completed' && <Icon name="check" />}
-                    {statusKey === 'draft' && <Icon name="clock" />}
                     {statusLabel}
                   </span>
                 </div>
 
                 <h2 className="fc-card-title">{item.title}</h2>
 
-                <div className="fc-card-stage-line">
-                  <span className="fc-stage-pill">
-                    المرحلة {formatNumber(item.portalStage)}: {item.portalStageName}
-                  </span>
-                  {act && act.attachmentCount > 0 && (
-                    <span className="fc-photo-count">
-                      <Icon name="camera" /> {formatNumber(act.attachmentCount)}
-                    </span>
-                  )}
-                </div>
+                {isMultiBatch && (
+                  <div className="fc-batch-pill-row">
+                    {act && act.itemClosed ? (
+                      <span className="fc-batch-pill fc-batch-pill--closed">
+                        📦 {formatNumber(act.completedBatches)}/{formatNumber(act.totalBatches)} مكتملة • البند مغلق ✓
+                      </span>
+                    ) : act ? (
+                      <span className="fc-batch-pill">
+                        📦 {formatNumber(act.totalBatches)} {act.totalBatches === 1 ? 'دفعة' : 'دفعات'} ({formatNumber(act.completedBatches)} مكتملة • {formatNumber(inProgressBatches)} جارية)
+                      </span>
+                    ) : (
+                      <span className="fc-batch-pill fc-batch-pill--idle">
+                        📦 يدعم الدفعات / الصبّات المتعددة
+                      </span>
+                    )}
+                  </div>
+                )}
 
                 {/* Live Items Progress Bar */}
                 <div className="fc-progress-block">
                   <div className="fc-progress-meta">
                     <span>
-                      {formatNumber(doneItems)} / {formatNumber(totalItems)}{' '}
-                      {item.layout === 'zone_matrix' ? 'منطقة' : 'بند'}
+                      {isMultiBatch && act && !act.itemClosed ? 'الدفعة النشطة: ' : 'البنود المنجزة: '}
+                      {formatNumber(doneItems)} / {formatNumber(totalItems)}
                     </span>
                     <strong>{formatNumber(progressPct)}%</strong>
                   </div>
@@ -425,19 +455,9 @@ export function FormsCatalogPage({
                 </div>
 
                 <div className="fc-card-footer">
-                  <Link className="fc-open-btn" to={primaryTo}>
+                  <Link className="fc-open-btn fc-open-btn--soft" to={primaryTo}>
                     {primaryLabel}
                   </Link>
-
-                  {act && project.assigned && (
-                    <Link
-                      className="fc-secondary-btn"
-                      to={`${base}/forms/templates/${encodeURIComponent(item.template.id)}/new`}
-                      title="إنشاء نسخة جديدة من هذه الاستمارة"
-                    >
-                      + نسخة
-                    </Link>
-                  )}
 
                   {catalog.canManageCustomization && (
                     <button
@@ -471,12 +491,12 @@ export function FormsCatalogPage({
         </EmptyState>
       )}
 
-      {/* Compact Recent Filled Submissions Log (when project has saved copies) */}
+      {/* Compact Recent Filled Submissions Log */}
       {catalog.submissions.length > 0 && (
         <section className="fc-history-card" aria-labelledby="fc-history-title">
           <div className="fc-history-head">
             <h2 id="fc-history-title">
-              سجل النسخ المحفوظة في المشروع ({formatNumber(catalog.submissions.length)})
+              سجل الاستمارات المحفوظة في المشروع ({formatNumber(catalog.submissions.length)})
             </h2>
             <span className="fc-history-hint">مرتّبة حسب آخر تحديث</span>
           </div>
@@ -492,6 +512,7 @@ export function FormsCatalogPage({
                     </strong>
                     <span>
                       {sub.createdByName} · آخر تحديث {formatSaudiDateTime(sub.updatedAt)}
+                      {(sub.totalBatches ?? 1) > 1 ? ` · ${formatNumber(sub.totalBatches ?? 1)} دفعات` : ''}
                       {typeof sub.totalItemsCount === 'number' && sub.totalItemsCount > 0
                         ? ` · ${formatNumber(sub.completedItemsCount ?? 0)}/${formatNumber(sub.totalItemsCount)} بند`
                         : ''}
@@ -500,8 +521,8 @@ export function FormsCatalogPage({
                   </div>
                 </div>
                 <div className="fc-history-actions">
-                  <span className={`fc-status-badge fc-status-badge--${sub.status === 'completed' ? 'completed' : 'draft'}`}>
-                    {sub.status === 'completed' ? 'مكتملة' : 'مسودة'}
+                  <span className={`fc-status-badge fc-status-badge--${sub.itemClosed ? 'completed' : 'draft'}`}>
+                    {sub.itemClosed ? 'مكتملة ✓' : 'جارية'}
                   </span>
                   <Link
                     className="fc-secondary-btn"

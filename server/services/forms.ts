@@ -3,6 +3,7 @@ import {
   computeV17SubmissionProgress,
   getV17FormByCode,
   mapPortalStageToCategoryCode,
+  summarizeV17Batches,
 } from '../../shared/engineeringFormsCatalog.ts'
 import type { AllowedImageMediaType, AttachmentRecord, AttachmentScope } from '../../shared/field.ts'
 import type {
@@ -18,6 +19,7 @@ import type {
   ProjectCustomFieldDefinition,
   ProjectFormCustomization,
   ProjectFormsCatalogResponse,
+  V17BatchRecord,
   V17DayEntry,
   V17FormPayload,
   V17ItemData,
@@ -141,6 +143,72 @@ function validateSchemaSnapshot(raw: unknown): FormSchemaSnapshot {
   return { sections }
 }
 
+function validateV17ItemsMap(raw: unknown, prefix: string): Record<string, V17ItemData> {
+  if (typeof raw !== 'object' || Array.isArray(raw) || !raw) {
+    throw new ValidationError(`${prefix}: expected object`)
+  }
+  const cleanItems: Record<string, V17ItemData> = {}
+  for (const [itemKey, itemVal] of Object.entries(raw as Record<string, unknown>)) {
+    if (!/^\d{1,3}$/.test(itemKey)) {
+      throw new ValidationError(`${prefix}.${itemKey}: invalid item number`)
+    }
+    if (!itemVal || typeof itemVal !== 'object' || Array.isArray(itemVal)) {
+      throw new ValidationError(`${prefix}.${itemKey}: expected object`)
+    }
+    const it = itemVal as Record<string, unknown>
+    const entry: V17ItemData = {
+      checked: Boolean(it.checked),
+      note: typeof it.note === 'string' ? it.note.slice(0, 2000) : '',
+    }
+    if (Array.isArray(it.days)) {
+      const cleanDays: V17DayEntry[] = []
+      for (const d of it.days.slice(0, 60)) {
+        if (!d || typeof d !== 'object' || Array.isArray(d)) continue
+        const dobj = d as Record<string, unknown>
+        const id = typeof dobj.id === 'string' && dobj.id.trim() ? dobj.id.trim().slice(0, 64) : `d_${cleanDays.length + 1}`
+        const label = typeof dobj.label === 'string' ? dobj.label.trim().slice(0, 80) : `يوم ${cleanDays.length + 1}`
+        const date = typeof dobj.date === 'string' && datePattern.test(dobj.date.trim()) ? dobj.date.trim() : ''
+        cleanDays.push({ id, label, date, done: dobj.done !== false })
+      }
+      entry.days = cleanDays
+    }
+    if (it.subfields && typeof it.subfields === 'object' && !Array.isArray(it.subfields)) {
+      const cleanSub: Record<string, string> = {}
+      for (const [sk, sv] of Object.entries(it.subfields as Record<string, unknown>)) {
+        if (!/^r\d{1,2}_c\d{1,2}$/.test(sk)) continue
+        if (typeof sv === 'string') cleanSub[sk] = sv.slice(0, 300)
+        else if (typeof sv === 'number' && Number.isFinite(sv)) cleanSub[sk] = String(sv)
+      }
+      entry.subfields = cleanSub
+    }
+    cleanItems[itemKey] = entry
+  }
+  return cleanItems
+}
+
+function validateV17MatricesMap(raw: unknown, prefix: string): Record<string, V17MatrixData> {
+  if (typeof raw !== 'object' || Array.isArray(raw) || !raw) {
+    throw new ValidationError(`${prefix}: expected object`)
+  }
+  const cleanMatrices: Record<string, V17MatrixData> = {}
+  for (const [mKey, mVal] of Object.entries(raw as Record<string, unknown>)) {
+    if (!/^\d{1,2}$/.test(mKey)) continue
+    if (!mVal || typeof mVal !== 'object' || Array.isArray(mVal)) continue
+    const mObj = mVal as Record<string, unknown>
+    const rawCells = mObj.cells
+    const cells: Record<string, boolean | string> = {}
+    if (rawCells && typeof rawCells === 'object' && !Array.isArray(rawCells)) {
+      for (const [ck, cv] of Object.entries(rawCells as Record<string, unknown>)) {
+        if (!/^\d{1,3}_\d{1,2}$/.test(ck)) continue
+        if (typeof cv === 'boolean') cells[ck] = cv
+        else if (typeof cv === 'string' && cv.trim()) cells[ck] = cv.slice(0, 300)
+      }
+    }
+    cleanMatrices[mKey] = { cells }
+  }
+  return cleanMatrices
+}
+
 function validateV17Payload(raw: unknown): V17FormPayload | undefined {
   if (raw === undefined || raw === null) return undefined
   if (typeof raw !== 'object' || Array.isArray(raw)) {
@@ -167,75 +235,75 @@ function validateV17Payload(raw: unknown): V17FormPayload | undefined {
   if (src.photoDensity === 12 || src.photoDensity === 16) {
     out.photoDensity = src.photoDensity
   }
+  if (typeof src.itemClosed === 'boolean') {
+    out.itemClosed = src.itemClosed
+  }
+  if (typeof src.activeBatchId === 'string' && contextKeyPattern.test(src.activeBatchId.trim())) {
+    out.activeBatchId = src.activeBatchId.trim()
+  }
 
   if (src.items !== undefined && src.items !== null) {
-    if (typeof src.items !== 'object' || Array.isArray(src.items)) {
-      throw new ValidationError('payload.v17.items: expected object')
-    }
-    const cleanItems: Record<string, V17ItemData> = {}
-    for (const [itemKey, itemVal] of Object.entries(src.items as Record<string, unknown>)) {
-      if (!/^\d{1,3}$/.test(itemKey)) {
-        throw new ValidationError(`payload.v17.items.${itemKey}: invalid item number`)
-      }
-      if (!itemVal || typeof itemVal !== 'object' || Array.isArray(itemVal)) {
-        throw new ValidationError(`payload.v17.items.${itemKey}: expected object`)
-      }
-      const it = itemVal as Record<string, unknown>
-      const entry: V17ItemData = {
-        checked: Boolean(it.checked),
-        note: typeof it.note === 'string' ? it.note.slice(0, 2000) : '',
-      }
-      if (Array.isArray(it.days)) {
-        const cleanDays: V17DayEntry[] = []
-        for (const d of it.days.slice(0, 60)) {
-          if (!d || typeof d !== 'object' || Array.isArray(d)) continue
-          const dobj = d as Record<string, unknown>
-          const id = typeof dobj.id === 'string' && dobj.id.trim() ? dobj.id.trim().slice(0, 64) : `d_${cleanDays.length + 1}`
-          const label = typeof dobj.label === 'string' ? dobj.label.trim().slice(0, 80) : `يوم ${cleanDays.length + 1}`
-          const date = typeof dobj.date === 'string' && datePattern.test(dobj.date.trim()) ? dobj.date.trim() : ''
-          cleanDays.push({ id, label, date, done: dobj.done !== false })
-        }
-        entry.days = cleanDays
-      }
-      if (it.subfields && typeof it.subfields === 'object' && !Array.isArray(it.subfields)) {
-        const cleanSub: Record<string, string> = {}
-        for (const [sk, sv] of Object.entries(it.subfields as Record<string, unknown>)) {
-          if (!/^r\d{1,2}_c\d{1,2}$/.test(sk)) continue
-          if (typeof sv === 'string') cleanSub[sk] = sv.slice(0, 300)
-          else if (typeof sv === 'number' && Number.isFinite(sv)) cleanSub[sk] = String(sv)
-        }
-        entry.subfields = cleanSub
-      }
-      cleanItems[itemKey] = entry
-    }
-    out.items = cleanItems
+    out.items = validateV17ItemsMap(src.items, 'payload.v17.items')
   }
 
   if (src.matrices !== undefined && src.matrices !== null) {
-    if (typeof src.matrices !== 'object' || Array.isArray(src.matrices)) {
-      throw new ValidationError('payload.v17.matrices: expected object')
-    }
-    const cleanMatrices: Record<string, V17MatrixData> = {}
-    for (const [mKey, mVal] of Object.entries(src.matrices as Record<string, unknown>)) {
-      if (!/^\d{1,2}$/.test(mKey)) continue
-      if (!mVal || typeof mVal !== 'object' || Array.isArray(mVal)) continue
-      const mObj = mVal as Record<string, unknown>
-      const rawCells = mObj.cells
-      const cells: Record<string, boolean | string> = {}
-      if (rawCells && typeof rawCells === 'object' && !Array.isArray(rawCells)) {
-        for (const [ck, cv] of Object.entries(rawCells as Record<string, unknown>)) {
-          if (!/^\d{1,3}_\d{1,2}$/.test(ck)) continue
-          if (typeof cv === 'boolean') cells[ck] = cv
-          else if (typeof cv === 'string' && cv.trim()) cells[ck] = cv.slice(0, 300)
-        }
-      }
-      cleanMatrices[mKey] = { cells }
-    }
-    out.matrices = cleanMatrices
+    out.matrices = validateV17MatricesMap(src.matrices, 'payload.v17.matrices')
   }
 
   if (Array.isArray(src.fixedNotesChecked)) {
     out.fixedNotesChecked = src.fixedNotesChecked.slice(0, 20).map((v) => Boolean(v))
+  }
+
+  if (Array.isArray(src.batches)) {
+    const seenIds = new Set<string>()
+    const cleanBatches: V17BatchRecord[] = []
+    for (const rawB of src.batches.slice(0, 30)) {
+      if (!rawB || typeof rawB !== 'object' || Array.isArray(rawB)) continue
+      const b = rawB as Record<string, unknown>
+      const rawId = typeof b.id === 'string' ? b.id.trim() : ''
+      const id = contextKeyPattern.test(rawId) && !seenIds.has(rawId)
+        ? rawId
+        : `batch_${cleanBatches.length + 1}`
+      seenIds.add(id)
+      const name = typeof b.name === 'string' && b.name.trim()
+        ? b.name.trim().slice(0, 120)
+        : `الدفعة ${cleanBatches.length + 1}`
+      const date = typeof b.date === 'string' && datePattern.test(b.date.trim()) ? b.date.trim() : ''
+      const description = typeof b.description === 'string' ? b.description.trim().slice(0, 160) : ''
+      const supervisorName = typeof b.supervisorName === 'string' ? b.supervisorName.trim().slice(0, 120) : ''
+      const status = b.status === 'completed' ? 'completed' : 'in_progress'
+      const batch: V17BatchRecord = {
+        id,
+        name,
+        date,
+        ...(description ? { description } : {}),
+        ...(supervisorName ? { supervisorName } : {}),
+        status,
+      }
+      if (b.items !== undefined && b.items !== null) {
+        batch.items = validateV17ItemsMap(b.items, `payload.v17.batches.${id}.items`)
+      }
+      if (b.matrices !== undefined && b.matrices !== null) {
+        batch.matrices = validateV17MatricesMap(b.matrices, `payload.v17.batches.${id}.matrices`)
+      }
+      if (Array.isArray(b.fixedNotesChecked)) {
+        batch.fixedNotesChecked = b.fixedNotesChecked.slice(0, 20).map((v) => Boolean(v))
+      }
+      if (typeof b.generalNotes === 'string' && b.generalNotes.trim()) {
+        batch.generalNotes = b.generalNotes.slice(0, 4000)
+      }
+      if (b.photoCaptions && typeof b.photoCaptions === 'object' && !Array.isArray(b.photoCaptions)) {
+        const cleanCaps: Record<string, string> = {}
+        for (const [pk, pv] of Object.entries(b.photoCaptions as Record<string, unknown>)) {
+          if (typeof pv === 'string' && pk.length <= 80) cleanCaps[pk] = pv.trim().slice(0, 200)
+        }
+        if (Object.keys(cleanCaps).length > 0) batch.photoCaptions = cleanCaps
+      }
+      cleanBatches.push(batch)
+    }
+    if (cleanBatches.length > 0) {
+      out.batches = cleanBatches
+    }
   }
 
   return out
@@ -694,6 +762,7 @@ export class FormsService {
         submissions: subRows.rows.map((r) => {
           const v17 = getV17FormByCode(r.templateCode)
           const progress = computeV17SubmissionProgress(v17, r.payload)
+          const batchInfo = summarizeV17Batches(r.templateCode, r.payload, r.status)
           return {
             id: r.id,
             templateId: r.templateId,
@@ -711,6 +780,10 @@ export class FormsService {
             canEdit: r.canEdit,
             completedItemsCount: progress.completedItems,
             totalItemsCount: progress.totalItems,
+            totalBatches: batchInfo.totalBatches,
+            completedBatches: batchInfo.completedBatches,
+            itemClosed: batchInfo.itemClosed,
+            activeBatchName: batchInfo.activeBatchName,
           }
         }),
         canManageCustomization: perms.rows[0]?.canManage === true,

@@ -157,9 +157,78 @@ export const ENGINEERING_FORMS_CATALOG: readonly CatalogTemplateSeed[] = V17_FOR
   }
 })
 
+export const DEFAULT_MULTI_BATCH_CODES: ReadonlySet<string> = new Set([
+  'F04',
+  'F07',
+  'F08',
+  'F14',
+])
+
+export function isDefaultMultiBatchForm(code: string | null | undefined): boolean {
+  if (!code) return false
+  return DEFAULT_MULTI_BATCH_CODES.has(code.trim().toUpperCase())
+}
+
+export interface V17BatchSummary {
+  totalBatches: number
+  completedBatches: number
+  inProgressBatches: number
+  isMultiBatchMode: boolean
+  itemClosed: boolean
+  activeBatchId: string
+  activeBatchName: string
+}
+
+export function summarizeV17Batches(
+  code: string | null | undefined,
+  payload: { v17?: V17FormPayload } | null | undefined,
+  submissionStatus?: 'draft' | 'completed',
+): V17BatchSummary {
+  const v17 = payload?.v17
+  const batches = Array.isArray(v17?.batches) && v17.batches.length > 0 ? v17.batches : null
+  const totalBatches = batches ? batches.length : 1
+  const completedBatches = batches
+    ? batches.filter((b) => b.status === 'completed').length
+    : submissionStatus === 'completed'
+      ? 1
+      : 0
+  const inProgressBatches = Math.max(0, totalBatches - completedBatches)
+  const isMultiBatchMode = isDefaultMultiBatchForm(code) || totalBatches > 1
+
+  let itemClosed = false
+  if (isMultiBatchMode) {
+    if (typeof v17?.itemClosed === 'boolean') {
+      itemClosed = v17.itemClosed
+    } else {
+      // Legacy compatibility: previously completed multi-batch form before batches were introduced
+      itemClosed = !batches && submissionStatus === 'completed'
+    }
+  } else {
+    // Single-batch regular form: counts immediately when batch/submission is approved
+    itemClosed =
+      v17?.itemClosed === true ||
+      submissionStatus === 'completed' ||
+      completedBatches >= 1
+  }
+
+  const activeBatch = batches
+    ? batches.find((b) => b.id === v17?.activeBatchId) ?? batches[batches.length - 1]
+    : undefined
+
+  return {
+    totalBatches,
+    completedBatches,
+    inProgressBatches,
+    isMultiBatchMode,
+    itemClosed,
+    activeBatchId: activeBatch?.id ?? 'batch_1',
+    activeBatchName: activeBatch?.name ?? 'الدفعة 1',
+  }
+}
+
 /**
- * Counts completed items and total items for a submission payload against a V17 form definition.
- * Safely handles both V17 payloads and legacy payloads (fallback without crashing).
+ * Counts completed items and total items for a submission payload (or active batch) against a V17 form definition.
+ * Safely handles batches, flat V17 payloads, and legacy payloads (fallback without crashing).
  */
 export function computeV17SubmissionProgress(
   form: V17FormTemplate | undefined,
@@ -169,13 +238,21 @@ export function computeV17SubmissionProgress(
     return { completedItems: 0, totalItems: 0, percent: 0 }
   }
 
+  const v17 = payload?.v17
+  const batches = Array.isArray(v17?.batches) && v17.batches.length > 0 ? v17.batches : null
+  const activeBatch = batches
+    ? batches.find((b) => b.id === v17?.activeBatchId) ?? batches[batches.length - 1]
+    : undefined
+  const activeItems = activeBatch?.items ?? v17?.items
+  const activeMatrices = activeBatch?.matrices ?? v17?.matrices
+
   if (form.layout === 'zone_matrix') {
     const matrices = form.matrices ?? []
     let totalZones = 0
     let completedZones = 0
     for (const m of matrices) {
       const checkColCount = m.columns.filter((c) => c.trim() !== 'الملاحظات').length
-      const mData = payload?.v17?.matrices?.[String(m.matrixIndex)]?.cells ?? {}
+      const mData = activeMatrices?.[String(m.matrixIndex)]?.cells ?? {}
       for (let zi = 0; zi < m.zones.length; zi++) {
         totalZones += 1
         let hasAnyChecked = false
@@ -196,10 +273,10 @@ export function computeV17SubmissionProgress(
   const totalItems = allItems.length
   if (totalItems === 0) return { completedItems: 0, totalItems: 0, percent: 0 }
 
-  if (payload?.v17?.items && typeof payload.v17.items === 'object') {
+  if (activeItems && typeof activeItems === 'object') {
     let completedItems = 0
     for (const item of allItems) {
-      const entry = payload.v17.items[String(item.number)]
+      const entry = activeItems[String(item.number)]
       if (entry?.checked === true) {
         completedItems += 1
       }

@@ -77,6 +77,22 @@ export interface V17MatrixData {
   cells: Record<string, boolean | string>
 }
 
+export type V17BatchStatus = 'in_progress' | 'completed'
+
+export interface V17BatchRecord {
+  id: string
+  name: string
+  date: string
+  description?: string
+  supervisorName?: string
+  status: V17BatchStatus
+  items?: Record<string, V17ItemData>
+  matrices?: Record<string, V17MatrixData>
+  fixedNotesChecked?: boolean[]
+  generalNotes?: string
+  photoCaptions?: Record<string, string>
+}
+
 export interface V17FormPayload {
   schemaVersion: 17
   stageNumber?: string
@@ -88,6 +104,9 @@ export interface V17FormPayload {
   matrices?: Record<string, V17MatrixData>
   fixedNotesChecked?: boolean[]
   photoDensity?: 12 | 16
+  batches?: V17BatchRecord[]
+  activeBatchId?: string
+  itemClosed?: boolean
 }
 
 export type FormFieldType =
@@ -248,6 +267,10 @@ export interface ProjectFormsCatalogResponse {
     canEdit: boolean
     completedItemsCount?: number
     totalItemsCount?: number
+    totalBatches?: number
+    completedBatches?: number
+    itemClosed?: boolean
+    activeBatchName?: string
   }>
   canManageCustomization: boolean
   isSystemAdmin: boolean

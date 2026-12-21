@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { getV17FormByCode } from '../../../../shared/engineeringFormsCatalog'
+import {
+  getV17FormByCode,
+  isDefaultMultiBatchForm,
+} from '../../../../shared/engineeringFormsCatalog'
 import type { AttachmentRecord, VisitRecord } from '../../../../shared/field'
 import type {
   FormSubmissionPayload,
   FormSubmissionRecord,
   FormSubmissionStatus,
   FormTemplateDetail,
+  V17BatchRecord,
   V17FormItem,
   V17FormPayload,
   V17FormTemplate,
@@ -31,18 +35,29 @@ import {
 import {
   addFlexibleDay,
   buildIndexedPdfPhotos,
-  computeLiveProgress,
+  computeBatchProgress,
+  createFreshBatch,
+  extractShortItemLabel,
   formatShortMonthDay,
+  formatSlashDate,
   formatWeightPercent,
+  generateRafidLogText,
+  getActiveBatch,
   getMultiDaySummary,
   initializeV17Payload,
   itemAttachmentFieldKey,
+  nextBatchId,
   removeDayEntry,
+  syncFlatMirrorsFromActiveBatch,
+  todaySaudiIsoDate,
   toggleFixedDay,
   type IndexedPdfPhoto,
+  type PendingPhotoEntry,
 } from '../domain/v17FormState'
+import { compressFormImage } from '../lib/compressImage'
 
 type EditorViewMode = 'edit' | 'pdf'
+type PhotoPickSource = 'camera' | 'gallery'
 
 const ITEM_NOTE_MAX = 300
 const SUBFIELD_MAX = 40
@@ -67,12 +82,6 @@ function CharCounter({ value, max }: { value: string; max: number }) {
       {len} / {max}
     </span>
   )
-}
-
-interface PendingFileItem {
-  id: string
-  file: File
-  previewUrl: string
 }
 
 const F22_MATRIX_HEADERS: Record<number, { title: string; subtitle: string }> = {
@@ -145,8 +154,19 @@ export function FormSubmissionPage({
   const [viewMode, setViewMode] = useState<EditorViewMode>('edit')
   const [blankPrintMode, setBlankPrintMode] = useState(false)
   const [showMetaDrawer, setShowMetaDrawer] = useState(false)
-  const [expandedPhotoItem, setExpandedPhotoItem] = useState<number | null>(null)
   const [lightboxPhoto, setLightboxPhoto] = useState<IndexedPdfPhoto | null>(null)
+  const [lightboxCaption, setLightboxCaption] = useState('')
+
+  // Add Batch Modal state
+  const [showAddBatchModal, setShowAddBatchModal] = useState(false)
+  const [newBatchName, setNewBatchName] = useState('')
+  const [newBatchDate, setNewBatchDate] = useState(() => todaySaudiIsoDate())
+  const [newBatchDesc, setNewBatchDesc] = useState('')
+
+  // Rafid Copy Modal state
+  const [showRafidModal, setShowRafidModal] = useState(false)
+  const [rafidScope, setRafidScope] = useState<'active' | 'all'>('active')
+  const [rafidCopied, setRafidCopied] = useState(false)
 
   const [title, setTitle] = useState(() => initialDraft?.title ?? submission?.title ?? '')
   const [stageName, setStageName] = useState(
@@ -166,6 +186,7 @@ export function FormSubmissionPage({
     initializeV17Payload(form, initialDraft?.payload ?? submission?.payload, {
       supervisorName: submission?.createdByName || user.name,
       projectCode: `MSJ-${project.id.slice(0, 6).toUpperCase()}`,
+      submissionStatus: submission?.status,
     }),
   )
 
@@ -185,16 +206,26 @@ export function FormSubmissionPage({
   const [error, setError] = useState('')
   const [savedMsg, setSavedMsg] = useState('')
 
-  // Pending photos queued before first save (for new unsaved submissions)
-  const [pendingByItem, setPendingByItem] = useState<Record<string, PendingFileItem[]>>({})
-  const [pendingGeneral, setPendingGeneral] = useState<PendingFileItem[]>([])
-  const fileInputRef = useRef<HTMLInputElement>(null)
-  const activeUploadTargetRef = useRef<number | 'general' | null>(null)
+  // Pending photos queued before first save (scoped by batchId & itemNumber)
+  const [pendingPhotos, setPendingPhotos] = useState<PendingPhotoEntry[]>([])
+  const cameraInputRef = useRef<HTMLInputElement>(null)
+  const galleryInputRef = useRef<HTMLInputElement>(null)
+  const activeUploadTargetRef = useRef<number | null>(null)
 
-  const pendingPhotosCount =
-    pendingGeneral.length +
-    Object.values(pendingByItem).reduce((sum, list) => sum + list.length, 0)
-  const isDirty = canEdit && (hasEdited || pendingPhotosCount > 0)
+  const batches = v17.batches ?? []
+  const activeBatch = getActiveBatch(v17) ?? batches[0]!
+  const activeBatchIndex = Math.max(
+    0,
+    batches.findIndex((b) => b.id === activeBatch.id),
+  )
+  const firstBatchId = batches[0]?.id ?? 'batch_1'
+  const isMultiBatchMode = isDefaultMultiBatchForm(form.code) || batches.length > 1
+  const completedBatchesCount = batches.filter((b) => b.status === 'completed').length
+  const inProgressBatchesCount = Math.max(0, batches.length - completedBatchesCount)
+  const isItemClosed = Boolean(v17.itemClosed)
+  const shortItemName = extractShortItemLabel(form.title)
+
+  const isDirty = canEdit && (hasEdited || pendingPhotos.length > 0)
 
   useUnsavedChangesGuard(
     isDirty,
@@ -205,13 +236,9 @@ export function FormSubmissionPage({
     document.title = `${form.code} — ${form.title} | مساجد`
   }, [form.code, form.title])
 
-  // Revoke object URLs on unmount
   useEffect(() => {
     return () => {
-      for (const list of Object.values(pendingByItem)) {
-        for (const item of list) URL.revokeObjectURL(item.previewUrl)
-      }
-      for (const item of pendingGeneral) URL.revokeObjectURL(item.previewUrl)
+      for (const item of pendingPhotos) URL.revokeObjectURL(item.previewUrl)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -219,9 +246,10 @@ export function FormSubmissionPage({
   // Persist local draft automatically
   useEffect(() => {
     if (!canEdit || !hasUnsavedLocal) return
+    const synced = syncFlatMirrorsFromActiveBatch(form, { ...v17, photoDensity })
     const mergedPayload: FormSubmissionPayload = {
       contexts: preservedContexts,
-      v17: { ...v17, photoDensity },
+      v17: synced,
     }
     saveFormDraft(draftKey, {
       title,
@@ -246,19 +274,38 @@ export function FormSubmissionPage({
     v17,
     photoDensity,
     preservedContexts,
+    form,
   ])
 
-  const progress = useMemo(() => computeLiveProgress(form, v17), [form, v17])
+  const activeProgress = useMemo(
+    () => computeBatchProgress(form, activeBatch),
+    [form, activeBatch],
+  )
 
   const { allPhotos, byItemNumber } = useMemo(
     () =>
       buildIndexedPdfPhotos({
         form,
         attachments: submission?.attachments ?? [],
-        pendingByItem,
-        pendingGeneral,
+        pendingPhotos,
+        activeBatchId: activeBatch.id,
+        firstBatchId,
+        captionOverrides: activeBatch.photoCaptions,
       }),
-    [form, submission?.attachments, pendingByItem, pendingGeneral],
+    [form, submission?.attachments, pendingPhotos, activeBatch.id, activeBatch.photoCaptions, firstBatchId],
+  )
+
+  const rafidPreviewText = useMemo(
+    () =>
+      showRafidModal
+        ? generateRafidLogText({
+            mosqueName: project.mosqueName || project.name,
+            form,
+            v17,
+            scope: rafidScope,
+          })
+        : '',
+    [showRafidModal, project.mosqueName, project.name, form, v17, rafidScope],
   )
 
   function markDirty() {
@@ -268,20 +315,32 @@ export function FormSubmissionPage({
     setError('')
   }
 
-  function updateItem(itemNumber: number, updater: (prev: V17ItemData) => V17ItemData) {
+  function mutateActiveBatch(updater: (batch: V17BatchRecord) => V17BatchRecord) {
     if (!canEdit) return
-    const key = String(itemNumber)
     setV17((prev) => {
-      const current: V17ItemData = prev.items?.[key] ?? { checked: false, note: '' }
-      return {
+      const list = prev.batches ?? []
+      const targetId = prev.activeBatchId ?? list[0]?.id ?? 'batch_1'
+      const nextBatches = list.map((b) => (b.id === targetId ? updater(b) : b))
+      return syncFlatMirrorsFromActiveBatch(form, {
         ...prev,
+        batches: nextBatches,
+      })
+    })
+    markDirty()
+  }
+
+  function updateItem(itemNumber: number, updater: (prev: V17ItemData) => V17ItemData) {
+    const key = String(itemNumber)
+    mutateActiveBatch((batch) => {
+      const current: V17ItemData = batch.items?.[key] ?? { checked: false, note: '' }
+      return {
+        ...batch,
         items: {
-          ...(prev.items ?? {}),
+          ...(batch.items ?? {}),
           [key]: updater(current),
         },
       }
     })
-    markDirty()
   }
 
   function updateSubfield(itemNumber: number, cellKey: string, value: string) {
@@ -295,15 +354,14 @@ export function FormSubmissionPage({
   }
 
   function updateMatrixCell(matrixIndex: number, zoneIdx: number, colIdx: number, value: boolean | string) {
-    if (!canEdit) return
     const mKey = String(matrixIndex)
     const cKey = `${zoneIdx}_${colIdx}`
-    setV17((prev) => {
-      const prevMatrix = prev.matrices?.[mKey] ?? { cells: {} }
+    mutateActiveBatch((batch) => {
+      const prevMatrix = batch.matrices?.[mKey] ?? { cells: {} }
       return {
-        ...prev,
+        ...batch,
         matrices: {
-          ...(prev.matrices ?? {}),
+          ...(batch.matrices ?? {}),
           [mKey]: {
             cells: {
               ...prevMatrix.cells,
@@ -313,42 +371,94 @@ export function FormSubmissionPage({
         },
       }
     })
-    markDirty()
   }
 
   function toggleFixedNote(idx: number) {
-    if (!canEdit) return
-    setV17((prev) => {
-      const next = [...(prev.fixedNotesChecked ?? [])]
+    mutateActiveBatch((batch) => {
+      const next = [...(batch.fixedNotesChecked ?? [])]
       next[idx] = !next[idx]
-      return { ...prev, fixedNotesChecked: next }
+      return { ...batch, fixedNotesChecked: next }
     })
+  }
+
+  function switchBatch(batchId: string) {
+    setV17((prev) =>
+      syncFlatMirrorsFromActiveBatch(form, {
+        ...prev,
+        activeBatchId: batchId,
+      }),
+    )
+    setLightboxPhoto(null)
+  }
+
+  function openAddBatchModal() {
+    if (!canEdit) return
+    const nextNum = batches.length + 1
+    setNewBatchName(`الدفعة ${nextNum}`)
+    setNewBatchDate(todaySaudiIsoDate())
+    setNewBatchDesc('')
+    setShowAddBatchModal(true)
+  }
+
+  function confirmAddBatch() {
+    if (!canEdit) return
+    const id = nextBatchId(batches)
+    const created = createFreshBatch(form, {
+      id,
+      name: newBatchName.trim() || `الدفعة ${batches.length + 1}`,
+      date: newBatchDate || todaySaudiIsoDate(),
+      description: newBatchDesc.trim(),
+      supervisorName: v17.supervisorName || user.name,
+      status: 'in_progress',
+    })
+    setV17((prev) =>
+      syncFlatMirrorsFromActiveBatch(form, {
+        ...prev,
+        batches: [...(prev.batches ?? []), created],
+        activeBatchId: created.id,
+        // Adding a new batch reopens full-item closure so the user closes after the final batch
+        itemClosed: false,
+      }),
+    )
+    setShowAddBatchModal(false)
+    setViewMode('edit')
     markDirty()
   }
 
-  function triggerPhotoPicker(target: number | 'general') {
+  function triggerPhotoPicker(itemNumber: number | null, source: PhotoPickSource) {
     if (!canEdit) return
-    activeUploadTargetRef.current = target
-    fileInputRef.current?.click()
+    activeUploadTargetRef.current = itemNumber
+    if (source === 'camera') {
+      cameraInputRef.current?.click()
+    } else {
+      galleryInputRef.current?.click()
+    }
   }
 
   async function handleFilesPicked(files: FileList | null) {
     if (!files || files.length === 0 || !canEdit) return
-    const target = activeUploadTargetRef.current
-    const picked = Array.from(files)
-    if (fileInputRef.current) fileInputRef.current.value = ''
+    const targetItem = activeUploadTargetRef.current
+    const pickedRaw = Array.from(files)
+    if (cameraInputRef.current) cameraInputRef.current.value = ''
+    if (galleryInputRef.current) galleryInputRef.current.value = ''
 
-    const fieldKey = typeof target === 'number' ? itemAttachmentFieldKey(target) : undefined
-    const contextKey = typeof target === 'number' ? 'default' : undefined
+    setUploadingItemNum(targetItem ?? 0)
+    setError('')
+    setUploadProgress(`جارٍ ضغط ${pickedRaw.length === 1 ? 'الصورة' : `${pickedRaw.length} صور`}…`)
 
-    // If submission already exists, upload directly to the real attachments endpoint!
+    const compressed: File[] = []
+    for (const file of pickedRaw) {
+      compressed.push(await compressFormImage(file))
+    }
+
+    const fieldKey = targetItem !== null ? itemAttachmentFieldKey(targetItem) : undefined
+    const contextKey = activeBatch.id
+
     if (submission) {
-      setUploadingItemNum(typeof target === 'number' ? target : 0)
-      setError('')
       try {
-        for (let i = 0; i < picked.length; i++) {
-          const file = picked[i]!
-          setUploadProgress(`جارٍ رفع الصورة ${i + 1} من ${picked.length}…`)
+        for (let i = 0; i < compressed.length; i++) {
+          const file = compressed[i]!
+          setUploadProgress(`جارٍ رفع الصورة ${i + 1} من ${compressed.length}…`)
           await uploadAttachmentFile<AttachmentRecord>({
             projectId: project.id,
             visitId: visitId || undefined,
@@ -360,8 +470,7 @@ export function FormSubmissionPage({
           })
         }
         setUploadProgress('')
-        setSavedMsg(`تم إرفاق ${picked.length === 1 ? 'صورة واحدة' : `${picked.length} صور`} بنجاح.`)
-        if (typeof target === 'number') setExpandedPhotoItem(target)
+        setSavedMsg(`تم إرفاق ${compressed.length === 1 ? 'صورة واحدة' : `${compressed.length} صور`} بنجاح في ${activeBatch.name}.`)
         onRefresh()
       } catch (err) {
         setError(errorMessage(err))
@@ -372,60 +481,84 @@ export function FormSubmissionPage({
       return
     }
 
-    // For unsaved new submission: queue locally with immediate preview URLs (auto-uploaded on Save!)
-    const wrapped: PendingFileItem[] = picked.map((file) => ({
+    // Queue compressed photos locally until first Save
+    const wrapped: PendingPhotoEntry[] = compressed.map((file) => ({
       id: createRequestId(),
       file,
       previewUrl: URL.createObjectURL(file),
+      batchId: activeBatch.id,
+      itemNumber: targetItem,
+      caption: '',
     }))
-    if (fieldKey && typeof target === 'number') {
-      setPendingByItem((prev) => ({
-        ...prev,
-        [fieldKey]: [...(prev[fieldKey] ?? []), ...wrapped],
-      }))
-      setExpandedPhotoItem(target)
-    } else {
-      setPendingGeneral((prev) => [...prev, ...wrapped])
-    }
+    setPendingPhotos((prev) => [...prev, ...wrapped])
+    setUploadingItemNum(null)
+    setUploadProgress('')
     markDirty()
+  }
+
+  function openPhotoLightbox(photo: IndexedPdfPhoto) {
+    setLightboxPhoto(photo)
+    setLightboxCaption(photo.customCaption)
+  }
+
+  function saveLightboxCaption() {
+    if (!lightboxPhoto || !canEdit) return
+    const trimmed = lightboxCaption.trim().slice(0, 180)
+    if (lightboxPhoto.isPending && lightboxPhoto.pendingId) {
+      setPendingPhotos((prev) =>
+        prev.map((p) => (p.id === lightboxPhoto.pendingId ? { ...p, caption: trimmed } : p)),
+      )
+      setLightboxPhoto((prev) => (prev ? { ...prev, customCaption: trimmed, caption: trimmed || prev.caption } : null))
+      markDirty()
+      return
+    }
+    if (lightboxPhoto.attachmentId) {
+      const attId = lightboxPhoto.attachmentId
+      mutateActiveBatch((batch) => ({
+        ...batch,
+        photoCaptions: {
+          ...(batch.photoCaptions ?? {}),
+          [attId]: trimmed,
+        },
+      }))
+      setLightboxPhoto((prev) => (prev ? { ...prev, customCaption: trimmed, caption: trimmed || prev.caption } : null))
+    }
   }
 
   async function handleDeleteAttachment(photo: IndexedPdfPhoto) {
     if (!canEdit) return
-    if (photo.isPending) {
-      if (photo.itemNumber !== null) {
-        const key = itemAttachmentFieldKey(photo.itemNumber)
-        setPendingByItem((prev) => ({
-          ...prev,
-          [key]: (prev[key] ?? []).filter((f) => f.previewUrl !== photo.imageUrl),
-        }))
-      } else {
-        setPendingGeneral((prev) => prev.filter((f) => f.previewUrl !== photo.imageUrl))
-      }
+    if (photo.isPending && photo.pendingId) {
+      setPendingPhotos((prev) => prev.filter((f) => f.id !== photo.pendingId))
       URL.revokeObjectURL(photo.imageUrl)
+      if (lightboxPhoto?.pendingId === photo.pendingId) setLightboxPhoto(null)
       return
     }
     if (!photo.attachmentId) return
-    if (!window.confirm('هل تريد حذف هذه الصورة من الاستمارة؟')) return
+    if (!window.confirm('هل تريد حذف هذه الصورة من الدفعة؟ سيتم إعادة الترقيم تلقائيًا.')) return
     setError('')
     try {
-      await api(`projects/${encodeURIComponent(project.id)}/attachments/${encodeURIComponent(photo.attachmentId)}`, 'DELETE')
+      await api(
+        `projects/${encodeURIComponent(project.id)}/attachments/${encodeURIComponent(photo.attachmentId)}`,
+        'DELETE',
+      )
+      if (lightboxPhoto?.attachmentId === photo.attachmentId) setLightboxPhoto(null)
       onRefresh()
     } catch (err) {
       setError(errorMessage(err))
     }
   }
 
-  async function saveSubmission(targetStatus: FormSubmissionStatus) {
+  async function persistPayload(nextV17: V17FormPayload, targetStatus: FormSubmissionStatus, successMessage: string) {
     if (!canEdit) return
     setSaving(true)
     setUploadProgress('')
     setError('')
     setSavedMsg('')
 
+    const syncedV17 = syncFlatMirrorsFromActiveBatch(form, { ...nextV17, photoDensity })
     const payloadToSend: FormSubmissionPayload = {
       contexts: preservedContexts,
-      v17: { ...v17, photoDensity },
+      v17: syncedV17,
     }
 
     try {
@@ -447,23 +580,17 @@ export function FormSubmissionPage({
           },
         )
 
-        // Upload any photos selected before the first save
-        const queued: Array<{ file: File; fieldKey?: string; contextKey?: string }> = []
-        for (const [fKey, list] of Object.entries(pendingByItem)) {
-          for (const item of list) queued.push({ file: item.file, fieldKey: fKey, contextKey: 'default' })
-        }
-        for (const item of pendingGeneral) queued.push({ file: item.file })
-
-        for (let i = 0; i < queued.length; i++) {
-          const item = queued[i]!
-          setUploadProgress(`جارٍ رفع الصورة ${i + 1} من ${queued.length}…`)
+        for (let i = 0; i < pendingPhotos.length; i++) {
+          const item = pendingPhotos[i]!
+          setUploadProgress(`جارٍ رفع الصورة ${i + 1} من ${pendingPhotos.length}…`)
           try {
             await uploadAttachmentFile({
               projectId: project.id,
               visitId: visitId || undefined,
               formSubmissionId: created.id,
-              formFieldKey: item.fieldKey,
-              formContextKey: item.contextKey,
+              formFieldKey: item.itemNumber !== null ? itemAttachmentFieldKey(item.itemNumber) : undefined,
+              formContextKey: item.batchId,
+              caption: item.caption || undefined,
               clientRequestId: createRequestId(),
               file: item.file,
             })
@@ -471,9 +598,9 @@ export function FormSubmissionPage({
             // Keep saved submission intact even if an individual photo fails
           }
         }
-        setPendingByItem({})
-        setPendingGeneral([])
+        setPendingPhotos([])
         clearFormDraft(draftKey)
+        setV17(syncedV17)
         setHasUnsavedLocal(false)
         setHasEdited(false)
         setLastSavedAt(new Date().toISOString())
@@ -495,14 +622,11 @@ export function FormSubmissionPage({
           },
         )
         clearFormDraft(draftKey)
+        setV17(syncedV17)
         setHasUnsavedLocal(false)
         setHasEdited(false)
         setLastSavedAt(updated.updatedAt)
-        setSavedMsg(
-          targetStatus === 'completed'
-            ? 'تم اعتماد الاستمارة كمكتملة وحفظها بنجاح.'
-            : 'تم حفظ المسودة بنجاح.',
-        )
+        setSavedMsg(successMessage)
         onRefresh()
       }
     } catch (err) {
@@ -511,6 +635,72 @@ export function FormSubmissionPage({
       setSaving(false)
       setUploadProgress('')
     }
+  }
+
+  function handleSaveDraft() {
+    const targetStatus: FormSubmissionStatus =
+      !isMultiBatchMode && activeBatch.status === 'completed'
+        ? 'completed'
+        : isItemClosed
+          ? 'completed'
+          : 'draft'
+    void persistPayload(v17, targetStatus, 'تم حفظ التعديلات بنجاح.')
+  }
+
+  function handleApproveCurrentBatch() {
+    if (!canEdit) return
+    const nextBatches: V17BatchRecord[] = batches.map((b) =>
+      b.id === activeBatch.id ? { ...b, status: 'completed' } : b,
+    )
+    // Regular single-batch form: counts full weight immediately on batch approval!
+    const autoClose = !isMultiBatchMode
+    const nextItemClosed = autoClose ? true : Boolean(v17.itemClosed)
+    const nextV17: V17FormPayload = {
+      ...v17,
+      batches: nextBatches,
+      itemClosed: nextItemClosed,
+    }
+    const targetStatus: FormSubmissionStatus = nextItemClosed ? 'completed' : 'draft'
+    const msg = autoClose
+      ? `تم اعتماد ${activeBatch.name} واحتساب كامل الوزن (${formatWeightPercent(form.weight)}) بنجاح.`
+      : `تم اعتماد ${activeBatch.name} ✓. لإحتساب كامل الوزن (${formatWeightPercent(form.weight)}) أغلق البند بعد آخر صبّة.`
+    void persistPayload(nextV17, targetStatus, msg)
+  }
+
+  function handleToggleCloseFullItem() {
+    if (!canEdit) return
+    const nextClosed = !isItemClosed
+    const nextBatches: V17BatchRecord[] = nextClosed
+      ? batches.map((b) => ({ ...b, status: 'completed' }))
+      : batches
+    const nextV17: V17FormPayload = {
+      ...v17,
+      batches: nextBatches,
+      itemClosed: nextClosed,
+    }
+    const targetStatus: FormSubmissionStatus = nextClosed ? 'completed' : 'draft'
+    const msg = nextClosed
+      ? `تم إغلاق بند «${shortItemName}» بالكامل واعتماد الوزن (${formatWeightPercent(form.weight)}) في إنجاز المشروع.`
+      : `تمت إعادة فتح بند «${shortItemName}» لمتابعة الدفعات.`
+    void persistPayload(nextV17, targetStatus, msg)
+  }
+
+  async function handleCopyRafid() {
+    const text = rafidPreviewText
+    try {
+      await navigator.clipboard.writeText(text)
+    } catch {
+      const ta = document.createElement('textarea')
+      ta.value = text
+      ta.style.position = 'fixed'
+      ta.style.opacity = '0'
+      document.body.appendChild(ta)
+      ta.select()
+      document.execCommand('copy')
+      document.body.removeChild(ta)
+    }
+    setRafidCopied(true)
+    window.setTimeout(() => setRafidCopied(false), 2600)
   }
 
   async function handleArchiveSubmission() {
@@ -541,13 +731,23 @@ export function FormSubmissionPage({
     }
   }
 
-  const currentStatus: FormSubmissionStatus | 'new' = submission?.status ?? 'new'
+  const activeBatchSupervisor = activeBatch.supervisorName?.trim() || v17.supervisorName || user.name
 
   return (
     <div className="fe-page">
-      {/* Hidden shared file input for item photo uploads */}
+      {/* Dedicated hidden inputs for Camera (environment) & Gallery (multi-select) */}
       <input
-        ref={fileInputRef}
+        ref={cameraInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="sr-only"
+        aria-hidden="true"
+        tabIndex={-1}
+        onChange={(e) => void handleFilesPicked(e.target.files)}
+      />
+      <input
+        ref={galleryInputRef}
         type="file"
         accept="image/*"
         multiple
@@ -557,34 +757,33 @@ export function FormSubmissionPage({
         onChange={(e) => void handleFilesPicked(e.target.files)}
       />
 
-      {/* Sticky Unified Top Workspace Toolbar (excluded from print) */}
+      {/* Quiet Top Breadcrumb & Back Row (matching image_3.png) */}
+      <div className="fe-nav-row no-print">
+        <Link className="fe-back-pill" to={`${base}/forms`}>
+          ← العودة لفهرس الاستمارات (41)
+        </Link>
+        <nav className="fe-quiet-crumb" aria-label="مسار الاستمارة">
+          <span>{project.mosqueName || project.name}</span>
+          <span aria-hidden="true">/</span>
+          <span>المرحلة {formatNumber(form.portalStage)}: {form.portalStageName}</span>
+          <span aria-hidden="true">/</span>
+          <strong dir="ltr">{form.code}</strong>
+        </nav>
+      </div>
+
+      {/* Main Form Header Card (matching image_3.png) */}
       <header className="fe-toolbar-card no-print">
         <div className="fe-toolbar-top">
           <div className="fe-toolbar-identity">
             <div className="fe-toolbar-title-row">
-              <h1 className="fe-toolbar-title">
-                <span className="fe-toolbar-code" dir="ltr">{form.code}</span>
-                <span aria-hidden="true"> — </span>
-                <span>{form.title}</span>
-              </h1>
-            </div>
-            <div className="fe-toolbar-pills">
+              <span className="fe-code-pill" dir="ltr">{form.code}</span>
+              <h1 className="fe-toolbar-title">{form.title}</h1>
               <span className="fe-pill fe-pill--stage">
                 المرحلة {formatNumber(form.portalStage)}: {form.portalStageName}
               </span>
               <span className="fe-pill fe-pill--weight">
                 الوزن الهندسي: {formatWeightPercent(form.weight)}
               </span>
-              <span className={`fe-pill ${progress.percent === 100 ? 'fe-pill--done' : 'fe-pill--progress'}`}>
-                {formatNumber(progress.completedItems)} / {formatNumber(progress.totalItems)}{' '}
-                {form.layout === 'zone_matrix' ? 'منطقة منجزة' : 'بند منجز'} ({formatNumber(progress.percent)}%)
-              </span>
-              {currentStatus === 'completed' && (
-                <span className="fe-pill fe-pill--done">مكتملة ومعتمدة</span>
-              )}
-              {currentStatus === 'draft' && (
-                <span className="fe-pill fe-pill--amber">مسودة محفوظة</span>
-              )}
               <SaveStatusBadge
                 dirty={isDirty}
                 saving={saving}
@@ -595,13 +794,24 @@ export function FormSubmissionPage({
           </div>
 
           <div className="fe-toolbar-actions">
+            <button
+              type="button"
+              className="fe-btn fe-btn--rafid"
+              onClick={() => {
+                setRafidScope('active')
+                setRafidCopied(false)
+                setShowRafidModal(true)
+              }}
+            >
+              📋 نسخ سجل رافد الجاهز
+            </button>
             {canEdit && (
               <>
                 <button
                   type="button"
                   className="fe-btn fe-btn--outline"
                   disabled={saving}
-                  onClick={() => void saveSubmission('draft')}
+                  onClick={handleSaveDraft}
                 >
                   {saving ? 'جارٍ الحفظ…' : 'حفظ المسودة'}
                 </button>
@@ -609,25 +819,50 @@ export function FormSubmissionPage({
                   type="button"
                   className="fe-btn fe-btn--primary"
                   disabled={saving}
-                  onClick={() => void saveSubmission('completed')}
+                  onClick={handleApproveCurrentBatch}
                 >
-                  <Icon name="check" />
-                  اعتماد كمكتملة
+                  {activeBatch.status === 'completed'
+                    ? '✓ الدفعة معتمدة (تحديث)'
+                    : isMultiBatchMode
+                      ? 'اعتماد الدفعة الحالية ✓'
+                      : 'اعتماد الاستمارة ✓'}
                 </button>
               </>
             )}
-            <button
-              type="button"
-              className="fe-btn fe-btn--emerald-dark"
-              onClick={handlePrintPdf}
-            >
-              <Icon name="clipboard" />
-              تصدير / طباعة PDF
-            </button>
           </div>
         </div>
 
-        {/* Second Row: Mode Switcher + Photo Density Switcher + Meta Toggle */}
+        {/* Overall Item Closure Banner (for Multi-Batch Forms: F04, F07, F08, F14 or >1 batch) */}
+        {isMultiBatchMode && (
+          <div className={`fe-closure-banner${isItemClosed ? ' is-closed' : ''}`}>
+            <div className="fe-closure-text">
+              <strong>
+                {isItemClosed
+                  ? `البند مغلق ومعتمد بالكامل ✓ — ${formatNumber(batches.length)} ${batches.length === 1 ? 'دفعة' : 'دفعات'} (${formatNumber(completedBatchesCount)} مكتملة)`
+                  : `حالة البند الكلية: ${formatNumber(batches.length)} ${batches.length === 1 ? 'دفعة' : 'دفعات'} (${formatNumber(completedBatchesCount)} مكتملة • ${formatNumber(inProgressBatchesCount)} جارية)`}
+              </strong>
+              <p>
+                {isItemClosed
+                  ? `تم احتساب كامل وزن الاستمارة (${formatWeightPercent(form.weight)}) في نسبة إنجاز المشروع، ويمكنك إعادة الفتح عند الحاجة.`
+                  : `لا يُحتسب كامل وزن الاستمارة (${formatWeightPercent(form.weight)}) في نسبة إنجاز المشروع إلا بعد إغلاق البند بالكامل بعد آخر صبّة.`}
+              </p>
+            </div>
+            {canEdit && (
+              <button
+                type="button"
+                className={isItemClosed ? 'fe-btn fe-btn--outline' : 'fe-btn fe-btn--primary'}
+                disabled={saving}
+                onClick={handleToggleCloseFullItem}
+              >
+                {isItemClosed
+                  ? 'إعادة فتح البند للمتابعة'
+                  : `إغلاق بند ${shortItemName} بالكامل (اعتماد الوزن ${formatWeightPercent(form.weight)})`}
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* View Switcher & Active Batch Progress Counter */}
         <div className="fe-toolbar-bottom">
           <div className="fe-segmented" role="tablist" aria-label="وضع عرض الاستمارة">
             <button
@@ -637,7 +872,7 @@ export function FormSubmissionPage({
               aria-selected={viewMode === 'edit'}
               onClick={() => setViewMode('edit')}
             >
-              تعبئة الاستمارة في النظام
+              {isMultiBatchMode ? 'تعبئة الدفعة' : 'تعبئة الاستمارة'}
             </button>
             <button
               type="button"
@@ -646,49 +881,32 @@ export function FormSubmissionPage({
               aria-selected={viewMode === 'pdf'}
               onClick={() => setViewMode('pdf')}
             >
-              معاينة وتصدير PDF الرسمي (A4)
+              {isMultiBatchMode ? 'معاينة PDF الدفعة (A4)' : 'معاينة وتصدير PDF (A4)'}
             </button>
           </div>
 
-          <div className="fe-density-group" aria-label="كثافة ملحق الصور في ملف PDF">
-            <span className="fe-density-label">ملحق الصور في PDF:</span>
-            <div className="fe-density-pills">
-              <button
-                type="button"
-                className={`fe-density-btn${photoDensity === 12 ? ' is-active' : ''}`}
-                aria-pressed={photoDensity === 12}
-                onClick={() => {
-                  setPhotoDensity(12)
-                  if (canEdit) markDirty()
-                }}
-              >
-                12 صورة/صفحة (3×4)
-              </button>
-              <button
-                type="button"
-                className={`fe-density-btn${photoDensity === 16 ? ' is-active' : ''}`}
-                aria-pressed={photoDensity === 16}
-                onClick={() => {
-                  setPhotoDensity(16)
-                  if (canEdit) markDirty()
-                }}
-              >
-                16 صورة/صفحة (4×4)
-              </button>
-            </div>
-          </div>
+          <div className="fe-toolbar-right-meta">
+            <span className="fe-active-counter">
+              {isMultiBatchMode
+                ? `الدفعة النشطة (${formatNumber(activeBatchIndex + 1)} من ${formatNumber(batches.length)}): `
+                : 'الإنجاز الحيّ: '}
+              <strong>
+                {formatNumber(activeProgress.completedItems)} / {formatNumber(activeProgress.totalItems)}{' '}
+                {form.layout === 'zone_matrix' ? 'منطقة منجزة' : 'بند منجز'}
+              </strong>
+            </span>
 
-          <div className="fe-toolbar-extras">
-            {viewMode === 'pdf' && (
-              <label className="fe-blank-toggle">
-                <input
-                  type="checkbox"
-                  checked={blankPrintMode}
-                  onChange={(e) => setBlankPrintMode(e.target.checked)}
-                />
-                <span>نسخة فارغة للطباعة</span>
-              </label>
+            {!isMultiBatchMode && canEdit && (
+              <button
+                type="button"
+                className="fe-btn fe-btn--subtle"
+                onClick={openAddBatchModal}
+                title="إضافة دفعة أو صبّة إضافية لهذه الاستمارة"
+              >
+                + إضافة دفعة
+              </button>
             )}
+
             <button
               type="button"
               className="fe-btn fe-btn--subtle"
@@ -697,25 +915,73 @@ export function FormSubmissionPage({
             >
               بيانات الترويسة {showMetaDrawer ? '▲' : '▼'}
             </button>
-            <Link className="fe-btn fe-btn--subtle" to={`${base}/forms`}>
-              العودة للفهرس
-            </Link>
+
+            <button
+              type="button"
+              className="fe-btn fe-btn--emerald-dark"
+              onClick={handlePrintPdf}
+            >
+              طباعة PDF
+            </button>
           </div>
         </div>
+
+        {/* PDF-only Options Bar */}
+        {viewMode === 'pdf' && (
+          <div className="fe-pdf-controls-bar">
+            <div className="fe-density-group" aria-label="كثافة ملحق الصور في ملف PDF">
+              <span className="fe-density-label">ملحق الصور في PDF:</span>
+              <div className="fe-density-pills">
+                <button
+                  type="button"
+                  className={`fe-density-btn${photoDensity === 12 ? ' is-active' : ''}`}
+                  aria-pressed={photoDensity === 12}
+                  onClick={() => {
+                    setPhotoDensity(12)
+                    if (canEdit) markDirty()
+                  }}
+                >
+                  12 صورة/صفحة (3×4)
+                </button>
+                <button
+                  type="button"
+                  className={`fe-density-btn${photoDensity === 16 ? ' is-active' : ''}`}
+                  aria-pressed={photoDensity === 16}
+                  onClick={() => {
+                    setPhotoDensity(16)
+                    if (canEdit) markDirty()
+                  }}
+                >
+                  16 صورة/صفحة (4×4)
+                </button>
+              </div>
+            </div>
+
+            <label className="fe-blank-toggle">
+              <input
+                type="checkbox"
+                checked={blankPrintMode}
+                onChange={(e) => setBlankPrintMode(e.target.checked)}
+              />
+              <span>نسخة فارغة للطباعة</span>
+            </label>
+          </div>
+        )}
 
         {/* Collapsible Header Metadata Fields */}
         {showMetaDrawer && (
           <div className="fe-meta-drawer">
             <div className="fe-meta-grid">
               <label className="fe-field">
-                <span>تاريخ الزيارة</span>
+                <span>تاريخ الدفعة / الزيارة</span>
                 <input
                   type="date"
-                  value={v17.visitDate ?? ''}
+                  value={activeBatch.date || v17.visitDate || ''}
                   disabled={!canEdit}
                   onChange={(e) => {
-                    setV17((p) => ({ ...p, visitDate: e.target.value }))
-                    markDirty()
+                    const nextDate = e.target.value
+                    mutateActiveBatch((b) => ({ ...b, date: nextDate }))
+                    setV17((p) => ({ ...p, visitDate: nextDate }))
                   }}
                 />
               </label>
@@ -775,11 +1041,12 @@ export function FormSubmissionPage({
                 <span>اسم المشرف الميداني</span>
                 <input
                   type="text"
-                  value={v17.supervisorName ?? ''}
+                  value={activeBatchSupervisor}
                   disabled={!canEdit}
                   onChange={(e) => {
-                    setV17((p) => ({ ...p, supervisorName: e.target.value }))
-                    markDirty()
+                    const nextName = e.target.value
+                    mutateActiveBatch((b) => ({ ...b, supervisorName: nextName }))
+                    setV17((p) => ({ ...p, supervisorName: nextName }))
                   }}
                 />
               </label>
@@ -857,15 +1124,91 @@ export function FormSubmissionPage({
         )}
       </header>
 
-      {/* Main Content: Either Interactive Editor OR Official A4 PDF Preview */}
+      {/* Multi-Batch Strip («شريط الدفعات والصبّات» — matching image_3.png) */}
+      {isMultiBatchMode && (
+        <section className="fe-batches-card no-print" aria-label="شريط الدفعات والصبّات">
+          <div className="fe-batches-head">
+            <span className="fe-batches-accent" aria-hidden="true" />
+            <h2>شريط الدفعات والصبّات (كل دفعة مستقلة باختباراتها وجدول رشّها وملف PDF الخاص بها)</h2>
+          </div>
+
+          <div className="fe-batches-strip" role="tablist" aria-label="قائمة دفعات الاستمارة">
+            {batches.map((b) => {
+              const isActive = b.id === activeBatch.id
+              const bp = computeBatchProgress(form, b)
+              const isDone = b.status === 'completed'
+              return (
+                <button
+                  key={b.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  className={`fe-batch-card${isActive ? ' is-active' : ''}${isDone ? ' is-done' : ''}`}
+                  onClick={() => switchBatch(b.id)}
+                >
+                  <div className="fe-batch-card-top">
+                    <strong className="fe-batch-card-name">{b.name}</strong>
+                    <span className={`fe-batch-status${isDone ? ' is-done' : ''}`}>
+                      {isDone ? 'مكتملة ✓' : 'جارية'}
+                    </span>
+                  </div>
+                  <div className="fe-batch-card-meta">
+                    <span>
+                      {b.description ? `${b.description} • ` : ''}
+                      {formatNumber(bp.completedItems)}/{formatNumber(bp.totalItems)}
+                    </span>
+                    <span dir="ltr">{formatSlashDate(b.date)}</span>
+                  </div>
+                </button>
+              )
+            })}
+
+            {canEdit && (
+              <button
+                type="button"
+                className="fe-batch-add-card"
+                onClick={openAddBatchModal}
+              >
+                <span className="fe-batch-add-plus">+</span>
+                <span>إضافة دفعة جديدة</span>
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* Active Batch Info Strip (matching image_3.png) */}
+      {isMultiBatchMode && viewMode === 'edit' && (
+        <div className="fe-batch-info-bar no-print">
+          <div className="fe-batch-info-details">
+            <span>
+              الدفعة: <strong>{activeBatch.name}</strong>
+              {activeBatch.description ? ` (${activeBatch.description})` : ''}
+            </span>
+            <span>
+              تاريخ الصب/التنفيذ: <strong dir="ltr">{formatSlashDate(activeBatch.date)}</strong>
+            </span>
+            <span>
+              المشرف: <strong>{activeBatchSupervisor}</strong>
+            </span>
+          </div>
+          <span className={`fe-pill ${activeBatch.status === 'completed' ? 'fe-pill--done' : 'fe-pill--amber'}`}>
+            {activeBatch.status === 'completed' ? 'دفعة معتمدة ✓' : 'دفعة قيد المتابعة'}
+          </span>
+        </div>
+      )}
+
+      {/* Main Content: Either Interactive Batch Editor OR Official A4 PDF Preview */}
       {viewMode === 'pdf' ? (
         <FormOfficialPdfView
           project={project}
           form={form}
           v17={v17}
+          activeBatch={activeBatch}
+          isMultiBatchMode={isMultiBatchMode}
           stageStartDate={stageStartDate}
           stageEndDate={stageEndDate}
-          generalNotes={generalNotes}
+          generalNotes={activeBatch.generalNotes || generalNotes}
           allPhotos={allPhotos}
           byItemNumber={byItemNumber}
           photoDensity={photoDensity}
@@ -883,7 +1226,7 @@ export function FormSubmissionPage({
           {form.layout === 'zone_matrix' ? (
             <div className="fe-matrices-stack">
               {(form.matrices ?? []).map((matrix) => {
-                const cells = v17.matrices?.[String(matrix.matrixIndex)]?.cells ?? {}
+                const cells = activeBatch.matrices?.[String(matrix.matrixIndex)]?.cells ?? {}
                 const headerInfo = F22_MATRIX_HEADERS[matrix.matrixIndex] ?? {
                   title: `جدول المناطق (${matrix.matrixIndex})`,
                   subtitle: `${matrix.zones.length} منطقة`,
@@ -990,7 +1333,6 @@ export function FormSubmissionPage({
                 )
               })}
 
-              {/* Fixed Notes for F22 */}
               {form.fixedNotes && form.fixedNotes.length > 0 && (
                 <section className="fe-section-card">
                   <div className="fe-section-head">
@@ -999,7 +1341,7 @@ export function FormSubmissionPage({
                   </div>
                   <div className="fe-fixed-notes-list">
                     {form.fixedNotes.map((note, idx) => {
-                      const isChecked = Boolean(v17.fixedNotesChecked?.[idx])
+                      const isChecked = Boolean(activeBatch.fixedNotesChecked?.[idx])
                       return (
                         <div key={idx} className="fe-fixed-note-row">
                           <button
@@ -1035,9 +1377,8 @@ export function FormSubmissionPage({
 
                   <div className="fe-items-list">
                     {section.items.map((item) => {
-                      const itemData = v17.items?.[String(item.number)] ?? { checked: false, note: '' }
+                      const itemData = activeBatch.items?.[String(item.number)] ?? { checked: false, note: '' }
                       const itemPhotos = byItemNumber.get(item.number) ?? []
-                      const isExpanded = expandedPhotoItem === item.number
                       const isUploadingThis = uploadingItemNum === item.number
 
                       return (
@@ -1047,7 +1388,6 @@ export function FormSubmissionPage({
                           data={itemData}
                           photos={itemPhotos}
                           canEdit={canEdit}
-                          isPhotoTrayOpen={isExpanded}
                           isUploading={isUploadingThis}
                           onToggleChecked={() =>
                             updateItem(item.number, (prev) => ({ ...prev, checked: !prev.checked }))
@@ -1076,11 +1416,9 @@ export function FormSubmissionPage({
                               days: removeDayEntry(prev.days, dayId),
                             }))
                           }
-                          onTogglePhotoTray={() =>
-                            setExpandedPhotoItem((prev) => (prev === item.number ? null : item.number))
-                          }
-                          onAttachPhoto={() => triggerPhotoPicker(item.number)}
-                          onPreviewPhoto={setLightboxPhoto}
+                          onCameraPhoto={() => triggerPhotoPicker(item.number, 'camera')}
+                          onGalleryPhoto={() => triggerPhotoPicker(item.number, 'gallery')}
+                          onPreviewPhoto={openPhotoLightbox}
                           onDeletePhoto={(p) => void handleDeleteAttachment(p)}
                         />
                       )
@@ -1094,35 +1432,51 @@ export function FormSubmissionPage({
           {/* General Notes & General Photos Section */}
           <section className="fe-section-card">
             <div className="fe-section-head">
-              <h2 className="fe-section-title">ملاحظات عامة وتوثيق مصوّر إضافي</h2>
+              <h2 className="fe-section-title">
+                ملاحظات عامة وتوثيق مصوّر إضافي {isMultiBatchMode ? `(${activeBatch.name})` : ''}
+              </h2>
               {canEdit && (
-                <button
-                  type="button"
-                  className="fe-photo-btn"
-                  onClick={() => triggerPhotoPicker('general')}
-                >
-                  <Icon name="camera" />
-                  <span>+ صورة عامة</span>
-                </button>
+                <div className="fe-photo-inline-btns">
+                  <button
+                    type="button"
+                    className="fe-cam-btn"
+                    onClick={() => triggerPhotoPicker(null, 'camera')}
+                  >
+                    📷 تصوير
+                  </button>
+                  <button
+                    type="button"
+                    className="fe-gal-btn"
+                    onClick={() => triggerPhotoPicker(null, 'gallery')}
+                  >
+                    🖼️ الاستوديو
+                  </button>
+                </div>
               )}
             </div>
             <div className="fe-general-body">
               <textarea
                 className="fe-general-textarea"
                 rows={3}
-                placeholder="أضف أي ملاحظات عامة أو توصيات هندسية على مستوى الاستمارة بالكامل…"
+                placeholder="أضف أي ملاحظات عامة أو توصيات هندسية على مستوى الدفعة أو الاستمارة…"
                 disabled={!canEdit}
-                value={generalNotes}
+                value={isMultiBatchMode ? (activeBatch.generalNotes ?? '') : generalNotes}
                 onChange={(e) => {
-                  setGeneralNotes(e.target.value)
-                  markDirty()
+                  const val = e.target.value
+                  if (isMultiBatchMode) {
+                    mutateActiveBatch((b) => ({ ...b, generalNotes: val }))
+                  } else {
+                    setGeneralNotes(val)
+                    markDirty()
+                  }
                 }}
               />
               {allPhotos.length > 0 && (
                 <div className="fe-all-photos-bar">
                   <span>
-                    إجمالي الصور المرفقة في هذه الاستمارة: <strong>{formatNumber(allPhotos.length)}</strong>{' '}
-                    (تظهر مرقّمة <code>ص1</code>..<code>ص{formatNumber(allPhotos.length)}</code> في ملحق PDF)
+                    صور {isMultiBatchMode ? activeBatch.name : 'الاستمارة'}:{' '}
+                    <strong>{formatNumber(allPhotos.length)}</strong>{' '}
+                    (مرقّمة <code>ص1</code>..<code>ص{formatNumber(allPhotos.length)}</code> في ملحق PDF)
                   </span>
                   <button
                     type="button"
@@ -1136,7 +1490,7 @@ export function FormSubmissionPage({
             </div>
           </section>
 
-          {/* Electronic Signatures Section (for saved submissions) */}
+          {/* Electronic Signatures Section */}
           {submission && (
             <div className="no-print">
               <FormSignaturesSection
@@ -1148,7 +1502,7 @@ export function FormSubmissionPage({
             </div>
           )}
 
-          {/* Bottom Save / Archive Footer */}
+          {/* Bottom Action Bar */}
           {canEdit && (
             <div className="fe-bottom-bar">
               <div className="fe-bottom-actions">
@@ -1156,7 +1510,7 @@ export function FormSubmissionPage({
                   type="button"
                   className="fe-btn fe-btn--outline"
                   disabled={saving}
-                  onClick={() => void saveSubmission('draft')}
+                  onClick={handleSaveDraft}
                 >
                   {saving ? 'جارٍ الحفظ…' : 'حفظ المسودة'}
                 </button>
@@ -1164,10 +1518,9 @@ export function FormSubmissionPage({
                   type="button"
                   className="fe-btn fe-btn--primary"
                   disabled={saving}
-                  onClick={() => void saveSubmission('completed')}
+                  onClick={handleApproveCurrentBatch}
                 >
-                  <Icon name="check" />
-                  اعتماد كمكتملة
+                  {isMultiBatchMode ? 'اعتماد الدفعة الحالية ✓' : 'اعتماد الاستمارة ✓'}
                 </button>
               </div>
               {submission && (
@@ -1185,10 +1538,163 @@ export function FormSubmissionPage({
         </div>
       )}
 
-      {/* Photo Lightbox Modal */}
+      {/* Modal 1: Add New Batch («+ إضافة دفعة جديدة») */}
+      {showAddBatchModal && (
+        <div
+          className="fe-modal-backdrop no-print"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="add-batch-title"
+          onClick={() => setShowAddBatchModal(false)}
+        >
+          <div className="fe-modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="fe-modal-head">
+              <h2 id="add-batch-title">إضافة دفعة / صبّة جديدة</h2>
+              <button
+                type="button"
+                className="fe-modal-close"
+                aria-label="إغلاق"
+                onClick={() => setShowAddBatchModal(false)}
+              >
+                ×
+              </button>
+            </div>
+            <p className="fe-modal-desc">
+              ستُنشأ دفعة مستقلة تمامًا ببنودها واختباراتها وجدول رشّها وصورها وملف الـ PDF الخاص بها دون التأثير على الدفعات السابقة.
+            </p>
+            <div className="fe-modal-form">
+              <label className="fe-field">
+                <span>اسم الدفعة *</span>
+                <input
+                  type="text"
+                  maxLength={100}
+                  placeholder={`مثال: الدفعة ${batches.length + 1}: أعمدة الجهة الشرقية`}
+                  value={newBatchName}
+                  onChange={(e) => setNewBatchName(e.target.value)}
+                />
+              </label>
+              <label className="fe-field">
+                <span>تاريخ الصب / التنفيذ *</span>
+                <input
+                  type="date"
+                  value={newBatchDate}
+                  onChange={(e) => setNewBatchDate(e.target.value)}
+                />
+              </label>
+              <label className="fe-field">
+                <span>الوصف أو الكمية (اختياري)</span>
+                <input
+                  type="text"
+                  maxLength={120}
+                  placeholder="مثال: 8 أعمدة أو القواعد الشرقية"
+                  value={newBatchDesc}
+                  onChange={(e) => setNewBatchDesc(e.target.value)}
+                />
+              </label>
+            </div>
+            <div className="fe-modal-actions">
+              <button
+                type="button"
+                className="fe-btn fe-btn--primary"
+                onClick={confirmAddBatch}
+              >
+                إنشاء الدفعة والبدء بتعبئتها
+              </button>
+              <button
+                type="button"
+                className="fe-btn fe-btn--outline"
+                onClick={() => setShowAddBatchModal(false)}
+              >
+                إلغاء
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 2: Copy Ready Rafid Log («📋 نسخ سجل رافد الجاهز») */}
+      {showRafidModal && (
+        <div
+          className="fe-modal-backdrop no-print"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="rafid-modal-title"
+          onClick={() => setShowRafidModal(false)}
+        >
+          <div className="fe-modal-card fe-modal-card--wide" onClick={(e) => e.stopPropagation()}>
+            <div className="fe-modal-head">
+              <h2 id="rafid-modal-title">📋 نسخ سجل رافد الجاهز</h2>
+              <button
+                type="button"
+                className="fe-modal-close"
+                aria-label="إغلاق"
+                onClick={() => setShowRafidModal(false)}
+              >
+                ×
+              </button>
+            </div>
+
+            {batches.length > 1 && (
+              <div className="fe-rafid-scope" role="tablist" aria-label="نطاق سجل رافد">
+                <button
+                  type="button"
+                  role="tab"
+                  className={`fe-segmented-btn${rafidScope === 'active' ? ' is-active' : ''}`}
+                  aria-selected={rafidScope === 'active'}
+                  onClick={() => {
+                    setRafidScope('active')
+                    setRafidCopied(false)
+                  }}
+                >
+                  الدفعة الحالية فقط ({activeBatch.name})
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  className={`fe-segmented-btn${rafidScope === 'all' ? ' is-active' : ''}`}
+                  aria-selected={rafidScope === 'all'}
+                  onClick={() => {
+                    setRafidScope('all')
+                    setRafidCopied(false)
+                  }}
+                >
+                  جميع دفعات الاستمارة مجمّعة ({formatNumber(batches.length)} دفعات)
+                </button>
+              </div>
+            )}
+
+            <textarea
+              className="fe-rafid-preview"
+              rows={11}
+              readOnly
+              value={rafidPreviewText}
+              aria-label="نص سجل رافد الجاهز للنسخ"
+            />
+
+            <div className="fe-modal-actions">
+              <button
+                type="button"
+                className="fe-btn fe-btn--rafid"
+                onClick={() => void handleCopyRafid()}
+              >
+                {rafidCopied ? '✓ تم النسخ! جاهز للصق في رافد' : '📋 نسخ النص الآن'}
+              </button>
+              <button
+                type="button"
+                className="fe-btn fe-btn--outline"
+                onClick={() => setShowRafidModal(false)}
+              >
+                إغلاق
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 3: Photo Lightbox with Short Caption & Delete */}
       {lightboxPhoto && (
         <div
-          className="fe-lightbox"
+          className="fe-lightbox no-print"
           role="dialog"
           aria-modal="true"
           aria-label={`معاينة الصورة ${lightboxPhoto.codeLabel}`}
@@ -1196,9 +1702,9 @@ export function FormSubmissionPage({
         >
           <div className="fe-lightbox-inner" onClick={(e) => e.stopPropagation()}>
             <div className="fe-lightbox-head">
-              <div>
-                <span className="pdf-photo-badge-num">{lightboxPhoto.codeLabel}</span>{' '}
-                <span className="pdf-photo-badge-item">{lightboxPhoto.itemBadge}</span>{' '}
+              <div className="fe-lightbox-badges">
+                <span className="pdf-photo-badge-num">{lightboxPhoto.codeLabel}</span>
+                <span className="pdf-photo-badge-item">{lightboxPhoto.itemBadge}</span>
                 <strong>{lightboxPhoto.caption}</strong>
               </div>
               <button
@@ -1210,6 +1716,34 @@ export function FormSubmissionPage({
               </button>
             </div>
             <img src={lightboxPhoto.imageUrl} alt={lightboxPhoto.caption} />
+            {canEdit && (
+              <div className="fe-lightbox-footer">
+                <div className="fe-lightbox-caption-row">
+                  <input
+                    type="text"
+                    maxLength={140}
+                    className="fe-lightbox-caption-input"
+                    placeholder="تعليق قصير اختياري يظهر أسفل الصورة في ملحق الـ PDF…"
+                    value={lightboxCaption}
+                    onChange={(e) => setLightboxCaption(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="fe-btn fe-btn--primary"
+                    onClick={saveLightboxCaption}
+                  >
+                    حفظ التعليق
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className="fe-btn fe-btn--danger-ghost"
+                  onClick={() => void handleDeleteAttachment(lightboxPhoto)}
+                >
+                  حذف الصورة
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1222,7 +1756,6 @@ function V17ItemCard({
   data,
   photos,
   canEdit,
-  isPhotoTrayOpen,
   isUploading,
   onToggleChecked,
   onChangeNote,
@@ -1230,8 +1763,8 @@ function V17ItemCard({
   onAddDay,
   onToggleFixedDay,
   onRemoveDay,
-  onTogglePhotoTray,
-  onAttachPhoto,
+  onCameraPhoto,
+  onGalleryPhoto,
   onPreviewPhoto,
   onDeletePhoto,
 }: {
@@ -1239,7 +1772,6 @@ function V17ItemCard({
   data: V17ItemData
   photos: readonly IndexedPdfPhoto[]
   canEdit: boolean
-  isPhotoTrayOpen: boolean
   isUploading: boolean
   onToggleChecked: () => void
   onChangeNote: (val: string) => void
@@ -1247,8 +1779,8 @@ function V17ItemCard({
   onAddDay: () => void
   onToggleFixedDay: (dayId: string) => void
   onRemoveDay: (dayId: string) => void
-  onTogglePhotoTray: () => void
-  onAttachPhoto: () => void
+  onCameraPhoto: () => void
+  onGalleryPhoto: () => void
   onPreviewPhoto: (photo: IndexedPdfPhoto) => void
   onDeletePhoto: (photo: IndexedPdfPhoto) => void
 }) {
@@ -1257,54 +1789,30 @@ function V17ItemCard({
 
   return (
     <article className={`fe-item-row${data.checked ? ' is-checked' : ''}`}>
-      {/* Header Row: Number + Verbatim Text on Right | Photo Button + Checkbox on Left */}
+      {/* Header Row: Number + Verbatim Text on Right | Checkbox on Left (matching image_3.png & image.png) */}
       <div className="fe-item-head">
         <div className="fe-item-title-wrap">
           <span className="fe-item-num">{formatNumber(item.number)}</span>
           <h3 className="fe-item-text">{item.text}</h3>
         </div>
 
-        <div className="fe-item-controls">
-          <button
-            type="button"
-            className={`fe-photo-btn${photos.length > 0 ? ' has-photos' : ''}`}
-            disabled={!canEdit && photos.length === 0}
-            onClick={() => {
-              if (photos.length > 0 || !canEdit) onTogglePhotoTray()
-              else onAttachPhoto()
-            }}
-            aria-label={`صور البند ${item.number}`}
-          >
-            <Icon name="camera" />
-            <span>
-              {isUploading
-                ? 'جارٍ الرفع…'
-                : photos.length > 0
-                  ? `+ صورة • ${formatNumber(photos.length)}`
-                  : '+ صورة'}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            className={`fe-check-btn${data.checked ? ' is-checked' : ''}`}
-            aria-label={`حالة تنفيذ البند ${item.number}: ${item.text}`}
-            aria-pressed={data.checked}
-            disabled={!canEdit}
-            onClick={onToggleChecked}
-          >
-            {data.checked ? '✓' : ''}
-          </button>
-        </div>
+        <button
+          type="button"
+          className={`fe-check-btn${data.checked ? ' is-checked' : ''}`}
+          aria-label={`حالة تنفيذ البند ${item.number}: ${item.text}`}
+          aria-pressed={data.checked}
+          disabled={!canEdit}
+          onClick={onToggleChecked}
+        >
+          {data.checked ? '✓' : ''}
+        </button>
       </div>
 
-      {/* Multi-Day Tracker Box (Fixed dayLabels OR Flexible + تسجيل يوم) */}
+      {/* Multi-Day Curing Tracker Box (matching image.png #19) */}
       {item.itemType === 'multi_day' && multiSummary && (
         <div className="fe-multiday-box">
           <div className="fe-multiday-top">
-            <span className={`fe-multiday-status fe-multiday-status--${multiSummary.tone}`}>
-              {multiSummary.statusText}
-            </span>
+            <span className="fe-multiday-label">{multiSummary.statusText}</span>
 
             {canEdit && (
               <div className="fe-multiday-actions">
@@ -1313,16 +1821,18 @@ function V17ItemCard({
                   className="fe-day-add-btn"
                   onClick={onAddDay}
                 >
-                  + تسجيل يوم
+                  {isFixedDays ? '+ تسجيل يوم إضافي' : '+ تسجيل يوم'}
                 </button>
-                <button
-                  type="button"
-                  className={`fe-day-complete-btn${data.checked ? ' is-done' : ''}`}
-                  aria-pressed={data.checked}
-                  onClick={onToggleChecked}
-                >
-                  {data.checked ? '✓ تم اعتماد الاكتمال' : 'اعتماد الاكتمال'}
-                </button>
+                {!isFixedDays && (
+                  <button
+                    type="button"
+                    className={`fe-day-complete-btn${data.checked ? ' is-done' : ''}`}
+                    aria-pressed={data.checked}
+                    onClick={onToggleChecked}
+                  >
+                    {data.checked ? '✓ تم اعتماد الاكتمال' : 'اعتماد الاكتمال'}
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -1387,64 +1897,75 @@ function V17ItemCard({
         />
       )}
 
-      {/* Inline Notes Textarea (auto-wrapping, max 300 chars) */}
-      <div className="fe-item-note-wrap fe-field-count-wrap">
-        <textarea
-          rows={1}
-          maxLength={ITEM_NOTE_MAX}
-          className="fe-item-note-input"
-          aria-label={`ملاحظات البند ${item.number}`}
-          placeholder={item.noteTemplate || 'ملاحظات المشرف الميداني…'}
-          disabled={!canEdit}
-          value={data.note}
-          onChange={(e) => {
-            autoResizeTextarea(e.currentTarget)
-            onChangeNote(e.target.value.slice(0, ITEM_NOTE_MAX))
-          }}
-        />
-        <CharCounter value={data.note} max={ITEM_NOTE_MAX} />
+      {/* Notes Textarea + Camera & Gallery Buttons directly beside it (matching image.png & image_3.png) */}
+      <div className="fe-note-photo-row">
+        <div className="fe-item-note-wrap fe-field-count-wrap">
+          <textarea
+            rows={1}
+            maxLength={ITEM_NOTE_MAX}
+            className="fe-item-note-input"
+            aria-label={`ملاحظات البند ${item.number}`}
+            placeholder={item.noteTemplate || 'ملاحظات المشرف الميداني…'}
+            disabled={!canEdit}
+            value={data.note}
+            onChange={(e) => {
+              autoResizeTextarea(e.currentTarget)
+              onChangeNote(e.target.value.slice(0, ITEM_NOTE_MAX))
+            }}
+          />
+          <CharCounter value={data.note} max={ITEM_NOTE_MAX} />
+        </div>
+
+        {canEdit && (
+          <div className="fe-photo-inline-btns">
+            <button
+              type="button"
+              className="fe-cam-btn"
+              disabled={isUploading}
+              onClick={onCameraPhoto}
+              aria-label={`تصوير بالكاميرا للبند ${item.number}`}
+            >
+              📷 {isUploading ? 'جارٍ الرفع…' : 'تصوير'}
+            </button>
+            <button
+              type="button"
+              className="fe-gal-btn"
+              disabled={isUploading}
+              onClick={onGalleryPhoto}
+              aria-label={`اختيار صور من الاستوديو للبند ${item.number}`}
+            >
+              🖼️ الاستوديو
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Expandable Item Photo Tray */}
-      {(isPhotoTrayOpen || photos.length > 0) && isPhotoTrayOpen && (
-        <div className="fe-photo-tray">
-          <div className="fe-photo-tray-head">
-            <span>صور البند ({formatNumber(photos.length)})</span>
-            {canEdit && (
-              <button type="button" className="fe-btn fe-btn--subtle" onClick={onAttachPhoto}>
-                <Icon name="camera" /> إضافة صور أخرى
+      {/* Compact Sequential Thumbnails Strip (ص1، ص2...) right below notes (matching image_3.png) */}
+      {photos.length > 0 && (
+        <div className="fe-thumb-strip" aria-label={`صور البند ${item.number}`}>
+          {photos.map((photo) => (
+            <div key={photo.photoIndex} className="fe-thumb-card">
+              <button
+                type="button"
+                className="fe-thumb-btn"
+                onClick={() => onPreviewPhoto(photo)}
+                title={`${photo.codeLabel} — ${photo.caption}`}
+              >
+                <img src={photo.imageUrl} alt={photo.caption} />
+                <span className="fe-thumb-badge">{photo.codeLabel}</span>
               </button>
-            )}
-          </div>
-          {photos.length > 0 ? (
-            <div className="fe-photo-thumbs">
-              {photos.map((photo) => (
-                <div key={photo.photoIndex} className="fe-photo-thumb">
-                  <button
-                    type="button"
-                    className="fe-photo-thumb-btn"
-                    onClick={() => onPreviewPhoto(photo)}
-                    title={`معاينة ${photo.codeLabel}`}
-                  >
-                    <img src={photo.imageUrl} alt={photo.caption} />
-                    <span className="fe-photo-thumb-badge">{photo.codeLabel}</span>
-                  </button>
-                  {canEdit && (
-                    <button
-                      type="button"
-                      className="fe-photo-thumb-del"
-                      aria-label={`حذف ${photo.codeLabel}`}
-                      onClick={() => onDeletePhoto(photo)}
-                    >
-                      ×
-                    </button>
-                  )}
-                </div>
-              ))}
+              {canEdit && (
+                <button
+                  type="button"
+                  className="fe-thumb-del"
+                  aria-label={`حذف ${photo.codeLabel}`}
+                  onClick={() => onDeletePhoto(photo)}
+                >
+                  ×
+                </button>
+              )}
             </div>
-          ) : (
-            <p className="fe-photo-tray-empty">لا توجد صور مرفقة لهذا البند بعد.</p>
-          )}
+          ))}
         </div>
       )}
     </article>
@@ -1464,7 +1985,6 @@ function V17SubfieldsEditor({
 }) {
   const cols = item.columns ?? []
 
-  // Variant A: subRows table (e.g., F02 #13, F03 #22)
   if (item.subRows && item.subRows.length > 0) {
     return (
       <div className="fe-subtable-scroll">
@@ -1510,7 +2030,6 @@ function V17SubfieldsEditor({
     )
   }
 
-  // Variant B: multi-row entry table (e.g., F02 #1 أبعاد البيارة, F03 #1 أبعاد الخزان)
   if (item.entryRows && item.entryRows > 0) {
     return (
       <div className="fe-subtable-scroll">
@@ -1554,7 +2073,6 @@ function V17SubfieldsEditor({
     )
   }
 
-  // Variant C: clean horizontal grid of labeled cards (matching image.png items 14-17)
   return (
     <div className="fe-subcards-grid">
       {cols.map((col, ci) => {

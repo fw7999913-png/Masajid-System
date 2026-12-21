@@ -67,11 +67,11 @@ export async function projectRecords(db: PoolClient, id: string | null) {
     ) obs ON true
     LEFT JOIN LATERAL (
       SELECT
-        count(*) FILTER (WHERE s.status='completed')::int AS completed_forms_count,
-        count(DISTINCT s.template_id) FILTER (WHERE s.status='completed')::int AS completed_templates_count,
-        count(DISTINCT s.template_id) FILTER (WHERE s.status='draft')::int AS draft_templates_count,
-        array_agg(DISTINCT s.template_code) FILTER (WHERE s.status='completed') AS completed_template_codes,
-        array_agg(DISTINCT s.template_code) FILTER (WHERE s.status='draft') AS draft_template_codes,
+        count(*) FILTER (WHERE s.status='completed' AND coalesce((s.payload->'v17'->>'itemClosed')::boolean, true))::int AS completed_forms_count,
+        count(DISTINCT s.template_id) FILTER (WHERE s.status='completed' AND coalesce((s.payload->'v17'->>'itemClosed')::boolean, true))::int AS completed_templates_count,
+        count(DISTINCT s.template_id) FILTER (WHERE s.status='draft' OR NOT coalesce((s.payload->'v17'->>'itemClosed')::boolean, true))::int AS draft_templates_count,
+        array_agg(DISTINCT s.template_code) FILTER (WHERE s.status='completed' AND coalesce((s.payload->'v17'->>'itemClosed')::boolean, true)) AS completed_template_codes,
+        array_agg(DISTINCT s.template_code) FILTER (WHERE s.status='draft' OR NOT coalesce((s.payload->'v17'->>'itemClosed')::boolean, true)) AS draft_template_codes,
         max(
           CASE
             WHEN t.form_number >= 41 THEN 6

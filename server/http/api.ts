@@ -11,11 +11,18 @@ import { FormsService } from '../services/forms.ts'
 import { DefectsService } from '../services/defects.ts'
 import { SignaturesService } from '../services/signatures.ts'
 import { ArchiveService } from '../services/archive/archiveService.ts'
+import { WorkspaceService, type BinaryContentResult } from '../services/workspace.ts'
 import { parseReportFormat, ReportsService, type GeneratedReport } from '../services/reports/reportsService.ts'
 import { ForbiddenError } from '../domain/authorization.ts'
 import { NotFoundError } from '../domain/errors.ts'
 import { ValidationError } from '../contracts/validation.ts'
 import { MAX_IMAGE_BYTES, PayloadTooLargeError, UnsupportedMediaError } from '../storage/imageValidation.ts'
+import {
+  buildUtf8ContentDisposition,
+  DocumentTooLargeError,
+  MAX_DOCUMENT_BYTES,
+  UnsupportedDocumentError,
+} from '../storage/documentValidation.ts'
 import { LocalDiskStorageAdapter } from '../storage/localStorage.ts'
 import type { StorageAdapter } from '../storage/storageAdapter.ts'
 
@@ -62,7 +69,7 @@ async function body(req: IncomingMessage, maxBytes = 65536): Promise<unknown> {
   catch { throw new ValidationError('Malformed JSON') }
 }
 
-async function binaryBody(req: IncomingMessage): Promise<Buffer> {
+async function binaryBody(req: IncomingMessage, maxBytes = MAX_IMAGE_BYTES): Promise<Buffer> {
   if (req.headers['x-masajid-upload'] !== '1') {
     throw new HttpError(400, 'طلب رفع غير مكتمل.')
   }
@@ -70,7 +77,11 @@ async function binaryBody(req: IncomingMessage): Promise<Buffer> {
   let size = 0
   for await (const chunk of req) {
     size += chunk.length
-    if (size > MAX_IMAGE_BYTES) throw new PayloadTooLargeError('Image exceeds limit')
+    if (size > maxBytes) {
+      throw maxBytes > MAX_IMAGE_BYTES
+        ? new DocumentTooLargeError('Document exceeds limit')
+        : new PayloadTooLargeError('Image exceeds limit')
+    }
     chunks.push(chunk)
   }
   return Buffer.concat(chunks)
@@ -85,7 +96,11 @@ function decodeHeader(value: string | string[] | undefined): string | undefined 
 function publicError(error: unknown, method?: string, reqPath?: string): [number, string] {
   if (error instanceof HttpError) return [error.status, error.message]
   if (error instanceof NotFoundError) return [404, 'المورد غير موجود.']
+  if (error instanceof DocumentTooLargeError) return [413, 'حجم الملف يتجاوز الحد المسموح (20 ميجابايت).']
   if (error instanceof PayloadTooLargeError) return [413, 'حجم الصورة يتجاوز الحد المسموح (10 ميجابايت).']
+  if (error instanceof UnsupportedDocumentError) {
+    return [415, 'صيغة الملف غير مدعومة. يُسمح بملفات PDF وWord وExcel وصور JPEG أو PNG أو WebP.']
+  }
   if (error instanceof UnsupportedMediaError) return [415, 'صيغة الملف غير مدعومة. يُسمح فقط بصور JPEG أو PNG أو WebP.']
   if (error instanceof RateLimited) {
     const mins = Math.max(1, Math.ceil(error.retryAfterSeconds / 60))
@@ -170,6 +185,7 @@ export function createApi(
   const signatures = new SignaturesService(pool, storage)
   const reports = new ReportsService(pool, storage)
   const archive = new ArchiveService(pool, storage)
+  const workspace = new WorkspaceService(pool, storage)
 
   return async (req: IncomingMessage, res: ServerResponse) => {
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
@@ -186,6 +202,19 @@ export function createApi(
       )
       res.setHeader('Cache-Control', 'private, no-store')
       res.end(report.buffer)
+    }
+    const sendBinaryContent = (item: BinaryContentResult, fallbackBase: string, forceDownload = false) => {
+      const canInline = !forceDownload && (item.mediaType.startsWith('image/') || item.mediaType === 'application/pdf')
+      res.statusCode = 200
+      res.setHeader('Content-Type', item.mediaType)
+      res.setHeader('Content-Length', String(item.data.length))
+      res.setHeader('X-Content-Type-Options', 'nosniff')
+      res.setHeader(
+        'Content-Disposition',
+        buildUtf8ContentDisposition(item.originalFilename, fallbackBase, item.extension, canInline ? 'inline' : 'attachment'),
+      )
+      res.setHeader('Cache-Control', 'private, no-store')
+      res.end(item.data)
     }
     const method = req.method
     const parsedUrl = new URL(req.url ?? '/', origin)
@@ -544,6 +573,166 @@ export function createApi(
         const scopeParam = parsedUrl.searchParams.get('scope') === 'all' ? 'all' : 'assigned'
         const projectIdParam = parsedUrl.searchParams.get('projectId') ?? undefined
         return send(200, await archive.getSyncManifest(actor, { scope: scopeParam, projectId: projectIdParam }))
+      }
+
+      // Workspace Summary (Notebook, Documents Vault, Open Issues counts)
+      const wsSummaryProjectId = reqPath.match(/^\/api\/projects\/([^/]+)\/workspace-summary$/)?.[1]
+      if (wsSummaryProjectId && method === 'GET') {
+        return send(200, await workspace.getProjectWorkspaceSummary(actor, decodeURIComponent(wsSummaryProjectId)))
+      }
+
+      // Notebook (Association-wide & Project-scoped)
+      if (reqPath === '/api/notebook') {
+        if (method === 'GET') return send(200, await workspace.listNotebookNotes(actor, null))
+        if (method === 'POST') return send(201, await workspace.createNotebookNote(actor, null, await body(req)))
+      }
+      const projNotebookId = reqPath.match(/^\/api\/projects\/([^/]+)\/notebook$/)?.[1]
+      if (projNotebookId) {
+        const pid = decodeURIComponent(projNotebookId)
+        if (method === 'GET') return send(200, await workspace.listNotebookNotes(actor, pid))
+        if (method === 'POST') return send(201, await workspace.createNotebookNote(actor, pid, await body(req)))
+      }
+      const noteMatch = reqPath.match(/^\/api\/notebook\/([^/]+)$/)?.[1]
+      if (noteMatch && method === 'PATCH') {
+        return send(200, await workspace.updateNotebookNote(actor, decodeURIComponent(noteMatch), await body(req)))
+      }
+      const noteArchiveMatch = reqPath.match(/^\/api\/notebook\/([^/]+)\/archive$/)?.[1]
+      if (noteArchiveMatch && method === 'POST') {
+        await body(req)
+        await workspace.archiveNotebookNote(actor, decodeURIComponent(noteArchiveMatch))
+        return send(204)
+      }
+      const noteAttachmentsMatch = reqPath.match(/^\/api\/notebook\/([^/]+)\/attachments$/)?.[1]
+      if (noteAttachmentsMatch && method === 'POST') {
+        const data = await binaryBody(req, MAX_DOCUMENT_BYTES)
+        const declaredType = typeof req.headers['content-type'] === 'string' ? req.headers['content-type'] : undefined
+        const filename = decodeHeader(req.headers['x-filename'])
+        return send(
+          201,
+          await workspace.uploadNotebookAttachment(actor, decodeURIComponent(noteAttachmentsMatch), data, declaredType, filename),
+        )
+      }
+      const noteAttContentMatch = reqPath.match(/^\/api\/notebook\/attachments\/([^/]+)\/content$/)?.[1]
+      if (noteAttContentMatch && method === 'GET') {
+        const forceDownload = parsedUrl.searchParams.get('download') === '1'
+        const content = await workspace.getNotebookAttachmentContent(actor, decodeURIComponent(noteAttContentMatch))
+        return sendBinaryContent(content, 'notebook-attachment', forceDownload)
+      }
+      const noteAttArchiveMatch = reqPath.match(/^\/api\/notebook\/attachments\/([^/]+)\/archive$/)?.[1]
+      if (noteAttArchiveMatch && method === 'POST') {
+        await body(req)
+        await workspace.archiveNotebookAttachment(actor, decodeURIComponent(noteAttArchiveMatch))
+        return send(204)
+      }
+
+      // Project Documents & Contracts Vault
+      const projDocsId = reqPath.match(/^\/api\/projects\/([^/]+)\/documents$/)?.[1]
+      if (projDocsId) {
+        const pid = decodeURIComponent(projDocsId)
+        if (method === 'GET') return send(200, await workspace.listProjectDocuments(actor, pid))
+        if (method === 'POST') {
+          const data = await binaryBody(req, MAX_DOCUMENT_BYTES)
+          const declaredType = typeof req.headers['content-type'] === 'string' ? req.headers['content-type'] : undefined
+          const filename = decodeHeader(req.headers['x-filename'])
+          const title = decodeHeader(req.headers['x-doc-title'])
+          const category = parsedUrl.searchParams.get('category') ?? decodeHeader(req.headers['x-doc-category'])
+          const notes = decodeHeader(req.headers['x-doc-notes'])
+          const pinned = parsedUrl.searchParams.get('pinned') === '1' || req.headers['x-doc-pinned'] === '1'
+          return send(
+            201,
+            await workspace.uploadProjectDocument(actor, pid, data, declaredType, filename, {
+              title,
+              category: category ?? undefined,
+              notes,
+              pinned,
+            }),
+          )
+        }
+      }
+      const projDocItem = reqPath.match(/^\/api\/projects\/([^/]+)\/documents\/([^/]+)$/)
+      if (projDocItem && method === 'PATCH') {
+        return send(
+          200,
+          await workspace.updateProjectDocument(
+            actor,
+            decodeURIComponent(projDocItem[1]!),
+            decodeURIComponent(projDocItem[2]!),
+            await body(req),
+          ),
+        )
+      }
+      const projDocArchive = reqPath.match(/^\/api\/projects\/([^/]+)\/documents\/([^/]+)\/archive$/)
+      if (projDocArchive && method === 'POST') {
+        await body(req)
+        await workspace.archiveProjectDocument(actor, decodeURIComponent(projDocArchive[1]!), decodeURIComponent(projDocArchive[2]!))
+        return send(204)
+      }
+      const projDocContent = reqPath.match(/^\/api\/projects\/([^/]+)\/documents\/([^/]+)\/content$/)
+      if (projDocContent && method === 'GET') {
+        const forceDownload = parsedUrl.searchParams.get('download') === '1'
+        const content = await workspace.getProjectDocumentContent(
+          actor,
+          decodeURIComponent(projDocContent[1]!),
+          decodeURIComponent(projDocContent[2]!),
+        )
+        return sendBinaryContent(content, 'project-document', forceDownload)
+      }
+
+      // Project Issues (Manual + Automatic Daily Visit Contractor Defects)
+      const projIssuesId = reqPath.match(/^\/api\/projects\/([^/]+)\/issues$/)?.[1]
+      if (projIssuesId) {
+        const pid = decodeURIComponent(projIssuesId)
+        if (method === 'GET') return send(200, await workspace.listProjectIssues(actor, pid))
+        if (method === 'POST') return send(201, await workspace.createManualProjectIssue(actor, pid, await body(req)))
+      }
+      const projIssueItem = reqPath.match(/^\/api\/projects\/([^/]+)\/issues\/([^/]+)$/)
+      if (projIssueItem && method === 'PATCH') {
+        return send(
+          200,
+          await workspace.updateProjectIssue(
+            actor,
+            decodeURIComponent(projIssueItem[1]!),
+            decodeURIComponent(projIssueItem[2]!),
+            await body(req),
+          ),
+        )
+      }
+      const projIssueArchive = reqPath.match(/^\/api\/projects\/([^/]+)\/issues\/([^/]+)\/archive$/)
+      if (projIssueArchive && method === 'POST') {
+        await body(req)
+        await workspace.archiveProjectIssue(actor, decodeURIComponent(projIssueArchive[1]!), decodeURIComponent(projIssueArchive[2]!))
+        return send(204)
+      }
+      const projIssuePhoto = reqPath.match(/^\/api\/projects\/([^/]+)\/issues\/([^/]+)\/photo$/)
+      if (projIssuePhoto) {
+        const pid = decodeURIComponent(projIssuePhoto[1]!)
+        const iid = decodeURIComponent(projIssuePhoto[2]!)
+        if (method === 'GET') {
+          const content = await workspace.getProjectIssuePhotoContent(actor, pid, iid)
+          return sendBinaryContent(content, 'issue-photo', false)
+        }
+        if (method === 'POST') {
+          const data = await binaryBody(req, MAX_IMAGE_BYTES)
+          const declaredType = typeof req.headers['content-type'] === 'string' ? req.headers['content-type'] : undefined
+          const filename = decodeHeader(req.headers['x-filename'])
+          return send(201, await workspace.uploadProjectIssuePhoto(actor, pid, iid, data, declaredType, filename))
+        }
+      }
+
+      // Association Lessons Learned Bank
+      if (reqPath === '/api/lessons') {
+        if (method === 'GET') return send(200, await workspace.listLessonsLearned(actor))
+        if (method === 'POST') return send(201, await workspace.createLessonLearned(actor, await body(req)))
+      }
+      const lessonItem = reqPath.match(/^\/api\/lessons\/([^/]+)$/)?.[1]
+      if (lessonItem && method === 'PATCH') {
+        return send(200, await workspace.updateLessonLearned(actor, decodeURIComponent(lessonItem), await body(req)))
+      }
+      const lessonArchive = reqPath.match(/^\/api\/lessons\/([^/]+)\/archive$/)?.[1]
+      if (lessonArchive && method === 'POST') {
+        await body(req)
+        await workspace.archiveLessonLearned(actor, decodeURIComponent(lessonArchive))
+        return send(204)
       }
 
       // Phase 9: Admin-only endpoints (strictly protected by session + user.isAdmin + PostgreSQL system_admin role)

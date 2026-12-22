@@ -138,12 +138,20 @@ export function ProjectsPage({
             <h1 id="portal-page-title">المشاريع الميدانية</h1>
           </div>
 
-          {connected && (
-            <Link className="portal-new-project-btn" to="/projects/new">
-              <Icon name="plus" />
-              <span>مشروع جديد</span>
+          <div className="portal-header-actions">
+            <Link className="portal-secondary-btn" to="/lessons">
+              <span>📌 بنك الدروس المستفادة</span>
             </Link>
-          )}
+            <Link className="portal-secondary-btn" to="/notebook">
+              <span>📝 الكشكول العام</span>
+            </Link>
+            {connected && (
+              <Link className="portal-new-project-btn" to="/projects/new">
+                <Icon name="plus" />
+                <span>مشروع جديد</span>
+              </Link>
+            )}
+          </div>
         </div>
       </section>
 

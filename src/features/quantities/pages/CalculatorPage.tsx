@@ -433,9 +433,6 @@ export function CalculatorPage({ projects }: { projects: readonly ProjectRecord[
                     <Link className="button-secondary compact-btn" to={`/projects/${encodeURIComponent(savedTarget.projectId)}/quantities`}>
                       فتح المقاسات والكميات
                     </Link>
-                    <Link className="button-secondary compact-btn" to={`/projects/${encodeURIComponent(savedTarget.projectId)}/costs`}>
-                      فتح التكاليف
-                    </Link>
                   </div>
                 </div>
               </div>

@@ -1,248 +1,169 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+// Redesigned lightweight Mobile-First Project Dashboard ("رئيسية المشروع"):
+// - Zero MosqueZonesMap and zero duplicate Engineering Forms card
+// - Top 2 primary thumb-friendly hero cards (Daily Follow-Up & Rafid, 41 Engineering Forms with weighted % + progress bar)
+// - 3-card single-row quick tools bar even on 375px-390px mobile (Notebook, Quantities, Calculator)
+// - 2 collapsed-by-default bottom accordions:
+//   1. "الدفعات، الملفات، الأخطاء والتقارير" (4 items: Payments placeholder, Project Documents Vault, Issues & Lessons, Reports/PDF)
+//   2. "السجلات وإدارة المشروع" (2 items: Records & Archive, Project Management & Supervision Team)
+// Works seamlessly in both Connected mode (/api) and Offline Preview (Masajid-Preview.html).
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import type { ProjectDefectsResponse } from '../../../../shared/defects'
 import type { VisitRecord } from '../../../../shared/field'
 import type { ProjectFormsCatalogResponse } from '../../../../shared/forms'
-import type { ProjectRecord } from '../../../../shared/projects'
+import type { ProjectWorkspaceSummary } from '../../../../shared/workspace'
+import type { Project } from '../../projects/domain/project'
 import {
   calculateHybridCompletion,
-  CONSTRUCTION_STAGES,
-  getStageDefinition,
-  resolveConstructionStageFromForms,
   TOTAL_ENGINEERING_FORMS,
-  type ConstructionStageIndex,
 } from '../../projects/domain/projectPortal'
-import {
-  clearManualProgress,
-  loadManualProgress,
-  saveManualProgress,
-} from '../../projects/data/projectProgressStore'
+import { parseVisitToDailyV2 } from '../domain/dailyVisitState'
 import { QuickMosqueCardModal } from '../../projects/components/QuickMosqueCardModal'
-import { deriveMosqueZonesState } from '../domain/mosqueZones'
-import { MosqueZonesMap } from './MosqueZonesMap'
-import { FieldShortcuts } from './FieldShortcuts'
+import { getDemoProjectDashboardStats } from '../../workspace/data/demoWorkspaceStore'
 import { Icon } from '../../../shared/components/Icon'
 import { ReadOnlyBanner } from '../../../shared/components/ReadOnlyBanner'
 import { api } from '../../../shared/lib/api'
-import { formatSaudiDateTime } from '../../../shared/lib/formatDateTime'
 import { formatNumber } from '../../../shared/lib/formatNumber'
 
-interface LiveProjectData {
+interface LiveDashboardData {
   projectId: string
   loaded: boolean
-  fetchedAt: number
   visits: VisitRecord[]
-  defects: ProjectDefectsResponse | null
   forms: ProjectFormsCatalogResponse | null
+  summary: ProjectWorkspaceSummary | null
 }
-
-const OVERDUE_MS = 7 * 24 * 60 * 60 * 1000
 
 export function ProjectDashboard({
   project,
+  connected = true,
   managementSection,
 }: {
-  project: ProjectRecord
+  project: Project
+  connected?: boolean
   managementSection?: ReactNode
 }) {
-  const [liveState, setLiveState] = useState<LiveProjectData>({
+  const [liveState, setLiveState] = useState<LiveDashboardData>({
     projectId: '',
-    loaded: false,
-    fetchedAt: 0,
+    loaded: !connected,
     visits: [],
-    defects: null,
     forms: null,
+    summary: null,
   })
-  const live: LiveProjectData =
+  const live: LiveDashboardData =
     liveState.projectId === project.id
       ? liveState
-      : { projectId: project.id, loaded: false, fetchedAt: liveState.fetchedAt, visits: [], defects: null, forms: null }
+      : { projectId: project.id, loaded: !connected, visits: [], forms: null, summary: null }
 
   const [quickCardOpen, setQuickCardOpen] = useState(false)
-  const [manualOverrideState, setManualOverrideState] = useState<{ projectId: string; percent: number | null }>(() => ({
-    projectId: project.id,
-    percent: loadManualProgress(project.id)?.percent ?? null,
-  }))
-  const manualOverride =
-    manualOverrideState.projectId === project.id
-      ? manualOverrideState.percent
-      : (loadManualProgress(project.id)?.percent ?? null)
+  const [moreAccordionOpen, setMoreAccordionOpen] = useState(false)
+  const [recordsManageOpen, setRecordsManageOpen] = useState(false)
 
-  const [editingState, setEditingState] = useState<{ projectId: string; open: boolean }>({
-    projectId: project.id,
-    open: false,
-  })
-  const editingProgress = editingState.projectId === project.id && editingState.open
-  const setEditingProgress = (open: boolean) => setEditingState({ projectId: project.id, open })
-
-  const [progressInput, setProgressInput] = useState('')
-  const [manageOpen, setManageOpen] = useState(false)
+  const mosqueTitle = project.mosqueName.trim() || project.name
+  const base = `/projects/${encodeURIComponent(project.id)}`
 
   useEffect(() => {
-    const mosqueTitle = project.mosqueName.trim() || project.name
     document.title = `${mosqueTitle} — رئيسية المشروع | نظام مساجد`
-  }, [project.mosqueName, project.name])
+  }, [mosqueTitle])
 
   useEffect(() => {
+    if (!connected) return
     const controller = new AbortController()
     const pid = encodeURIComponent(project.id)
 
     Promise.all([
       api<VisitRecord[]>(`projects/${pid}/visits`, 'GET', undefined, controller.signal).catch(() => [] as VisitRecord[]),
-      api<ProjectDefectsResponse>(`projects/${pid}/defects`, 'GET', undefined, controller.signal).catch(() => null),
       api<ProjectFormsCatalogResponse>(`projects/${pid}/forms`, 'GET', undefined, controller.signal).catch(() => null),
-    ]).then(([visits, defects, forms]) => {
+      api<ProjectWorkspaceSummary>(`projects/${pid}/workspace-summary`, 'GET', undefined, controller.signal).catch(() => null),
+    ]).then(([visits, forms, summary]) => {
       if (controller.signal.aborted) return
-      setLiveState({ projectId: project.id, loaded: true, fetchedAt: Date.now(), visits, defects, forms })
+      setLiveState({ projectId: project.id, loaded: true, visits, forms, summary })
     })
 
     return () => controller.abort()
-  }, [project.id])
+  }, [project.id, connected])
 
-  const base = `/projects/${encodeURIComponent(project.id)}`
-  const mosqueTitle = project.mosqueName.trim() || project.name
-  const isCompletedProject = project.status === 'completed' || project.status === 'archived'
+  const demoStats = useMemo(
+    () => (connected ? null : getDemoProjectDashboardStats(project.id)),
+    [connected, project.id],
+  )
 
-  // 1. Auto-advancing 6-stage construction stepper synced with projectPortal.ts
-  const activeStageIndex: ConstructionStageIndex = useMemo(() => {
-    if (live.loaded && live.forms) {
-      return resolveConstructionStageFromForms(
-        project.status,
-        live.forms.templates,
-        live.forms.submissions,
-      )
+  // Daily follow-up & Rafid quick metrics
+  const dailyMetrics = useMemo(() => {
+    if (!connected && demoStats) {
+      return {
+        totalVisits: demoStats.visitsCount,
+        pendingRafid: demoStats.rafidPendingCount,
+      }
     }
-    if (isCompletedProject) return 6
-    const fromMetrics = project.metrics?.highestStageIndex
-    if (typeof fromMetrics === 'number' && fromMetrics >= 1 && fromMetrics <= 6) {
-      return Math.round(fromMetrics) as ConstructionStageIndex
+    let pendingRafid = 0
+    for (const visit of live.visits) {
+      const parsed = parseVisitToDailyV2(visit)
+      if (parsed.payload.rafidStatus !== 'uploaded') {
+        pendingRafid += 1
+      }
     }
-    return 1
-  }, [live.loaded, live.forms, project.status, project.metrics?.highestStageIndex, isCompletedProject])
+    return {
+      totalVisits: live.visits.length,
+      pendingRafid,
+    }
+  }, [connected, demoStats, live.visits])
 
-  const activeStageDef = getStageDefinition(activeStageIndex)
-
-  // 2. Hybrid Completion % (auto weighted by form weight=1 default OR manual override)
-  const completion = useMemo(() => {
-    return calculateHybridCompletion({
+  // Weighted Engineering Forms completion respecting `itemClosed`
+  const formsMetrics = useMemo(() => {
+    if (!connected && demoStats) {
+      return {
+        percent: demoStats.weightedPercent,
+        completedCount: demoStats.completedFormsCount,
+      }
+    }
+    const hybrid = calculateHybridCompletion({
       status: project.status,
-      manualPercent: manualOverride,
       templates: live.forms?.templates,
       submissions: live.forms?.submissions,
       completedTemplatesCount: project.metrics?.completedTemplatesCount,
       draftTemplatesCount: project.metrics?.draftTemplatesCount,
     })
+
+    let completedCount = project.metrics?.completedTemplatesCount ?? 0
+    if (live.forms) {
+      const closedTemplateIds = new Set<string>()
+      for (const sub of live.forms.submissions) {
+        const isClosed = typeof sub.itemClosed === 'boolean' ? sub.itemClosed : sub.status === 'completed'
+        if (isClosed) closedTemplateIds.add(sub.templateId)
+      }
+      completedCount = closedTemplateIds.size
+    }
+
+    return {
+      percent: hybrid.percent,
+      completedCount,
+    }
   }, [
+    connected,
+    demoStats,
     project.status,
-    manualOverride,
-    live.forms?.templates,
-    live.forms?.submissions,
     project.metrics?.completedTemplatesCount,
     project.metrics?.draftTemplatesCount,
+    live.forms,
   ])
 
-  // 3. Real visit, forms, and open/overdue defects metrics
-  const latestVisit = useMemo(() => {
-    if (live.visits.length === 0) return null
-    const sorted = [...live.visits].sort(
-      (a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime(),
-    )
-    const v = sorted[0]!
-    const obsPhotos = v.observations.reduce((sum, o) => sum + o.attachments.length, 0)
+  // Workspace counters (Notebook, Project Documents, Open Issues)
+  const counters = useMemo<ProjectWorkspaceSummary>(() => {
+    if (!connected && demoStats) return demoStats.summary
     return {
-      occurredAt: v.occurredAt,
-      photosCount: v.attachments.length + obsPhotos,
+      notebookCount: live.summary?.notebookCount ?? 0,
+      documentsCount: live.summary?.documentsCount ?? 0,
+      openIssuesCount: live.summary?.openIssuesCount ?? project.metrics?.openObservationsCount ?? 0,
     }
-  }, [live.visits])
-
-  const formsStats = useMemo(() => {
-    if (!live.forms) {
-      return {
-        completedTemplates: project.metrics?.completedTemplatesCount ?? 0,
-        draftSubmissions: project.metrics?.draftTemplatesCount ?? 0,
-      }
-    }
-    const completedIds = new Set<string>()
-    let draftSubmissions = 0
-    for (const sub of live.forms.submissions) {
-      const isClosed = typeof sub.itemClosed === 'boolean' ? sub.itemClosed : sub.status === 'completed'
-      if (isClosed) completedIds.add(sub.templateId)
-      else draftSubmissions += 1
-    }
-    return {
-      completedTemplates: completedIds.size,
-      draftSubmissions,
-    }
-  }, [live.forms, project.metrics?.completedTemplatesCount, project.metrics?.draftTemplatesCount])
-
-  const defectsStats = useMemo(() => {
-    if (!live.defects) {
-      return {
-        openCount: project.metrics?.openObservationsCount ?? 0,
-        overdueCount: project.metrics?.overdueObservationsCount ?? 0,
-      }
-    }
-    const now = live.fetchedAt
-    let overdueCount = 0
-    for (const item of live.defects.items) {
-      if (item.status === 'open' && now > 0 && now - new Date(item.createdAt).getTime() > OVERDUE_MS) {
-        overdueCount += 1
-      }
-    }
-    return {
-      openCount: live.defects.openCount,
-      overdueCount,
-    }
-  }, [live.defects, live.fetchedAt, project.metrics?.openObservationsCount, project.metrics?.overdueObservationsCount])
-
-  // 4. Visual Mosque Zones state derived strictly from real records
-  const zones = useMemo(
-    () =>
-      deriveMosqueZonesState({
-        visits: live.visits,
-        defects: live.defects?.items ?? [],
-        forms: live.forms,
-      }),
-    [live.visits, live.defects, live.forms],
-  )
-
-  function openProgressEditor() {
-    setProgressInput(String(completion.percent))
-    setEditingProgress(true)
-  }
-
-  function handleSaveManualProgress(event: FormEvent) {
-    event.preventDefault()
-    const num = Number(progressInput)
-    if (Number.isNaN(num)) return
-    const saved = saveManualProgress(project.id, num)
-    setManualOverrideState({ projectId: project.id, percent: saved.percent })
-    setEditingProgress(false)
-  }
-
-  function handleResetAutoProgress() {
-    clearManualProgress(project.id)
-    setManualOverrideState({ projectId: project.id, percent: null })
-    setEditingProgress(false)
-  }
-
-  // SVG ring geometry
-  const ringR = 26
-  const ringC = 2 * Math.PI * ringR
-  const completionOffset = ringC * (1 - completion.percent / 100)
-  const formsRatio = Math.min(1, formsStats.completedTemplates / TOTAL_ENGINEERING_FORMS)
-  const formsOffset = ringC * (1 - formsRatio)
+  }, [connected, demoStats, live.summary, project.metrics?.openObservationsCount])
 
   return (
-    <div className="ph-page" data-loaded={live.loaded ? 'true' : 'false'}>
-      {/* 1. Compact Header Strip matching Association Portal identity */}
+    <div className="ph-page ph-page--compact" data-loaded={live.loaded ? 'true' : 'false'}>
+      {/* Compact Header Strip */}
       <section className="portal-header-strip" aria-labelledby="ph-mosque-title">
         <div className="portal-header-inner">
           <div className="portal-header-titles">
             <nav className="portal-breadcrumb" aria-label="مسار التنقل">
               <Link to="/">المشاريع</Link>
-              <span aria-hidden="true">/</span>
-              <span>{mosqueTitle}</span>
               <span aria-hidden="true">/</span>
               <span aria-current="page">رئيسية المشروع</span>
             </nav>
@@ -267,295 +188,247 @@ export function ProjectDashboard({
             aria-label={`بطاقة المسجد السريعة لمشروع ${mosqueTitle}`}
           >
             <Icon name="info" />
-            <span>بطاقة المسجد السريعة</span>
+            <span>بطاقة المسجد</span>
           </button>
         </div>
       </section>
 
-      <div className="portal-body-container">
-        <ReadOnlyBanner project={project} />
+      <div className="portal-body-container ph-compact-body">
+        {connected && <ReadOnlyBanner project={project} />}
 
-        {/* 2. Automatic 6-Stage Construction Stepper */}
-        <section className="ph-stepper-card" aria-label="تقدم المراحل الإنشائية الست">
-          <div className="ph-stepper-head">
-            <p className="ph-stepper-caption">
-              <strong>{mosqueTitle}{project.area.trim() ? ` — ${project.area}` : ''}</strong>
-              <span aria-hidden="true"> • </span>
-              <span className="ph-stepper-caption-accent">تقدم المراحل الإنشائية (تلقائي حسب آخر استمارة)</span>
-            </p>
-            <span className="ph-stepper-counter">
-              المرحلة {formatNumber(activeStageIndex)} من {formatNumber(CONSTRUCTION_STAGES.length)}
-            </span>
-          </div>
-
-          <ol className="ph-stepper-list">
-            {CONSTRUCTION_STAGES.map((stage, idx) => {
-              const isDone = isCompletedProject || stage.index < activeStageIndex
-              const isCurrent = !isCompletedProject && stage.index === activeStageIndex
-              const stateCls = isDone ? 'is-done' : isCurrent ? 'is-current' : 'is-upcoming'
-              const lineDone = isCompletedProject || stage.index < activeStageIndex
-              const formsCategory =
-                stage.index === 1
-                  ? 'prep_foundations'
-                  : stage.index === 2
-                    ? 'structure_masonry'
-                    : stage.index === 3
-                      ? 'mep_insulation'
-                      : 'finishing'
-              return (
-                <li
-                  key={stage.key}
-                  className={`ph-step ${stateCls}`}
-                  aria-current={isCurrent ? 'step' : undefined}
-                >
-                  <Link
-                    className="ph-step-node-row ph-step-link"
-                    to={`${base}/forms?category=${formsCategory}&stage=${stage.index}`}
-                    title={`استعراض استمارات مرحلة ${stage.label}`}
-                  >
-                    <span className="ph-step-circle" aria-hidden="true">
-                      {isDone ? <Icon name="check" /> : formatNumber(stage.index)}
-                    </span>
-                    <div className="ph-step-text">
-                      <span className="ph-step-label">
-                        {formatNumber(stage.index)}. {stage.label}
-                      </span>
-                      {isCurrent && <span className="ph-step-active-tag">نشط الآن</span>}
-                    </div>
-                  </Link>
-                  {idx < CONSTRUCTION_STAGES.length - 1 && (
-                    <span
-                      className={`ph-step-connector${lineDone ? ' is-done' : ''}`}
-                      aria-hidden="true"
-                    />
-                  )}
-                </li>
-              )
-            })}
-          </ol>
-        </section>
-
-        {/* 3. Top 4 Cards Row: Daily Follow-Up Hero + Hybrid Progress + Engineering Forms + Open Defects */}
-        <section className="ph-top-grid" aria-label="ملخص المشروع والإجراء اليومي">
-          {/* Card 1: Daily Follow-Up Hero (Emerald Gradient) */}
-          <article className="ph-daily-hero">
-            <div className="ph-daily-hero-top">
-              <div>
-                <span className="ph-daily-badge">الإجراء الميداني اليومي</span>
-                <h2>المتابعة اليومية</h2>
+        {/* 1. Top Two Primary Hero Cards (Clean, Thumb-Friendly, Zero Wordy Subtitles) */}
+        <section className="ph-primary-grid" aria-label="الأقسام الرئيسية للمشروع">
+          {/* Primary Card 1: Daily Follow-Up & Rafid */}
+          <article className="ph-hero-card ph-hero-card--daily">
+            <div className="ph-hero-head">
+              <div className="ph-hero-title-group">
+                <span className="ph-hero-icon ph-hero-icon--daily" aria-hidden="true">
+                  <Icon name="clipboard" />
+                </span>
+                <h2>المتابعة اليومية وتجهيز رافد</h2>
               </div>
-              <span className="ph-daily-icon" aria-hidden="true">
-                <Icon name="clipboard" />
-              </span>
             </div>
 
-            <p className="ph-daily-meta">
-              {!live.loaded
-                ? 'جارٍ قراءة سجل الزيارات…'
-                : latestVisit
-                  ? `آخر زيارة: ${formatSaudiDateTime(latestVisit.occurredAt)} · ${formatNumber(latestVisit.photosCount)} صور`
-                  : 'لا توجد زيارات مسجلة بعد'}
-            </p>
-
-            {project.assigned && (
-              <Link className="ph-daily-cta" to={`${base}/daily-followup`}>
-                <Icon name="plus" />
-                <span>تسجيل متابعة اليوم</span>
-              </Link>
-            )}
-          </article>
-
-          {/* Card 2: Hybrid Overall Progress Card (SVG Ring + Optional Manual Override) */}
-          <article className="ph-metric-card">
-            <div className="ph-metric-card-top">
-              <span className="ph-metric-kicker">
-                {completion.mode === 'manual' ? 'تقدير يدوي' : 'تلقائي حسب الاستمارات'}
+            <div className="ph-hero-metrics">
+              <span className="ph-hero-pill ph-hero-pill--light">
+                {live.loaded
+                  ? `${formatNumber(dailyMetrics.totalVisits)} زيارة`
+                  : 'جارٍ القراءة…'}
               </span>
-              {project.assigned && !editingProgress && (
-                <button
-                  type="button"
-                  className="ph-inline-edit-btn"
-                  aria-label="تعديل نسبة الإنجاز يدويًا"
-                  title="تعديل نسبة الإنجاز"
-                  onClick={openProgressEditor}
-                >
-                  <Icon name="pen" />
-                </button>
+              {live.loaded && (
+                <span className="ph-hero-pill ph-hero-pill--amber">
+                  {dailyMetrics.pendingRafid > 0
+                    ? `${formatNumber(dailyMetrics.pendingRafid)} بانتظار الرفع لرافد`
+                    : 'جميع الزيارات جاهزة'}
+                </span>
               )}
             </div>
 
-            {editingProgress ? (
-              <form className="ph-progress-editor" onSubmit={handleSaveManualProgress}>
-                <label htmlFor="ph-manual-pct">نسبة الإنجاز اليدوية (%)</label>
-                <div className="ph-progress-editor-row">
-                  <input
-                    id="ph-manual-pct"
-                    type="number"
-                    min={0}
-                    max={100}
-                    step={1}
-                    dir="ltr"
-                    value={progressInput}
-                    onChange={(e) => setProgressInput(e.target.value)}
-                    autoFocus
-                  />
-                  <button type="submit" className="ph-progress-save-btn">حفظ</button>
-                </div>
-                <div className="ph-progress-editor-links">
-                  {completion.mode === 'manual' && (
-                    <button
-                      type="button"
-                      className="ph-progress-reset-btn"
-                      onClick={handleResetAutoProgress}
-                    >
-                      الرجوع للتلقائي
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="ph-progress-cancel-btn"
-                    onClick={() => setEditingProgress(false)}
-                  >
-                    إلغاء
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <div className="ph-ring-card-body">
-                <div
-                  className="ph-ring-wrap"
-                  role="img"
-                  aria-label={`الإنجاز العام ${formatNumber(completion.percent)} بالمئة`}
-                >
-                  <svg viewBox="0 0 64 64" width="68" height="68" className="ph-ring-svg">
-                    <circle cx="32" cy="32" r={ringR} className="ph-ring-track" />
-                    <circle
-                      cx="32"
-                      cy="32"
-                      r={ringR}
-                      className="ph-ring-fill"
-                      strokeDasharray={ringC}
-                      strokeDashoffset={completionOffset}
-                    />
-                  </svg>
-                  <span className="ph-ring-value">{formatNumber(completion.percent)}%</span>
-                </div>
-                <h3>الإنجاز العام</h3>
-                <p className="ph-metric-sub">
-                  {completion.mode === 'manual' ? 'معدّل يدويًا بواسطة المشرف' : 'محسوب تلقائيًا من الاستمارات'}
-                </p>
-              </div>
-            )}
+            <Link className="ph-hero-btn ph-hero-btn--white" to={`${base}/daily-followup`}>
+              <span>فتح المتابعة اليومية</span>
+              <span aria-hidden="true">←</span>
+            </Link>
           </article>
 
-          {/* Card 3: Engineering Forms (N / 41 SVG Ring) */}
-          <Link className="ph-metric-card ph-metric-card--link" to={`${base}/forms`}>
-            <div className="ph-metric-card-top">
-              <span className="ph-metric-kicker">الاستمارات الميدانية</span>
-              <span className="ph-metric-arrow" aria-hidden="true">←</span>
+          {/* Primary Card 2: 41 Engineering Forms */}
+          <article className="ph-hero-card ph-hero-card--forms">
+            <div className="ph-hero-head">
+              <div className="ph-hero-title-group">
+                <span className="ph-hero-icon ph-hero-icon--forms" aria-hidden="true">
+                  <Icon name="layers" />
+                </span>
+                <h2>الاستمارات الهندسية الـ {formatNumber(TOTAL_ENGINEERING_FORMS)}</h2>
+              </div>
+              <strong className="ph-forms-pct">{formatNumber(formsMetrics.percent)}%</strong>
             </div>
-            <div className="ph-ring-card-body">
+
+            <div className="ph-forms-progress-wrap">
               <div
-                className="ph-ring-wrap"
-                role="img"
-                aria-label={`مكتمل ${formatNumber(formsStats.completedTemplates)} من ${formatNumber(TOTAL_ENGINEERING_FORMS)} استمارة`}
+                className="ph-forms-progress-track"
+                role="progressbar"
+                aria-valuenow={formsMetrics.percent}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-label={`نسبة إنجاز الاستمارات ${formatNumber(formsMetrics.percent)} بالمئة`}
               >
-                <svg viewBox="0 0 64 64" width="68" height="68" className="ph-ring-svg">
-                  <circle cx="32" cy="32" r={ringR} className="ph-ring-track" />
-                  <circle
-                    cx="32"
-                    cy="32"
-                    r={ringR}
-                    className="ph-ring-fill ph-ring-fill--accent"
-                    strokeDasharray={ringC}
-                    strokeDashoffset={formsOffset}
-                  />
-                </svg>
-                <span className="ph-ring-value ph-ring-value--frac">
-                  {formatNumber(formsStats.completedTemplates)}/{formatNumber(TOTAL_ENGINEERING_FORMS)}
+                <span
+                  className="ph-forms-progress-fill"
+                  style={{ width: `${Math.min(100, Math.max(0, formsMetrics.percent))}%` }}
+                />
+              </div>
+              <div className="ph-forms-progress-meta">
+                <span>
+                  المكتمل: <strong>{formatNumber(formsMetrics.completedCount)}</strong> من{' '}
+                  {formatNumber(TOTAL_ENGINEERING_FORMS)}
                 </span>
               </div>
-              <h3>الاستمارات الهندسية</h3>
-              <p className="ph-metric-sub">
-                {!live.loaded
-                  ? 'جارٍ القراءة…'
-                  : formsStats.draftSubmissions > 0
-                    ? `${formatNumber(formsStats.draftSubmissions)} مسودة نشطة`
-                    : 'لا توجد مسودات نشطة'}
-              </p>
-            </div>
-          </Link>
-
-          {/* Card 4: Open Observations & Defects (Replaces Budget Status) */}
-          <Link
-            className={`ph-metric-card ph-metric-card--link${defectsStats.openCount > 0 ? ' ph-metric-card--alert' : ' ph-metric-card--clear'}`}
-            to={`${base}/defects`}
-          >
-            <div className="ph-metric-card-top">
-              <span className={`ph-metric-kicker${defectsStats.openCount > 0 ? ' is-alert' : ''}`}>
-                المتابعة والتصحيح
-              </span>
-              <span
-                className={`ph-defects-icon${defectsStats.openCount > 0 ? ' is-alert' : ''}`}
-                aria-hidden="true"
-              >
-                <Icon name={defectsStats.openCount > 0 ? 'alert' : 'check'} />
-              </span>
             </div>
 
-            <div className="ph-defects-body">
-              <strong className={`ph-defects-count${defectsStats.openCount > 0 ? ' is-alert' : ''}`}>
-                {live.loaded ? formatNumber(defectsStats.openCount) : '…'}
-              </strong>
-              <h3>الملاحظات والعيوب المفتوحة</h3>
-              <span className={`ph-defects-pill${defectsStats.openCount > 0 ? ' is-alert' : ''}`}>
-                {!live.loaded
-                  ? 'جارٍ التحقق…'
-                  : defectsStats.openCount === 0
-                    ? 'سليم · لا عيوب مفتوحة'
-                    : defectsStats.overdueCount > 0
-                      ? `${formatNumber(defectsStats.overdueCount)} ملاحظات متأخرة`
-                      : 'تحتاج متابعة ومعالجة'}
-              </span>
-            </div>
-          </Link>
+            <Link className="ph-hero-btn ph-hero-btn--emerald" to={`${base}/forms`}>
+              <span>فتح الاستمارات الهندسية</span>
+              <span aria-hidden="true">←</span>
+            </Link>
+          </article>
         </section>
 
-        {/* 4. Visual Construction-Phase Mosque Zones Map */}
-        <MosqueZonesMap
-          project={project}
-          zones={zones}
-          activeStage={activeStageDef}
-          loaded={live.loaded}
-        />
+        {/* 2. Quick Tools Row — Strictly 3 Cards in ONE Row even on 375px-390px Mobile */}
+        <section className="ph-quick-row-section" aria-label="الأدوات السريعة">
+          <div className="ph-quick-row">
+            <Link className="ph-quick-tile" to={`${base}/notebook`}>
+              <span className="ph-quick-emoji" aria-hidden="true">📝</span>
+              <strong className="ph-quick-label">الكشكول</strong>
+              <span className="ph-quick-badge">{formatNumber(counters.notebookCount)}</span>
+            </Link>
 
-        {/* 5. Bottom 4 Tool Cards (no Costs) + Collapsed Records & Archive */}
-        <FieldShortcuts
-          project={project}
-          completedFormsCount={formsStats.completedTemplates}
-        />
+            <Link className="ph-quick-tile" to={`${base}/quantities`}>
+              <span className="ph-quick-emoji" aria-hidden="true">📐</span>
+              <strong className="ph-quick-label">المقاسات والكميات</strong>
+            </Link>
 
-        {/* 6. Optional Collapsed Project Management & Team Details (only when available) */}
-        {managementSection && (
-          <section className="ph-manage-accordion" aria-label="إدارة بيانات المشروع والفريق">
-            <button
-              type="button"
-              className="ph-accordion-toggle"
-              aria-expanded={manageOpen}
-              onClick={() => setManageOpen((o) => !o)}
-            >
-              <span className="ph-accordion-title">
-                <Icon name="settings" />
-                <span>إدارة بيانات المشروع وفريق الإشراف</span>
-              </span>
-              <span className="ph-accordion-meta">
-                <span>{project.supervisors.map((s) => s.name).join('، ')}</span>
-                <Icon name="chevronDown" className={`ph-accordion-caret${manageOpen ? ' is-open' : ''}`} />
-              </span>
-            </button>
-            {manageOpen && <div className="ph-accordion-body">{managementSection}</div>}
-          </section>
-        )}
+            <Link className="ph-quick-tile" to={`/calculator?projectId=${encodeURIComponent(project.id)}`}>
+              <span className="ph-quick-emoji" aria-hidden="true">🧮</span>
+              <strong className="ph-quick-label">الحاسبة الهندسية</strong>
+            </Link>
+          </div>
+        </section>
+
+        {/* 3. Accordion 1 (Collapsed by default): Payments, Files, Issues & Reports (4 items) */}
+        <section className="ph-fold-card" aria-label="الدفعات، الملفات، الأخطاء والتقارير">
+          <button
+            type="button"
+            className="ph-fold-trigger"
+            aria-expanded={moreAccordionOpen}
+            aria-controls="ph-fold-panel-1"
+            onClick={() => setMoreAccordionOpen((o) => !o)}
+          >
+            <span className="ph-fold-title">
+              <Icon name="folder" />
+              <span>الدفعات، الملفات، الأخطاء والتقارير</span>
+            </span>
+            <span className="ph-fold-meta">
+              <span className="ph-fold-count">4 أقسام</span>
+              <Icon name="chevronDown" className={`ph-accordion-caret${moreAccordionOpen ? ' is-open' : ''}`} />
+            </span>
+          </button>
+
+          {moreAccordionOpen && (
+            <div id="ph-fold-panel-1" className="ph-fold-body">
+              <div className="ph-fold-grid">
+                {/* 1. Payments placeholder */}
+                <div className="ph-fold-item ph-fold-item--reserved" aria-disabled="true">
+                  <span className="ph-fold-item-emoji" aria-hidden="true">💰</span>
+                  <div className="ph-fold-item-text">
+                    <strong>حساب الدفعات</strong>
+                    <span className="ph-soon-badge">قريبًا — بانتظار تفاصيل جدول الدفعات</span>
+                  </div>
+                </div>
+
+                {/* 2. Project Documents & Contracts Vault */}
+                <Link className="ph-fold-item" to={`${base}/documents`}>
+                  <span className="ph-fold-item-emoji" aria-hidden="true">📁</span>
+                  <div className="ph-fold-item-text">
+                    <strong>ملفات وعقود المشروع</strong>
+                    <span className="ph-fold-sub">{formatNumber(counters.documentsCount)} ملف محفوظ</span>
+                  </div>
+                  <span className="ph-fold-arrow" aria-hidden="true">←</span>
+                </Link>
+
+                {/* 3. Project Issues & Lessons Learned */}
+                <Link className="ph-fold-item" to={`${base}/issues`}>
+                  <span className="ph-fold-item-emoji" aria-hidden="true">⚠️</span>
+                  <div className="ph-fold-item-text">
+                    <strong>الأخطاء والدروس المستفادة</strong>
+                    <span className={`ph-fold-sub${counters.openIssuesCount > 0 ? ' is-warn' : ''}`}>
+                      {counters.openIssuesCount > 0
+                        ? `${formatNumber(counters.openIssuesCount)} مفتوحة للمتابعة`
+                        : 'لا توجد أخطاء مفتوحة'}
+                    </span>
+                  </div>
+                  <span className="ph-fold-arrow" aria-hidden="true">←</span>
+                </Link>
+
+                {/* 4. Reports & PDF */}
+                <Link className="ph-fold-item" to={`${base}/reports`}>
+                  <span className="ph-fold-item-emoji" aria-hidden="true">📄</span>
+                  <div className="ph-fold-item-text">
+                    <strong>التقارير وPDF</strong>
+                    <span className="ph-fold-sub">تصدير PDF وExcel</span>
+                  </div>
+                  <span className="ph-fold-arrow" aria-hidden="true">←</span>
+                </Link>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* 4. Accordion 2 (Collapsed by default): Records & Project Management (2 items) */}
+        <section className="ph-fold-card" aria-label="السجلات وإدارة المشروع">
+          <button
+            type="button"
+            className="ph-fold-trigger"
+            aria-expanded={recordsManageOpen}
+            aria-controls="ph-fold-panel-2"
+            onClick={() => setRecordsManageOpen((o) => !o)}
+          >
+            <span className="ph-fold-title">
+              <Icon name="settings" />
+              <span>السجلات وإدارة المشروع</span>
+            </span>
+            <span className="ph-fold-meta">
+              <span className="ph-fold-count">2 أقسام</span>
+              <Icon name="chevronDown" className={`ph-accordion-caret${recordsManageOpen ? ' is-open' : ''}`} />
+            </span>
+          </button>
+
+          {recordsManageOpen && (
+            <div id="ph-fold-panel-2" className="ph-fold-body ph-fold-stack">
+              {/* Sub-section 1: Records & Archive */}
+              <div className="ph-subpanel">
+                <h3 className="ph-subpanel-title">
+                  <Icon name="archive" />
+                  <span>السجلات والأرشيف</span>
+                </h3>
+                <div className="ph-fold-grid">
+                  <Link className="ph-fold-item ph-fold-item--slim" to={`${base}/visits`}>
+                    <Icon name="calendar" />
+                    <span>سجل الزيارات</span>
+                    <span className="ph-fold-arrow" aria-hidden="true">←</span>
+                  </Link>
+                  <Link className="ph-fold-item ph-fold-item--slim" to={`${base}/observations`}>
+                    <Icon name="photo" />
+                    <span>الملاحظات والصور</span>
+                    <span className="ph-fold-arrow" aria-hidden="true">←</span>
+                  </Link>
+                  <Link className="ph-fold-item ph-fold-item--slim" to={`${base}/defects`}>
+                    <Icon name="alert" />
+                    <span>العيوب المفتوحة</span>
+                    <span className="ph-fold-arrow" aria-hidden="true">←</span>
+                  </Link>
+                  <Link className="ph-fold-item ph-fold-item--slim" to={`${base}/archive`}>
+                    <Icon name="download" />
+                    <span>الأرشفة والمزامنة</span>
+                    <span className="ph-fold-arrow" aria-hidden="true">←</span>
+                  </Link>
+                </div>
+              </div>
+
+              {/* Sub-section 2: Project Management & Supervision Team */}
+              <div className="ph-subpanel">
+                <h3 className="ph-subpanel-title">
+                  <Icon name="people" />
+                  <span>إدارة بيانات المشروع وفريق الإشراف</span>
+                </h3>
+                {managementSection ? (
+                  <div className="ph-manage-embed">{managementSection}</div>
+                ) : (
+                  <p className="ph-team-readonly">
+                    فريق الإشراف: {project.supervisors.map((s) => s.name).join('، ')}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
       </div>
 
       {quickCardOpen && (

@@ -1,9 +1,12 @@
 // Calm read-only context banner shown whenever viewing another supervisor's project without write access.
-import type { ProjectRecord } from '../../../shared/projects'
 import { Icon } from './Icon'
 
-export function ReadOnlyBanner({ project }: { project: ProjectRecord }) {
-  if (project.assigned) return null
+export function ReadOnlyBanner({
+  project,
+}: {
+  project: { assigned?: boolean; supervisors: readonly { name: string }[] }
+}) {
+  if (project.assigned !== false) return null
   const supervisorsText = project.supervisors.map((s) => s.name).join('، ') || 'مشرف آخر'
   return (
     <div className="readonly-banner" role="status" aria-label="وضع القراءة فقط">

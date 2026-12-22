@@ -10,6 +10,7 @@ import { assertRuntimeRole } from '../data/session.ts'
 import { closePdfRenderer } from '../services/reports/pdfRenderer.ts'
 import { LocalDiskStorageAdapter } from '../storage/localStorage.ts'
 import { applySecurityHeaders, createApi } from './api.ts'
+import { isSecureRequest } from './originPolicy.ts'
 
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -110,11 +111,14 @@ export async function startProductionServer(
 
   const storage = new LocalDiskStorageAdapter(config.storageDir)
   const allowHttpLan = (env.ALLOW_HTTP_LAN ?? '').trim().toLowerCase() === 'true'
+  const primaryProtocol = new URL(config.appOrigin).protocol as 'http:' | 'https:'
   const apiHandler = createApi(pool, config.appOrigin, storage, {
     cookieSecure: config.cookieSecure,
     storageDir: config.storageDir,
     backupDir: config.backupDir,
     allowHttpLan,
+    allowedOrigins: config.allowedOrigins,
+    trustProxy: config.trustProxy,
     sessionOptions: {
       maxAccountAttempts: config.loginMaxAccountAttempts,
       maxIpAttempts: config.loginMaxIpAttempts,
@@ -128,7 +132,8 @@ export async function startProductionServer(
       void apiHandler(req, res)
       return
     }
-    serveStaticFile(distDir, req, res, config.cookieSecure)
+    const reqSecure = isSecureRequest(req, primaryProtocol, config.cookieSecure, config.trustProxy)
+    serveStaticFile(distDir, req, res, reqSecure)
   })
   server.requestTimeout = 30000
   server.listen(config.port, config.host)

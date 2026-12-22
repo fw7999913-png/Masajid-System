@@ -1,10 +1,12 @@
 import { randomBytes, randomUUID, createHash } from 'node:crypto'
-import { createServer } from 'node:http'
+import { createServer, request as httpRequest, type IncomingMessage } from 'node:http'
 import { once } from 'node:events'
 import type { AddressInfo } from 'node:net'
 import pg from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createApi } from '../../server/http/api.ts'
+import { compileOriginPolicy, extractClientIp } from '../../server/http/originPolicy.ts'
+import { validateProductionConfig } from '../../server/config/productionConfig.ts'
 import { hashPassword } from '../../server/auth/password.ts'
 import { ProjectService } from '../../server/services/projects.ts'
 import type { ProjectRecord } from '../../shared/projects.ts'
@@ -14,7 +16,42 @@ const runtime = new pg.Pool({ connectionString: process.env.PHASE2_RUNTIME_URL }
 const service = new ProjectService(runtime)
 const admin = randomUUID()
 const server = createServer()
+const proxyServer = createServer()
 let origin: string
+let proxyPort: number
+let proxyLocalOrigin: string
+
+function rawHttpRequest(
+  port: number,
+  path: string,
+  options: { method?: string; headers?: Record<string, string>; body?: string } = {},
+): Promise<{ status: number; headers: Record<string, string | string[] | undefined>; text: string }> {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(
+      {
+        host: '127.0.0.1',
+        port,
+        path,
+        method: options.method ?? 'GET',
+        headers: options.headers,
+      },
+      (res) => {
+        const chunks: Buffer[] = []
+        res.on('data', (chunk: Buffer) => chunks.push(chunk))
+        res.on('end', () => {
+          resolve({
+            status: res.statusCode ?? 0,
+            headers: res.headers,
+            text: Buffer.concat(chunks).toString('utf8'),
+          })
+        })
+      },
+    )
+    req.on('error', reject)
+    if (options.body !== undefined) req.write(options.body)
+    req.end()
+  })
+}
 
 function request(path: string, method = 'GET', cookie = '', data?: unknown, site?: string) {
   return fetch(origin + '/api/' + path, {
@@ -42,6 +79,16 @@ beforeAll(async () => {
   await once(server, 'listening')
   origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
   server.on('request', createApi(runtime, origin))
+
+  proxyServer.listen(0, '127.0.0.1')
+  await once(proxyServer, 'listening')
+  proxyPort = (proxyServer.address() as AddressInfo).port
+  proxyLocalOrigin = 'http://127.0.0.1:' + proxyPort
+  proxyServer.on('request', createApi(runtime, proxyLocalOrigin, undefined, {
+    trustProxy: true,
+    allowedOrigins: ['https://*.trycloudflare.com', 'https://masajid.up.railway.app'],
+  }))
+
   first = await account('http-first')
   second = await account('http-second')
   third = await account('http-third')
@@ -50,7 +97,11 @@ beforeAll(async () => {
 })
 afterAll(async () => {
   server.closeAllConnections()
-  await new Promise<void>(resolve => server.close(() => resolve()))
+  proxyServer.closeAllConnections()
+  await Promise.all([
+    new Promise<void>(resolve => server.close(() => resolve())),
+    new Promise<void>(resolve => proxyServer.close(() => resolve())),
+  ])
   await Promise.all([owner.end(), runtime.end()])
 })
 
@@ -150,3 +201,219 @@ describe('HTTP sessions, permissions and PostgreSQL', () => {
     expect(limited.headers.get('retry-after')).toBe('900')
   })
 })
+
+describe('Reverse-proxy & ALLOWED_ORIGINS security policy', () => {
+  it('validates ALLOWED_ORIGINS patterns strictly and extracts first client IP from multi-value X-Forwarded-For', () => {
+    const policy = compileOriginPolicy('http://127.0.0.1:3000', ['https://*.trycloudflare.com', 'https://masajid.up.railway.app'])
+    expect(policy.isAllowedOrigin('http://127.0.0.1:3000')).toBe(true)
+    expect(policy.isAllowedOrigin('https://demo-tunnel-42.trycloudflare.com')).toBe(true)
+    expect(policy.isAllowedOrigin('https://masajid.up.railway.app')).toBe(true)
+    expect(policy.isAllowedOrigin('https://a.b.trycloudflare.com')).toBe(false)
+    expect(policy.isAllowedOrigin('https://trycloudflare.com')).toBe(false)
+    expect(policy.isAllowedOrigin('https://-bad.trycloudflare.com')).toBe(false)
+    expect(policy.isAllowedOrigin('https://bad-.trycloudflare.com')).toBe(false)
+    expect(policy.isAllowedOrigin('https://bad_sub.trycloudflare.com')).toBe(false)
+    expect(policy.isAllowedOrigin('http://demo-tunnel-42.trycloudflare.com')).toBe(false)
+
+    // Unsafe wildcard patterns are rejected at startup.
+    expect(() => compileOriginPolicy('http://127.0.0.1:3000', ['*'])).toThrow(/ALLOWED_ORIGINS/)
+    expect(() => compileOriginPolicy('http://127.0.0.1:3000', ['http://*.trycloudflare.com'])).toThrow(/ALLOWED_ORIGINS/)
+    expect(() => compileOriginPolicy('http://127.0.0.1:3000', ['https://*.com'])).toThrow(/ALLOWED_ORIGINS/)
+    expect(() => compileOriginPolicy('http://127.0.0.1:3000', ['https://*.*.trycloudflare.com'])).toThrow(/ALLOWED_ORIGINS/)
+    expect(() => compileOriginPolicy('http://127.0.0.1:3000', ['https://masajid.example.org/path'])).toThrow(/ALLOWED_ORIGINS/)
+
+    // Production config parses TRUST_PROXY and ALLOWED_ORIGINS safely.
+    const cfg = validateProductionConfig({
+      NODE_ENV: 'production',
+      DATABASE_URL: 'postgresql://masajid_app:Str0ngProdPass_2026!@127.0.0.1:5432/masajid',
+      APP_ORIGIN: 'http://127.0.0.1:3000',
+      TRUST_PROXY: 'true',
+      ALLOWED_ORIGINS: ' https://*.trycloudflare.com , https://masajid.up.railway.app ',
+    })
+    expect(cfg.trustProxy).toBe(true)
+    expect(cfg.allowedOrigins).toEqual(['https://*.trycloudflare.com', 'https://masajid.up.railway.app'])
+
+    // Multi-value X-Forwarded-For extraction respects trustProxy.
+    const fakeReq = {
+      headers: { 'x-forwarded-for': '  203.0.113.50 , 70.41.3.18, 150.172.238.178 ' },
+      socket: { remoteAddress: '127.0.0.1' },
+    } as unknown as IncomingMessage
+    expect(extractClientIp(fakeReq, true)).toBe('203.0.113.50')
+    expect(extractClientIp(fakeReq, false)).toBe('127.0.0.1')
+  })
+
+  it('keeps default localhost server immune to forwarded headers and cross-origin GET/POST', async () => {
+    const defaultPort = (server.address() as AddressInfo).port
+    const spoofedGet = await rawHttpRequest(defaultPort, '/api/session', {
+      method: 'GET',
+      headers: {
+        Host: '127.0.0.1:' + defaultPort,
+        'X-Forwarded-Host': 'demo-tunnel.trycloudflare.com',
+        'X-Forwarded-Proto': 'https',
+        Origin: 'https://demo-tunnel.trycloudflare.com',
+      },
+    })
+    expect(spoofedGet.status).toBe(403)
+
+    const crossOriginGet = await rawHttpRequest(defaultPort, '/api/session', {
+      method: 'GET',
+      headers: {
+        Host: '127.0.0.1:' + defaultPort,
+        Origin: 'https://evil.invalid',
+      },
+    })
+    expect(crossOriginGet.status).toBe(403)
+
+    const crossRefererGet = await rawHttpRequest(defaultPort, '/api/session', {
+      method: 'GET',
+      headers: {
+        Host: '127.0.0.1:' + defaultPort,
+        Referer: 'https://evil.invalid/page',
+      },
+    })
+    expect(crossRefererGet.status).toBe(403)
+  })
+
+  it('supports Cloudflare Tunnel & Railway HTTPS sessions with __Host-masajid while keeping localhost masajid_local working', async () => {
+    const tunnelHost = 'field-preview-99.trycloudflare.com'
+    const tunnelOrigin = `https://${tunnelHost}`
+
+    // 1. Initial unauthenticated GET /api/session via Cloudflare Tunnel (Host preserved, no X-Forwarded-Host) passes origin check -> 401 (NOT 403).
+    const initialSession = await rawHttpRequest(proxyPort, '/api/session', {
+      method: 'GET',
+      headers: {
+        Host: tunnelHost,
+        'X-Forwarded-Proto': 'https',
+        'X-Forwarded-For': '198.51.100.24, 172.16.0.1',
+        Referer: `${tunnelOrigin}/`,
+        'Sec-Fetch-Site': 'same-origin',
+      },
+    })
+    expect(initialSession.status).toBe(401)
+    expect(initialSession.headers['strict-transport-security']).toContain('max-age=')
+
+    // 2. Login via Cloudflare Tunnel (with X-Forwarded-Host) sets __Host-masajid with Secure; Path=/ and NO Domain.
+    const tunnelLogin = await rawHttpRequest(proxyPort, '/api/login', {
+      method: 'POST',
+      headers: {
+        Host: `127.0.0.1:${proxyPort}`,
+        'X-Forwarded-Host': tunnelHost,
+        'X-Forwarded-Proto': 'https',
+        'X-Forwarded-For': '198.51.100.24, 172.16.0.1',
+        Origin: tunnelOrigin,
+        Referer: `${tunnelOrigin}/login`,
+        'Sec-Fetch-Site': 'same-origin',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ login: first.login, password: first.password }),
+    })
+    expect(tunnelLogin.status).toBe(204)
+    const setCookieHeader = Array.isArray(tunnelLogin.headers['set-cookie'])
+      ? tunnelLogin.headers['set-cookie'][0]!
+      : tunnelLogin.headers['set-cookie']!
+    expect(setCookieHeader).toContain('__Host-masajid=')
+    expect(setCookieHeader).toContain('Path=/; HttpOnly; SameSite=Strict;')
+    expect(setCookieHeader).toContain('; Secure')
+    expect(setCookieHeader.toLowerCase()).not.toContain('domain=')
+    const tunnelCookie = setCookieHeader.split(';')[0]!
+
+    // 3. Authenticated GET /api/session and POST /api/projects through tunnel succeed with __Host-masajid.
+    const authedSession = await rawHttpRequest(proxyPort, '/api/session', {
+      method: 'GET',
+      headers: {
+        Host: tunnelHost,
+        'X-Forwarded-Proto': 'https',
+        Cookie: tunnelCookie,
+        Referer: `${tunnelOrigin}/`,
+        'Sec-Fetch-Site': 'same-origin',
+      },
+    })
+    expect(authedSession.status).toBe(200)
+    expect(JSON.parse(authedSession.text)).toMatchObject({ id: first.id })
+
+    // 4. Logout through tunnel revokes session and clears __Host-masajid with Secure + Max-Age=0.
+    const tunnelLogout = await rawHttpRequest(proxyPort, '/api/logout', {
+      method: 'POST',
+      headers: {
+        Host: tunnelHost,
+        'X-Forwarded-Proto': 'https',
+        Origin: tunnelOrigin,
+        Cookie: tunnelCookie,
+        'Content-Type': 'application/json',
+      },
+      body: '{}',
+    })
+    expect(tunnelLogout.status).toBe(204)
+    const clearCookieHeader = Array.isArray(tunnelLogout.headers['set-cookie'])
+      ? tunnelLogout.headers['set-cookie'][0]!
+      : tunnelLogout.headers['set-cookie']!
+    expect(clearCookieHeader).toContain('__Host-masajid=;')
+    expect(clearCookieHeader).toContain('Max-Age=0; Secure')
+
+    const afterLogout = await rawHttpRequest(proxyPort, '/api/session', {
+      method: 'GET',
+      headers: {
+        Host: tunnelHost,
+        'X-Forwarded-Proto': 'https',
+        Cookie: tunnelCookie,
+      },
+    })
+    expect(afterLogout.status).toBe(401)
+
+    // 5. Explicit Railway origin also works seamlessly behind reverse proxy.
+    const railwaySession = await rawHttpRequest(proxyPort, '/api/session', {
+      method: 'GET',
+      headers: {
+        Host: 'masajid.up.railway.app',
+        'X-Forwarded-Proto': 'https',
+        Referer: 'https://masajid.up.railway.app/',
+      },
+    })
+    expect(railwaySession.status).toBe(401)
+
+    // 6. Direct localhost HTTP on the same proxy-enabled server still works using masajid_local without Secure/HSTS.
+    const localLogin = await rawHttpRequest(proxyPort, '/api/login', {
+      method: 'POST',
+      headers: {
+        Host: `127.0.0.1:${proxyPort}`,
+        Origin: proxyLocalOrigin,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ login: second.login, password: second.password }),
+    })
+    expect(localLogin.status).toBe(204)
+    const localSetCookie = Array.isArray(localLogin.headers['set-cookie'])
+      ? localLogin.headers['set-cookie'][0]!
+      : localLogin.headers['set-cookie']!
+    expect(localSetCookie).toContain('masajid_local=')
+    expect(localSetCookie).not.toContain('; Secure')
+    expect(localLogin.headers['strict-transport-security']).toBeUndefined()
+
+    // 7. Strict rejections: nested subdomains, cross-tunnel Origin/Referer, cross-site Sec-Fetch-Site, untrusted hosts.
+    const badCases: Array<{ method: string; headers: Record<string, string>; body?: string }> = [
+      { method: 'GET', headers: { Host: 'a.b.trycloudflare.com', 'X-Forwarded-Proto': 'https' } },
+      { method: 'GET', headers: { Host: 'trycloudflare.com', 'X-Forwarded-Proto': 'https' } },
+      { method: 'GET', headers: { Host: 'bad_label.trycloudflare.com', 'X-Forwarded-Proto': 'https' } },
+      { method: 'GET', headers: { Host: 'evil.example.com', 'X-Forwarded-Proto': 'https' } },
+      { method: 'GET', headers: { Host: tunnelHost, 'X-Forwarded-Proto': 'http' } },
+      { method: 'GET', headers: { Host: tunnelHost, 'X-Forwarded-Proto': 'https', Origin: 'https://other-tunnel.trycloudflare.com' } },
+      { method: 'GET', headers: { Host: tunnelHost, 'X-Forwarded-Proto': 'https', Referer: 'https://other-tunnel.trycloudflare.com/' } },
+      { method: 'GET', headers: { Host: tunnelHost, 'X-Forwarded-Proto': 'https', 'Sec-Fetch-Site': 'cross-site' } },
+      {
+        method: 'POST',
+        headers: {
+          Host: tunnelHost,
+          'X-Forwarded-Proto': 'https',
+          Origin: 'https://attacker-tunnel.trycloudflare.com',
+          'Content-Type': 'application/json',
+        },
+        body: '{}',
+      },
+    ]
+    for (const c of badCases) {
+      const res = await rawHttpRequest(proxyPort, '/api/session', c)
+      expect(res.status).toBe(403)
+    }
+  })
+})
+

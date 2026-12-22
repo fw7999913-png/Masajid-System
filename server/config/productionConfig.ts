@@ -1,12 +1,15 @@
 // Strict production environment validation: refuses startup when essential settings are missing
 // or use weak/default placeholder passwords.
 import path from 'node:path'
+import { compileOriginPolicy, isLoopbackHost, parseAllowedOriginsEnv } from '../http/originPolicy.ts'
 
 export interface ProductionRuntimeConfig {
   nodeEnv: string
   host: string
   port: number
   appOrigin: string
+  allowedOrigins: string[]
+  trustProxy: boolean
   databaseUrl: string
   cookieSecure: boolean
   storageDir: string
@@ -84,6 +87,10 @@ export function validateProductionConfig(env: NodeJS.ProcessEnv = process.env): 
     throw new Error('APP_ORIGIN must not include a path, query, or trailing slash')
   }
 
+  const allowHttpLan = (env.ALLOW_HTTP_LAN ?? '').trim().toLowerCase() === 'true'
+  const trustProxy = (env.TRUST_PROXY ?? '').trim().toLowerCase() === 'true'
+  const allowedOrigins = parseAllowedOriginsEnv(env.ALLOWED_ORIGINS)
+
   const cookieSecureEnv = (env.COOKIE_SECURE ?? '').trim().toLowerCase()
   const cookieSecure = cookieSecureEnv === 'true' || (cookieSecureEnv !== 'false' && parsedOrigin.protocol === 'https:')
 
@@ -93,8 +100,7 @@ export function validateProductionConfig(env: NodeJS.ProcessEnv = process.env): 
       throw new Error('Production startup blocked: DATABASE_URL password is missing, too short (<12 chars), or uses a default/weak placeholder')
     }
 
-    const isLoopback = ['127.0.0.1', 'localhost', '[::1]'].includes(parsedOrigin.hostname)
-    const allowHttpLan = (env.ALLOW_HTTP_LAN ?? '').trim().toLowerCase() === 'true'
+    const isLoopback = isLoopbackHost(parsedOrigin.hostname)
     if (parsedOrigin.protocol !== 'https:' && !isLoopback && !allowHttpLan) {
       throw new Error('Production startup blocked: APP_ORIGIN must use HTTPS (or explicitly set ALLOW_HTTP_LAN=true for isolated internal LAN)')
     }
@@ -103,11 +109,16 @@ export function validateProductionConfig(env: NodeJS.ProcessEnv = process.env): 
     }
   }
 
+  // Validate APP_ORIGIN and every ALLOWED_ORIGINS entry at startup so malformed rules fail fast.
+  compileOriginPolicy(appOrigin, allowedOrigins, allowHttpLan)
+
   return {
     nodeEnv,
     host,
     port,
     appOrigin,
+    allowedOrigins,
+    trustProxy,
     databaseUrl,
     cookieSecure,
     storageDir: path.resolve(env.STORAGE_DIR || '.local-data/attachments'),

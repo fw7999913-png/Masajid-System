@@ -25,6 +25,13 @@ import {
 } from '../storage/documentValidation.ts'
 import { LocalDiskStorageAdapter } from '../storage/localStorage.ts'
 import type { StorageAdapter } from '../storage/storageAdapter.ts'
+import {
+  compileOriginPolicy,
+  extractClientIp,
+  isSecureRequest,
+  resolveRequestContext,
+  validateRequestOriginHeaders,
+} from './originPolicy.ts'
 
 export const SECURITY_CSP =
   "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
@@ -46,6 +53,8 @@ export interface ApiOptions {
   storageDir?: string
   backupDir?: string
   allowHttpLan?: boolean
+  allowedOrigins?: readonly string[]
+  trustProxy?: boolean
   sessionOptions?: SessionOptions
 }
 
@@ -164,15 +173,12 @@ export function createApi(
   storage: StorageAdapter = new LocalDiskStorageAdapter(path.resolve('.local-data/attachments')),
   options: ApiOptions = {},
 ) {
-  const site = new URL(origin)
-  const isLoopback = ['127.0.0.1', 'localhost', '[::1]'].includes(site.hostname)
-  const secure = site.protocol === 'https:' || options.cookieSecure === true
-  const allowHttp = isLoopback || options.allowHttpLan === true
-  if (site.origin !== origin || (site.protocol !== 'https:' && !(site.protocol === 'http:' && allowHttp))) {
-    throw new Error('Expected an HTTPS origin or local loopback HTTP origin')
-  }
-  const cookieName = secure ? '__Host-masajid' : 'masajid_local'
-  const cookie = (token: string, age: number) => `${cookieName}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${secure ? '; Secure' : ''}`
+  const allowHttpLan = options.allowHttpLan === true
+  const trustProxy = options.trustProxy === true
+  const policy = compileOriginPolicy(origin, options.allowedOrigins, allowHttpLan)
+  const forceCookieSecure = policy.primaryProtocol === 'https:' || options.cookieSecure === true
+  const buildCookie = (cookieName: string, isSecure: boolean, token: string, age: number) =>
+    `${cookieName}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${isSecure ? '; Secure' : ''}`
   const storageDir = options.storageDir ?? path.resolve('.local-data/attachments')
   const backupDir = options.backupDir ?? path.resolve(process.env.BACKUP_DIR || 'backups')
   const sessions = new Sessions(pool, options.sessionOptions)
@@ -188,9 +194,10 @@ export function createApi(
   const workspace = new WorkspaceService(pool, storage)
 
   return async (req: IncomingMessage, res: ServerResponse) => {
+    const requestSecure = isSecureRequest(req, policy.primaryProtocol, forceCookieSecure, trustProxy)
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
     res.setHeader('Cache-Control', 'no-store')
-    applySecurityHeaders(res, secure)
+    applySecurityHeaders(res, requestSecure)
     const send = (status: number, value?: unknown) => { res.statusCode = status; res.end(value === undefined ? '' : JSON.stringify(value)) }
     const sendReport = (report: GeneratedReport) => {
       res.statusCode = 200
@@ -217,7 +224,11 @@ export function createApi(
       res.end(item.data)
     }
     const method = req.method
-    const parsedUrl = new URL(req.url ?? '/', origin)
+    const requestContext = resolveRequestContext(req, policy, {
+      cookieSecure: forceCookieSecure,
+      trustProxy,
+    })
+    const parsedUrl = new URL(req.url ?? '/', requestContext?.origin ?? policy.primaryOrigin)
     const reqPath = parsedUrl.pathname
     try {
       // Unauthenticated health probe (safe for Docker/load-balancer localhost probes, returns zero secrets).
@@ -226,16 +237,19 @@ export function createApi(
         return send(health.status === 'ok' ? 200 : 503, health)
       }
 
-      if (req.headers.host !== site.host) throw new ForbiddenError()
-      if (method !== 'GET' && (req.headers.origin !== origin || req.headers['sec-fetch-site'] === 'cross-site')) {
+      if (!requestContext || !validateRequestOriginHeaders(req, requestContext, policy)) {
         throw new ForbiddenError()
       }
+
+      const cookieName = requestContext.isSecure ? '__Host-masajid' : 'masajid_local'
+      const cookie = (token: string, age: number) => buildCookie(cookieName, requestContext.isSecure, token, age)
+
       if ((reqPath === '/api/login' || reqPath === '/api/auth/login') && method === 'POST') {
-        const token = await sessions.login(await body(req), req.socket.remoteAddress ?? 'local')
+        const token = await sessions.login(await body(req), extractClientIp(req, trustProxy))
         res.setHeader('Set-Cookie', cookie(token, 28800))
         return send(204)
       }
-      const token = req.headers.cookie?.split(';').map(c => c.trim()).find(c => c.startsWith(cookieName + '='))?.slice(cookieName.length+1)
+      const token = req.headers.cookie?.split(';').map(c => c.trim()).find(c => c.startsWith(cookieName + '='))?.slice(cookieName.length + 1)
       const user = await sessions.user(token)
       if (!user) throw new HttpError(401, 'سجّل الدخول للمتابعة.')
       const actor = { userId: user.id }

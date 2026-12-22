@@ -239,8 +239,6 @@ export function QuantitiesPage({
     }
   }
 
-  const base = `/projects/${encodeURIComponent(project.id)}`
-
   return (
     <div className="field-stack">
       <header className="field-page-header">
@@ -260,7 +258,6 @@ export function QuantitiesPage({
               </button>
             </>
           )}
-          <Link className="button-secondary compact-btn" to={`${base}/costs`}>التكاليف والمقارنة</Link>
           <Link className="button-secondary compact-btn" to={`/calculator?projectId=${encodeURIComponent(project.id)}`}>الحاسبة الهندسية</Link>
         </div>
       </header>
@@ -286,11 +283,6 @@ export function QuantitiesPage({
                     <span className="meta-chip">{item.measurementId ? 'مشتق من مقاس' : 'كمية مباشرة'}</span>
                   </div>
                   <div className="form-actions">
-                    {project.assigned && (
-                      <Link className="button-secondary compact-btn" to={`${base}/costs?quantityId=${encodeURIComponent(item.id)}`}>
-                        تسعير البند
-                      </Link>
-                    )}
                     {item.canEdit && (
                       <>
                         <button type="button" className="button-secondary compact-btn" onClick={() => openEditDrawer(item)}>

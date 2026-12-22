@@ -23,6 +23,10 @@ import { AccountSettingsPage } from '../features/signatures/pages/AccountSetting
 import { ProjectsPage } from '../features/projects/pages/ProjectsPage'
 import { EditProject } from '../features/projects/pages/EditProject'
 import { CreateProject } from '../features/projects/pages/CreateProject'
+import { NotebookPage } from '../features/workspace/pages/NotebookPage'
+import { DocumentsVaultPage } from '../features/workspace/pages/DocumentsVaultPage'
+import { ProjectIssuesPage } from '../features/workspace/pages/ProjectIssuesPage'
+import { LessonsBankPage } from '../features/workspace/pages/LessonsBankPage'
 import { ContentTopBar } from '../shared/components/ContentTopBar'
 import { ReadOnlyBanner } from '../shared/components/ReadOnlyBanner'
 import { RemoteData } from '../shared/components/RemoteData'
@@ -426,6 +430,51 @@ function ConnectedArchive() {
   )
 }
 
+function ConnectedProjectNotebook() {
+  const { projectId } = useParams()
+  const encodedId = encodeURIComponent(projectId ?? '')
+  return (
+    <RemoteData<ProjectRecord> key={`proj:${projectId}`} path={`projects/${encodedId}`} missing={<NotFoundPage project connected />}>
+      {(project) => (
+        <>
+          <ReadOnlyBanner project={project} />
+          <NotebookPage project={project} connected />
+        </>
+      )}
+    </RemoteData>
+  )
+}
+
+function ConnectedProjectDocuments() {
+  const { projectId } = useParams()
+  const encodedId = encodeURIComponent(projectId ?? '')
+  return (
+    <RemoteData<ProjectRecord> key={`proj:${projectId}`} path={`projects/${encodedId}`} missing={<NotFoundPage project connected />}>
+      {(project) => (
+        <>
+          <ReadOnlyBanner project={project} />
+          <DocumentsVaultPage project={project} connected />
+        </>
+      )}
+    </RemoteData>
+  )
+}
+
+function ConnectedProjectIssues() {
+  const { projectId } = useParams()
+  const encodedId = encodeURIComponent(projectId ?? '')
+  return (
+    <RemoteData<ProjectRecord> key={`proj:${projectId}`} path={`projects/${encodedId}`} missing={<NotFoundPage project connected />}>
+      {(project) => (
+        <>
+          <ReadOnlyBanner project={project} />
+          <ProjectIssuesPage project={project} connected />
+        </>
+      )}
+    </RemoteData>
+  )
+}
+
 function ConnectedWorkspace({
   user,
   onLogout,
@@ -504,6 +553,8 @@ function ConnectedWorkspace({
             </RemoteData>
           }
         />
+        <Route path="/notebook" element={<NotebookPage project={null} connected />} />
+        <Route path="/lessons" element={<LessonsBankPage connected />} />
         <Route
           path="/calculator"
           element={
@@ -559,6 +610,9 @@ function ConnectedWorkspace({
         <Route path="/projects/:projectId" element={<ConnectedDetail user={user} onProjectsChanged={bumpProjects} />} />
         <Route path="/projects/:projectId/daily-followup" element={<ConnectedDailyFollowUp user={user} />} />
         <Route path="/projects/:projectId/daily-followup/:visitId" element={<ConnectedDailyFollowUp user={user} />} />
+        <Route path="/projects/:projectId/notebook" element={<ConnectedProjectNotebook />} />
+        <Route path="/projects/:projectId/documents" element={<ConnectedProjectDocuments />} />
+        <Route path="/projects/:projectId/issues" element={<ConnectedProjectIssues />} />
         <Route path="/projects/:projectId/visits" element={<ConnectedVisits />} />
         <Route path="/projects/:projectId/observations" element={<ConnectedObservations user={user} />} />
         <Route path="/projects/:projectId/forms" element={<ConnectedFormsCatalog />} />

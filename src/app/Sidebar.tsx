@@ -289,9 +289,18 @@ export function Sidebar({
                 </Link>
               </div>
 
-              {/* Project Level Group 2: الحسابات والكميات (strictly zero Costs link) */}
+              {/* Project Level Group 2: أدوات ومرفقات المشروع */}
               <div className="sidebar-group">
-                {!collapsed && <p className="sidebar-group-heading">الحسابات والكميات</p>}
+                {!collapsed && <p className="sidebar-group-heading">الأدوات والملفات</p>}
+                <Link
+                  className={`sidebar-link${pathname.startsWith(`${activeProjectBase}/notebook`) ? ' is-active' : ''}`}
+                  to={`${activeProjectBase}/notebook`}
+                  aria-current={pathname.startsWith(`${activeProjectBase}/notebook`) ? 'page' : undefined}
+                  title="الكشكول"
+                >
+                  <Icon name="note" />
+                  {!collapsed && <span className="sidebar-link-label">الكشكول</span>}
+                </Link>
                 <Link
                   className={`sidebar-link${pathname.startsWith(`${activeProjectBase}/quantities`) ? ' is-active' : ''}`}
                   to={`${activeProjectBase}/quantities`}
@@ -308,6 +317,24 @@ export function Sidebar({
                 >
                   <Icon name="calculator" />
                   {!collapsed && <span className="sidebar-link-label">الحاسبة الهندسية</span>}
+                </Link>
+                <Link
+                  className={`sidebar-link${pathname.startsWith(`${activeProjectBase}/documents`) ? ' is-active' : ''}`}
+                  to={`${activeProjectBase}/documents`}
+                  aria-current={pathname.startsWith(`${activeProjectBase}/documents`) ? 'page' : undefined}
+                  title="ملفات وعقود المشروع"
+                >
+                  <Icon name="folder" />
+                  {!collapsed && <span className="sidebar-link-label">ملفات وعقود المشروع</span>}
+                </Link>
+                <Link
+                  className={`sidebar-link${pathname.startsWith(`${activeProjectBase}/issues`) ? ' is-active' : ''}`}
+                  to={`${activeProjectBase}/issues`}
+                  aria-current={pathname.startsWith(`${activeProjectBase}/issues`) ? 'page' : undefined}
+                  title="الأخطاء والدروس المستفادة"
+                >
+                  <Icon name="alert" />
+                  {!collapsed && <span className="sidebar-link-label">الأخطاء والدروس</span>}
                 </Link>
               </div>
 
@@ -418,6 +445,24 @@ export function Sidebar({
                     {formatNumber(projects.length)}
                   </span>
                 )}
+              </Link>
+              <Link
+                className={`sidebar-link${pathname === '/lessons' ? ' is-active' : ''}`}
+                to="/lessons"
+                aria-current={pathname === '/lessons' ? 'page' : undefined}
+                title="بنك الدروس المستفادة"
+              >
+                <Icon name="alert" />
+                {!collapsed && <span className="sidebar-link-label">بنك الدروس المستفادة</span>}
+              </Link>
+              <Link
+                className={`sidebar-link${pathname === '/notebook' ? ' is-active' : ''}`}
+                to="/notebook"
+                aria-current={pathname === '/notebook' ? 'page' : undefined}
+                title="الكشكول العام"
+              >
+                <Icon name="note" />
+                {!collapsed && <span className="sidebar-link-label">الكشكول العام</span>}
               </Link>
               <Link
                 className={`sidebar-link${pathname === '/calculator' ? ' is-active' : ''}`}

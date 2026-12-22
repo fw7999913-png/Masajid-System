@@ -15,6 +15,6 @@ document.addEventListener('click', (event) => {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <HashRouter><App /></HashRouter>
+    <HashRouter><App previewDashboard /></HashRouter>
   </StrictMode>,
 )

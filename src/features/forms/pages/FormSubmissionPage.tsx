@@ -538,8 +538,9 @@ export function FormSubmissionPage({
     setError('')
     try {
       await api(
-        `projects/${encodeURIComponent(project.id)}/attachments/${encodeURIComponent(photo.attachmentId)}`,
-        'DELETE',
+        `projects/${encodeURIComponent(project.id)}/attachments/${encodeURIComponent(photo.attachmentId)}/archive`,
+        'POST',
+        {},
       )
       if (lightboxPhoto?.attachmentId === photo.attachmentId) setLightboxPhoto(null)
       onRefresh()
@@ -710,8 +711,9 @@ export function FormSubmissionPage({
     setError('')
     try {
       await api(
-        `projects/${encodeURIComponent(project.id)}/forms/submissions/${encodeURIComponent(submission.id)}`,
-        'DELETE',
+        `projects/${encodeURIComponent(project.id)}/forms/submissions/${encodeURIComponent(submission.id)}/archive`,
+        'POST',
+        {},
       )
       clearFormDraft(draftKey)
       void navigate(`${base}/forms`, { replace: true })

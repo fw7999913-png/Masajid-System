@@ -36,20 +36,14 @@ export function FormsCatalogPage({
   const requestedCategory = searchParams.get('category')
 
   const [query, setQuery] = useState('')
-  const [stageFilter, setStageFilter] = useState<StageFilterValue>(() =>
-    parseInitialStageFilter(requestedStage, requestedCategory),
+  const stageFilter: StageFilterValue = useMemo(
+    () => parseInitialStageFilter(requestedStage, requestedCategory),
+    [requestedStage, requestedCategory],
   )
   const [statusFilter, setStatusFilter] = useState<CardStatusFilter>('all')
   const [showHidden, setShowHidden] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [actionError, setActionError] = useState('')
-
-  useEffect(() => {
-    const next = parseInitialStageFilter(requestedStage, requestedCategory)
-    if (requestedStage || requestedCategory) {
-      setStageFilter(next)
-    }
-  }, [requestedStage, requestedCategory])
 
   useEffect(() => {
     document.title = `الاستمارات الهندسية (41) — ${project.name} | مساجد`
@@ -179,7 +173,6 @@ export function FormsCatalogPage({
   }, [stageFiltered, statusFilter, templateActivity])
 
   function selectStage(next: StageFilterValue) {
-    setStageFilter(next)
     const nextParams = new URLSearchParams(searchParams)
     if (next === 'all') {
       nextParams.delete('stage')

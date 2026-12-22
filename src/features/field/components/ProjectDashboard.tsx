@@ -28,7 +28,9 @@ import { formatSaudiDateTime } from '../../../shared/lib/formatDateTime'
 import { formatNumber } from '../../../shared/lib/formatNumber'
 
 interface LiveProjectData {
+  projectId: string
   loaded: boolean
+  fetchedAt: number
   visits: VisitRecord[]
   defects: ProjectDefectsResponse | null
   forms: ProjectFormsCatalogResponse | null
@@ -43,15 +45,36 @@ export function ProjectDashboard({
   project: ProjectRecord
   managementSection?: ReactNode
 }) {
-  const [live, setLive] = useState<LiveProjectData>({
+  const [liveState, setLiveState] = useState<LiveProjectData>({
+    projectId: '',
     loaded: false,
+    fetchedAt: 0,
     visits: [],
     defects: null,
     forms: null,
   })
+  const live: LiveProjectData =
+    liveState.projectId === project.id
+      ? liveState
+      : { projectId: project.id, loaded: false, fetchedAt: liveState.fetchedAt, visits: [], defects: null, forms: null }
+
   const [quickCardOpen, setQuickCardOpen] = useState(false)
-  const [manualOverride, setManualOverride] = useState<number | null>(() => loadManualProgress(project.id)?.percent ?? null)
-  const [editingProgress, setEditingProgress] = useState(false)
+  const [manualOverrideState, setManualOverrideState] = useState<{ projectId: string; percent: number | null }>(() => ({
+    projectId: project.id,
+    percent: loadManualProgress(project.id)?.percent ?? null,
+  }))
+  const manualOverride =
+    manualOverrideState.projectId === project.id
+      ? manualOverrideState.percent
+      : (loadManualProgress(project.id)?.percent ?? null)
+
+  const [editingState, setEditingState] = useState<{ projectId: string; open: boolean }>({
+    projectId: project.id,
+    open: false,
+  })
+  const editingProgress = editingState.projectId === project.id && editingState.open
+  const setEditingProgress = (open: boolean) => setEditingState({ projectId: project.id, open })
+
   const [progressInput, setProgressInput] = useState('')
   const [manageOpen, setManageOpen] = useState(false)
 
@@ -61,14 +84,8 @@ export function ProjectDashboard({
   }, [project.mosqueName, project.name])
 
   useEffect(() => {
-    setManualOverride(loadManualProgress(project.id)?.percent ?? null)
-    setEditingProgress(false)
-  }, [project.id])
-
-  useEffect(() => {
     const controller = new AbortController()
     const pid = encodeURIComponent(project.id)
-    setLive({ loaded: false, visits: [], defects: null, forms: null })
 
     Promise.all([
       api<VisitRecord[]>(`projects/${pid}/visits`, 'GET', undefined, controller.signal).catch(() => [] as VisitRecord[]),
@@ -76,7 +93,7 @@ export function ProjectDashboard({
       api<ProjectFormsCatalogResponse>(`projects/${pid}/forms`, 'GET', undefined, controller.signal).catch(() => null),
     ]).then(([visits, defects, forms]) => {
       if (controller.signal.aborted) return
-      setLive({ loaded: true, visits, defects, forms })
+      setLiveState({ projectId: project.id, loaded: true, fetchedAt: Date.now(), visits, defects, forms })
     })
 
     return () => controller.abort()
@@ -148,7 +165,8 @@ export function ProjectDashboard({
     const completedIds = new Set<string>()
     let draftSubmissions = 0
     for (const sub of live.forms.submissions) {
-      if (sub.status === 'completed') completedIds.add(sub.templateId)
+      const isClosed = typeof sub.itemClosed === 'boolean' ? sub.itemClosed : sub.status === 'completed'
+      if (isClosed) completedIds.add(sub.templateId)
       else draftSubmissions += 1
     }
     return {
@@ -164,10 +182,10 @@ export function ProjectDashboard({
         overdueCount: project.metrics?.overdueObservationsCount ?? 0,
       }
     }
-    const now = Date.now()
+    const now = live.fetchedAt
     let overdueCount = 0
     for (const item of live.defects.items) {
-      if (item.status === 'open' && now - new Date(item.createdAt).getTime() > OVERDUE_MS) {
+      if (item.status === 'open' && now > 0 && now - new Date(item.createdAt).getTime() > OVERDUE_MS) {
         overdueCount += 1
       }
     }
@@ -175,7 +193,7 @@ export function ProjectDashboard({
       openCount: live.defects.openCount,
       overdueCount,
     }
-  }, [live.defects, project.metrics?.openObservationsCount, project.metrics?.overdueObservationsCount])
+  }, [live.defects, live.fetchedAt, project.metrics?.openObservationsCount, project.metrics?.overdueObservationsCount])
 
   // 4. Visual Mosque Zones state derived strictly from real records
   const zones = useMemo(
@@ -198,13 +216,13 @@ export function ProjectDashboard({
     const num = Number(progressInput)
     if (Number.isNaN(num)) return
     const saved = saveManualProgress(project.id, num)
-    setManualOverride(saved.percent)
+    setManualOverrideState({ projectId: project.id, percent: saved.percent })
     setEditingProgress(false)
   }
 
   function handleResetAutoProgress() {
     clearManualProgress(project.id)
-    setManualOverride(null)
+    setManualOverrideState({ projectId: project.id, percent: null })
     setEditingProgress(false)
   }
 

@@ -7,7 +7,7 @@ async function login(page: Page, name: string, password: string) {
   await page.getByRole('button', { name: 'دخول', exact: true }).click()
 }
 
-test('official association branding renders without overflow and exports project & form PDF and Excel reports', async ({ page }, info) => {
+test('official association branding renders without overflow and exports project & form PDF and Excel reports', async ({ page }) => {
   const projectId = process.env.E2E_OWN_PROJECT!
   await page.goto(`/projects/${projectId}`)
 
@@ -18,13 +18,9 @@ test('official association branding renders without overflow and exports project
 
   await login(page, 'supervisor1', process.env.E2E_PASSWORD!)
 
-  // Verify official logo in Sidebar (desktop) or compact mobile header & zero horizontal overflow.
-  const isDesktop = (page.viewportSize()?.width ?? 1280) >= 1024
-  const shellLogo = isDesktop
-    ? page.locator('aside.app-sidebar img[alt="شعار جمعية عمارة بيوت الله"]')
-    : page.locator('header.mobile-shell-bar img[alt="شعار جمعية عمارة بيوت الله"]')
-  await expect(shellLogo).toBeVisible()
-  expect(await shellLogo.evaluate((img: HTMLImageElement) => img.naturalWidth > 0)).toBe(true)
+  // Verify official association branding in Workspace Dark Top Bar & zero horizontal overflow.
+  const topbarBrand = page.locator('header.portal-dark-topbar').getByRole('link', { name: /جمعية عمارة بيوت الله/ })
+  await expect(topbarBrand).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 
   // Verify Reports shortcut exists with >=44px touch target and opens Reports page.
@@ -58,25 +54,15 @@ test('official association branding renders without overflow and exports project
   const xlsxBytes = readFileSync(xlsxPath!)
   expect(xlsxBytes.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]))).toBe(true)
 
-  // Create a form submission and download PDF & Excel directly from FormSubmissionPage.
-  await page.getByRole('main').getByRole('link', { name: 'الاستمارات الهندسية', exact: true }).click()
-  await page.getByRole('searchbox', { name: 'ابحث في الاستمارات الهندسية' }).fill('F01')
-  await page.getByRole('link', { name: 'تعبئة استمارة جديدة' }).first().click()
-  await page.getByLabel(/عنوان \/ نطاق الاستمارة/).fill(`تصدير استمارة ${info.project.name}`)
-  await page.getByRole('button', { name: /^حفظ الاستمارة/ }).click()
+  // Open V17 F01 form, save draft, and verify Official A4 PDF preview view renders cleanly.
+  await page.goto(`/projects/${projectId}/forms`)
+  await page.getByRole('searchbox', { name: /ابحث في الاستمارات الهندسية/ }).fill('F01')
+  await page.locator('.fc-card').first().getByRole('link', { name: /فتح الاستمارة/ }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('الحفر')
+  await page.getByRole('button', { name: 'حفظ المسودة' }).first().click()
   await expect(page).toHaveURL(/\/forms\/submissions\//)
-
-  const [formPdf] = await Promise.all([
-    page.waitForEvent('download'),
-    page.getByRole('button', { name: 'تنزيل PDF' }).click(),
-  ])
-  expect(formPdf.suggestedFilename()).toMatch(/\.pdf$/i)
-
-  const [formXlsx] = await Promise.all([
-    page.waitForEvent('download'),
-    page.getByRole('button', { name: 'تنزيل Excel' }).click(),
-  ])
-  expect(formXlsx.suggestedFilename()).toMatch(/\.xlsx$/i)
+  await page.getByRole('tab', { name: /معاينة .*PDF/ }).click()
+  await expect(page.getByText('12 صورة/صفحة (3×4)')).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 })
 

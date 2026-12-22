@@ -16,21 +16,22 @@ export function QuickMosqueCardModal({
   project: Project
   onClose: () => void
 }) {
+  return <QuickMosqueCardModalInner key={project.id} project={project} onClose={onClose} />
+}
+
+function QuickMosqueCardModalInner({
+  project,
+  onClose,
+}: {
+  project: Project
+  onClose: () => void
+}) {
   const [data, setData] = useState<QuickMosqueCardData>(() => loadQuickMosqueCardData(project.id))
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState<QuickMosqueCardData>(() => loadQuickMosqueCardData(project.id))
   const [newNoteText, setNewNoteText] = useState('')
   const [addingNote, setAddingNote] = useState(false)
   const closeBtnRef = useRef<HTMLButtonElement>(null)
-
-  useEffect(() => {
-    const loaded = loadQuickMosqueCardData(project.id)
-    setData(loaded)
-    setDraft(loaded)
-    setEditing(false)
-    setAddingNote(false)
-    setNewNoteText('')
-  }, [project.id])
 
   useEffect(() => {
     closeBtnRef.current?.focus()

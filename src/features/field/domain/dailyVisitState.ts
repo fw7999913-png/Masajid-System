@@ -246,6 +246,10 @@ export function parseVisitToDailyV2(visit: VisitRecord): {
  * Synchronizes the structured `contractorDefects` block with the `contractor_defects` section
  * and photoSections, then serializes cleanly under the 10,000-character limit (IDs only, no base64).
  */
+function stripBase64DataUri(text: string): string {
+  return text.replace(/data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+/g, '[image-removed]')
+}
+
 export function normalizeDailyVisitPayload(
   payload: DailyVisitV2Payload,
   occurredAtIso: string,
@@ -259,11 +263,11 @@ export function normalizeDailyVisitPayload(
     v: 2,
     rafidStatus: payload.rafidStatus === 'uploaded' ? 'uploaded' : 'pending',
     rafidUploadedAt: payload.rafidUploadedAt ?? null,
-    internalFollowUpNote: payload.internalFollowUpNote.trim().slice(0, 600),
+    internalFollowUpNote: stripBase64DataUri(payload.internalFollowUpNote).trim().slice(0, 600),
     sections: payload.sections.map((s) => ({
       id: s.id,
-      label: s.label.trim().slice(0, 80),
-      note: s.note.trim().slice(0, 1200),
+      label: stripBase64DataUri(s.label).trim().slice(0, 80),
+      note: stripBase64DataUri(s.note).trim().slice(0, 1200),
       ...(s.isInternal || s.id === CONTRACTOR_DEFECTS_SECTION_ID ? { isInternal: true } : {}),
       ...(s.isCustom ? { isCustom: true } : {}),
     })),
@@ -272,7 +276,7 @@ export function normalizeDailyVisitPayload(
       sectionId: CONTRACTOR_DEFECTS_SECTION_ID,
       internalOnly: true,
       excludeFromRafid: true,
-      notes: (defectSec?.note ?? payload.contractorDefects.notes ?? '').trim().slice(0, 1200),
+      notes: stripBase64DataUri(defectSec?.note ?? payload.contractorDefects.notes ?? '').trim().slice(0, 1200),
       attachmentIds: defectAttIds,
       recordedAt: payload.contractorDefects.recordedAt || occurredAtIso,
     },
@@ -283,18 +287,46 @@ export function serializeDailyVisitPayload(
   payload: DailyVisitV2Payload,
   occurredAtIso: string,
 ): string {
+  const MAX_LEN = 10000
   const clean = normalizeDailyVisitPayload(payload, occurredAtIso)
-  const serialized = `${DAILY_VISIT_V2_PREFIX}${JSON.stringify(clean)}`
-  if (serialized.length <= 9950) return serialized
+  let serialized = `${DAILY_VISIT_V2_PREFIX}${JSON.stringify(clean)}`
+  if (serialized.length <= MAX_LEN) return serialized
 
-  // Safety trim on long notes if a visit has unusually massive notes
-  const trimmed: DailyVisitV2Payload = {
-    ...clean,
-    sections: clean.sections.map((s) => ({ ...s, note: s.note.slice(0, 400) })),
-    internalFollowUpNote: clean.internalFollowUpNote.slice(0, 300),
-    contractorDefects: { ...clean.contractorDefects, notes: clean.contractorDefects.notes.slice(0, 400) },
+  // Iteratively trim notes while keeping JSON 100% valid and parseable under 10,000 chars
+  for (const limit of [400, 200, 100, 40, 0]) {
+    const trimmed: DailyVisitV2Payload = {
+      ...clean,
+      sections: clean.sections.map((s) => ({ ...s, note: s.note.slice(0, limit) })),
+      internalFollowUpNote: clean.internalFollowUpNote.slice(0, Math.min(limit, 300)),
+      contractorDefects: { ...clean.contractorDefects, notes: clean.contractorDefects.notes.slice(0, limit) },
+    }
+    serialized = `${DAILY_VISIT_V2_PREFIX}${JSON.stringify(trimmed)}`
+    if (serialized.length <= MAX_LEN) return serialized
   }
-  return `${DAILY_VISIT_V2_PREFIX}${JSON.stringify(trimmed)}`.slice(0, 10000)
+
+  // Final safety fallback if there are an extraordinary number of sections/photos: keep valid minimal JSON
+  const minimal: DailyVisitV2Payload = {
+    v: 2,
+    rafidStatus: clean.rafidStatus,
+    rafidUploadedAt: clean.rafidUploadedAt,
+    internalFollowUpNote: '',
+    sections: clean.sections.slice(0, 25).map((s) => ({
+      id: s.id,
+      label: s.label.slice(0, 40),
+      note: '',
+      ...(s.isInternal ? { isInternal: true } : {}),
+      ...(s.isCustom ? { isCustom: true } : {}),
+    })),
+    photoSections: clean.photoSections,
+    contractorDefects: {
+      ...clean.contractorDefects,
+      notes: '',
+    },
+  }
+  const minimalSerialized = `${DAILY_VISIT_V2_PREFIX}${JSON.stringify(minimal)}`
+  return minimalSerialized.length <= MAX_LEN
+    ? minimalSerialized
+    : `${DAILY_VISIT_V2_PREFIX}${JSON.stringify({ ...minimal, photoSections: {} })}`
 }
 
 /**

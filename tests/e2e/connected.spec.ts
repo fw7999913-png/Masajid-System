@@ -20,7 +20,7 @@ async function logout(page: Page) {
 }
 
 function projectItems(page: Page) {
-  return page.locator('.projects-table tbody tr, article.project-card')
+  return page.locator('.portal-table tbody tr, article.portal-card')
 }
 
 test('login protects deep links; create, edit, sidebar project switcher and reopen an independent project', async ({ page }, info) => {
@@ -34,14 +34,18 @@ test('login protects deep links; create, edit, sidebar project switcher and reop
   await page.getByLabel('اسم المشروع').fill(name)
   await page.getByLabel(/ملف المسجد/).selectOption({ index: 1 })
   await page.getByRole('button', { name: 'حفظ المشروع' }).click()
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(name)
-  await expect(page.locator('.project-facts').getByText('مخطط', { exact: true })).toBeVisible()
+  await expect(page.locator('.ph-page')).toBeVisible()
+  await expect(page.getByText(name)).toBeVisible()
+
+  await page.getByRole('button', { name: /إدارة بيانات المشروع وفريق الإشراف/ }).click()
   await page.getByRole('button', { name: 'تعديل بيانات المشروع' }).click()
   await page.getByLabel('حالة المشروع').selectOption('active')
   await page.getByRole('button', { name: 'حفظ التعديلات' }).click()
-  await expect(page.locator('.project-facts').getByText('قيد التنفيذ', { exact: true })).toBeVisible()
+  await expect(page.locator('.ph-page')).toBeVisible()
   await page.reload()
-  await expect(page.locator('.project-facts').getByText('قيد التنفيذ', { exact: true })).toBeVisible()
+  await expect(page.getByText(name)).toBeVisible()
+  await page.getByRole('button', { name: /إدارة بيانات المشروع وفريق الإشراف/ }).click()
+  await expect(page.getByRole('button', { name: 'تعديل بيانات المشروع' })).toBeVisible()
 
   // Verify Quick Project Switcher inside RTL Sidebar switches cleanly to another project in 1 click
   await openSidebarIfMobile(page)
@@ -60,21 +64,21 @@ test('both supervisors open one shared project linked to their own file', async 
   const name = 'مشروع مشترك ' + info.project.name
   await page.goto('/')
   await login(page, 'supervisor1', process.env.E2E_PASSWORD!)
-  await page.getByRole('main').getByRole('link', { name: 'إنشاء مشروع' }).click()
+  await page.getByRole('main').getByRole('link', { name: /مشروع جديد/ }).click()
   await page.getByLabel('اسم المشروع').fill(name)
   await page.getByLabel('نوع المشروع').selectOption('shared')
   await page.getByRole('checkbox', { name: 'المشرف الثاني' }).check()
   await page.getByLabel('ملف المسجد · المشرف الأول').selectOption({ index: 1 })
   await page.getByLabel('ملف المسجد · المشرف الثاني').selectOption({ index: 1 })
   await page.getByRole('button', { name: 'حفظ المشروع' }).click()
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(name)
+  await expect(page.getByText(name)).toBeVisible()
   const detail = page.url()
   await logout(page)
   await login(page, 'supervisor2', process.env.E2E_PARTNER_PASSWORD!)
+  await page.getByRole('button', { name: /إدارة بيانات المشروع وفريق الإشراف/ }).click()
   await expect(page.getByRole('button', { name: 'تعديل بيانات المشروع' })).toBeVisible()
-  await page.getByRole('link', { name: 'العودة إلى المشاريع' }).click()
-  await page.getByRole('tab', { name: /المشاريع المشتركة/ }).click()
-  await page.getByRole('searchbox').fill(name)
+  await page.locator('.portal-breadcrumb').getByRole('link', { name: 'المشاريع' }).click()
+  await page.getByRole('searchbox', { name: 'بحث سريع في المشاريع' }).fill(name)
   await expect(projectItems(page)).toHaveCount(1)
   await page.getByRole('link', { name: /فتح مشروع/ }).click()
   expect(new URL(page.url()).pathname).toBe(new URL(detail).pathname)

@@ -24,18 +24,16 @@ test('standalone calculator saves to project, manages measurements, slide-over d
   await page.getByLabel('اسم المشروع').fill(projectName)
   await page.getByLabel(/ملف المسجد/).selectOption({ index: 1 })
   await page.getByRole('button', { name: 'حفظ المشروع' }).click()
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(projectName)
+  await expect(page.locator('.ph-page')).toBeVisible()
+  await expect(page.getByText(projectName)).toBeVisible()
 
-  // Verify Phase 5 shortcuts have >=44px touch targets and zero horizontal overflow.
+  // Verify Phase 5 shortcuts have >=44px touch targets and zero horizontal overflow (Costs is inside Quantities, not Project Home).
   const main = page.getByRole('main')
   const quantitiesLink = main.getByRole('link', { name: /المقاسات والكميات/ }).first()
-  const costsLink = main.getByRole('link', { name: /التكاليف/ }).first()
   const calcShortcut = main.getByRole('link', { name: /الحاسبة الهندسية/ }).first()
   await expect(quantitiesLink).toBeVisible()
-  await expect(costsLink).toBeVisible()
   await expect(calcShortcut).toBeVisible()
   expect((await quantitiesLink.boundingBox())!.height).toBeGreaterThanOrEqual(44)
-  expect((await costsLink.boundingBox())!.height).toBeGreaterThanOrEqual(44)
   expect((await calcShortcut.boundingBox())!.height).toBeGreaterThanOrEqual(44)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 
@@ -91,64 +89,13 @@ test('standalone calculator saves to project, manages measurements, slide-over d
   await directDrawer.getByRole('button', { name: 'حفظ بند الكمية' }).click()
   await expect(page.getByRole('article', { name: `توريد لمبات ${tag}` })).toContainText('10 وحدة')
 
-  // Navigate to Costs & Comparison page.
-  await page.getByRole('main').getByRole('link', { name: 'التكاليف والمقارنة' }).click()
-  await expect(page.getByRole('heading', { level: 1, name: 'التكاليف التقديرية والفعلية والمقارنة' })).toBeVisible()
-  await expect(page.locator('.cost-card--estimated')).toContainText('1,650 SAR')
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
-
-  // Add actual cost (direct amount = 1,500 SAR) for paint item via Slide-over Drawer => 150 SAR saving!
-  await page.getByRole('button', { name: 'إضافة بند تكلفة' }).first().click()
-  const addCostDrawer = page.getByRole('dialog', { name: 'إضافة بند تكلفة' })
-  await expect(addCostDrawer).toBeVisible()
-  const qtySelect = addCostDrawer.getByLabel('بند الحصر / الكمية')
-  const paintVal = await qtySelect.locator('option', { hasText: `دهان جدران القاعة ${tag}` }).first().getAttribute('value')
-  expect(paintVal).toBeTruthy()
-  await qtySelect.selectOption(paintVal!)
-  await addCostDrawer.getByLabel('نوع التكلفة').selectOption('actual')
-  await addCostDrawer.getByLabel('طريقة التسعير').selectOption('direct')
-  await addCostDrawer.getByLabel(/المبلغ المباشر/).fill('1500')
-  await addCostDrawer.getByLabel('حالة التحقق').selectOption('verified')
-  await addCostDrawer.getByRole('button', { name: 'حفظ بند التكلفة' }).click()
-
-  await expect(page.locator('.cost-card--actual')).toContainText('1,500 SAR')
-  await expect(page.locator('.cost-card--variance')).toContainText('وفر عن التقديري')
-  await expect(page.locator('.cost-card--variance')).toContainText('150 SAR')
-
-  // Add an unpriced (NULL / "لم يُحدد") estimated cost for the lamps item via Slide-over Drawer.
-  await page.getByRole('button', { name: 'إضافة بند تكلفة' }).first().click()
-  const addCostDrawer2 = page.getByRole('dialog', { name: 'إضافة بند تكلفة' })
-  await expect(addCostDrawer2).toBeVisible()
-  const qtySelect2 = addCostDrawer2.getByLabel('بند الحصر / الكمية')
-  const lampsVal = await qtySelect2.locator('option', { hasText: `توريد لمبات ${tag}` }).first().getAttribute('value')
-  expect(lampsVal).toBeTruthy()
-  await qtySelect2.selectOption(lampsVal!)
-  await addCostDrawer2.getByLabel('نوع التكلفة').selectOption('estimated')
-  await addCostDrawer2.getByLabel('طريقة التسعير').selectOption('unit')
-  await addCostDrawer2.getByRole('textbox', { name: /سعر الوحدة/ }).fill('')
-  await addCostDrawer2.getByRole('button', { name: 'حفظ بند التكلفة' }).click()
-
-  // Estimated total must become "غير مكتمل (لم يُحدد)" — never silently treated as 0!
-  await expect(page.locator('.cost-card--estimated')).toContainText('غير مكتمل (لم يُحدد)')
-  await expect(page.locator('.cost-card--estimated')).toContainText('1,650')
-  await expect(page.locator('.cost-card--variance')).toContainText('مقارنة غير مكتملة (توجد بنود غير مسعّرة)')
-
-  // Now price the unpriced lamps estimated cost via Edit Slide-over Drawer (unitPrice = 20 => 10 * 20 = 200 SAR; total estimated = 1,850 SAR; saving = 350 SAR).
-  const lampsCard = page.getByRole('article', { name: `تقديرية — توريد لمبات ${tag}` })
-  await expect(lampsCard).toContainText('لم يُحدد')
-  await lampsCard.getByRole('button', { name: 'تعديل' }).click()
-  const editDrawer = page.getByRole('dialog', { name: 'تعديل بند التكلفة' })
-  await expect(editDrawer).toBeVisible()
-  await editDrawer.getByLabel(/القيمة/).fill('20')
-  await editDrawer.getByRole('button', { name: 'حفظ التعديل' }).click()
-
-  await expect(page.locator('.cost-card--estimated')).toContainText('1,850 SAR')
-  await expect(page.locator('.cost-card--variance')).toContainText('وفر عن التقديري')
-  await expect(page.locator('.cost-card--variance')).toContainText('350 SAR')
+  // Verify /projects/:id/costs safely redirects back to Project Home (Costs UI intentionally removed from supervisor field UI)
+  await page.goto(`/projects/${projectOptionValue}/costs`)
+  await expect(page).toHaveURL(new RegExp(`/projects/${projectOptionValue}$`))
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 })
 
-test('read-only supervisor views another supervisor project quantities and costs without write controls', async ({ page }) => {
+test('read-only supervisor views another supervisor project quantities without write controls', async ({ page }) => {
   const readonlyProjectId = process.env.E2E_READONLY_PROJECT!
 
   await page.goto(`/projects/${readonlyProjectId}/quantities`)
@@ -157,11 +104,5 @@ test('read-only supervisor views another supervisor project quantities and costs
   await expect(page.getByRole('heading', { level: 1, name: 'المقاسات وحصر الكميات' })).toBeVisible()
   await expect(page.getByText(/وضع القراءة فقط — بإشراف/)).toBeVisible()
   await expect(page.getByRole('button', { name: /إضافة مقاس ميداني/ })).toHaveCount(0)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
-
-  await page.getByRole('main').getByRole('link', { name: 'التكاليف والمقارنة' }).click()
-  await expect(page.getByRole('heading', { level: 1, name: 'التكاليف التقديرية والفعلية والمقارنة' })).toBeVisible()
-  await expect(page.getByText(/وضع القراءة فقط — بإشراف/)).toBeVisible()
-  await expect(page.getByRole('button', { name: /إضافة بند تكلفة/ })).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 })

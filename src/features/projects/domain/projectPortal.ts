@@ -1,6 +1,7 @@
 import {
   getV17FormWeight,
   getV17PortalStage,
+  isDefaultMultiBatchForm,
   V17_TOTAL_WEIGHT,
 } from '../../../../shared/engineeringFormsCatalog'
 import type { EngineeringFormCategoryCode } from '../../../../shared/forms'
@@ -42,6 +43,8 @@ export interface FormSubmissionStageLike {
   readonly templateCode?: string
   readonly status: 'draft' | 'completed'
   readonly itemCompletionRatio?: number
+  readonly itemClosed?: boolean
+  readonly totalBatches?: number
 }
 
 export interface ProjectPortalSummary {
@@ -161,7 +164,12 @@ export function calculateHybridCompletion(options: {
     const draftRatioById = new Map<string, number>()
 
     for (const sub of options.submissions) {
-      if (sub.status === 'completed') {
+      const isMultiBatch = isDefaultMultiBatchForm(sub.templateCode) || (sub.totalBatches ?? 1) > 1
+      const isEffectivelyClosed = isMultiBatch
+        ? sub.itemClosed === true || (sub.itemClosed === undefined && sub.status === 'completed')
+        : sub.itemClosed === true || sub.status === 'completed'
+
+      if (isEffectivelyClosed) {
         completedIds.add(sub.templateId)
       } else {
         const ratio =

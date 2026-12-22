@@ -19,7 +19,18 @@ function WorkspaceDarkTopBar({
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const { guardNavigation } = useNavigationGuard()
-  const [openMenu, setOpenMenu] = useState<TopMenuKey>(null)
+  const [openMenuState, setOpenMenuState] = useState<{ pathname: string; key: TopMenuKey }>({
+    pathname,
+    key: null,
+  })
+  const openMenu: TopMenuKey = openMenuState.pathname === pathname ? openMenuState.key : null
+  const setOpenMenu = (next: TopMenuKey | ((prev: TopMenuKey) => TopMenuKey)) => {
+    setOpenMenuState((prev) => {
+      const current = prev.pathname === pathname ? prev.key : null
+      const resolved = typeof next === 'function' ? next(current) : next
+      return { pathname, key: resolved }
+    })
+  }
   const navRef = useRef<HTMLDivElement>(null)
 
   const isPortalActive = pathname === '/'
@@ -27,18 +38,14 @@ function WorkspaceDarkTopBar({
   const isFormsActive = pathname.includes('/forms')
 
   useEffect(() => {
-    setOpenMenu(null)
-  }, [pathname])
-
-  useEffect(() => {
     if (!openMenu) return
     function onPointerDown(event: MouseEvent) {
       if (navRef.current && !navRef.current.contains(event.target as Node)) {
-        setOpenMenu(null)
+        setOpenMenuState({ pathname, key: null })
       }
     }
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') setOpenMenu(null)
+      if (event.key === 'Escape') setOpenMenuState({ pathname, key: null })
     }
     document.addEventListener('mousedown', onPointerDown)
     document.addEventListener('keydown', onKeyDown)
@@ -46,7 +53,7 @@ function WorkspaceDarkTopBar({
       document.removeEventListener('mousedown', onPointerDown)
       document.removeEventListener('keydown', onKeyDown)
     }
-  }, [openMenu])
+  }, [openMenu, pathname])
 
   function goToProjectSubpage(projectId: string, section: 'daily-followup' | 'forms') {
     setOpenMenu(null)

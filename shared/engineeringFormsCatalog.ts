@@ -195,7 +195,7 @@ export function summarizeV17Batches(
   const inProgressBatches = Math.max(0, totalBatches - completedBatches)
   const isMultiBatchMode = isDefaultMultiBatchForm(code) || totalBatches > 1
 
-  let itemClosed = false
+  let itemClosed: boolean
   if (isMultiBatchMode) {
     if (typeof v17?.itemClosed === 'boolean') {
       itemClosed = v17.itemClosed

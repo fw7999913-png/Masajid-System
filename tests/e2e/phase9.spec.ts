@@ -101,13 +101,12 @@ test.describe('Phase 9 + UX Round 2: Sidebar, Account finger-signature, password
     await page.getByRole('button', { name: 'توسيع القائمة الجانبية' }).click()
     await expect(page.locator('aside.app-sidebar.is-collapsed')).toHaveCount(0)
 
-    // Verify Projects defaults to compact table on desktop 1440px, and switches cleanly to cards & back
-    await page.getByRole('tab', { name: /جميع المشاريع/ }).click()
-    await expect(page.locator('.projects-table')).toBeVisible()
+    // Verify Projects defaults to compact portal table on desktop 1440px, and switches cleanly to cards & back
+    await expect(page.locator('.portal-table')).toBeVisible()
     await page.getByRole('button', { name: 'بطاقات' }).click()
-    await expect(page.locator('article.project-card').first()).toBeVisible()
-    await page.getByRole('button', { name: 'جدول مضغوط' }).click()
-    await expect(page.locator('.projects-table')).toBeVisible()
+    await expect(page.locator('article.portal-card').first()).toBeVisible()
+    await page.getByRole('button', { name: 'جدول' }).click()
+    await expect(page.locator('.portal-table')).toBeVisible()
 
     // Admin sees "لوحة المدير" in RTL Sidebar and opens /admin
     await page.locator('aside.app-sidebar').getByRole('link', { name: 'لوحة المدير' }).click()

@@ -140,7 +140,9 @@ export async function projectRecords(db: PoolClient, id: string | null) {
       highestStageIndex: highestStage > 0 ? highestStage : (row.metrics?.highestStageIndex ?? null),
     }
 
-    const { completed_template_codes: _c, draft_template_codes: _d, ...cleanRow } = row
+    const cleanRow = { ...row }
+    delete cleanRow.completed_template_codes
+    delete cleanRow.draft_template_codes
     return { ...cleanRow, metrics }
   })
 }

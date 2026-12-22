@@ -10,67 +10,57 @@ function renderApp(path = '/', repository?: ProjectRepository) {
 }
 
 describe('projects UI', () => {
-  it('defaults to my projects and shows card information', () => {
-    renderApp()
-    expect(screen.getByRole('tab', { name: /مشاريعي/ })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getAllByRole('article')).toHaveLength(4)
-    const card = screen.getByRole('article', { name: 'ترميم قاعة الصلاة' })
-    expect(within(card).getByText('مسجد السلام التجريبي')).toBeVisible()
-    expect(within(card).getByText('مشروع مشترك')).toBeVisible()
-    expect(within(card).getByText('المشرف الأول، المشرف الثاني')).toBeVisible()
+  it('renders Association Portal KPIs and shows all 6 demo projects without duplicating shared projects', () => {
+    const { container } = renderApp()
+    expect(screen.getByRole('heading', { level: 1, name: 'المشاريع الميدانية' })).toBeVisible()
+    expect(screen.getByRole('button', { name: /الكل/ })).toHaveAttribute('aria-pressed', 'true')
+    const rows = container.querySelectorAll('.portal-table tbody tr, article.portal-card')
+    expect(rows).toHaveLength(6)
+    expect(screen.getAllByText(/ترميم قاعة الصلاة/)).toHaveLength(1)
+    expect(screen.getByText('مسجد السلام التجريبي')).toBeVisible()
   })
 
-  it('switches views without duplicating the shared card', async () => {
+  it('switches cleanly between table and cards display modes and filters by status pills', async () => {
     const user = userEvent.setup()
-    renderApp()
-    await user.click(screen.getByRole('tab', { name: /المشاريع المشتركة/ }))
-    expect(screen.getAllByRole('article')).toHaveLength(2)
-    await user.click(screen.getByRole('tab', { name: /جميع المشاريع/ }))
-    expect(screen.getAllByRole('article')).toHaveLength(6)
-    expect(screen.getAllByRole('article', { name: 'ترميم قاعة الصلاة' })).toHaveLength(1)
+    const { container } = renderApp()
+    await user.click(screen.getByRole('button', { name: 'بطاقات' }))
+    expect(container.querySelectorAll('article.portal-card')).toHaveLength(6)
+    await user.click(screen.getByRole('button', { name: 'جدول' }))
+    expect(container.querySelectorAll('.portal-table tbody tr')).toHaveLength(6)
+
+    await user.click(screen.getByRole('group', { name: 'تصفية حسب حالة المشروع' }).querySelectorAll('button')[1]!)
+    expect(container.querySelectorAll('.portal-table tbody tr')).toHaveLength(6)
   })
 
-  it('supports RTL arrow keys and Home/End tab navigation', async () => {
+  it('handles no search results and lets the user reset filters', async () => {
     const user = userEvent.setup()
-    renderApp()
-    screen.getByRole('tab', { name: /مشاريعي/ }).focus()
-    await user.keyboard('{ArrowLeft}')
-    expect(screen.getByRole('tab', { name: /المشاريع المشتركة/ })).toHaveFocus()
-    expect(screen.getAllByRole('article')).toHaveLength(2)
-    await user.keyboard('{End}')
-    expect(screen.getByRole('tab', { name: /جميع المشاريع/ })).toHaveFocus()
-    await user.keyboard('{Home}{ArrowRight}')
-    expect(screen.getByRole('tab', { name: /جميع المشاريع/ })).toHaveFocus()
+    const { container } = renderApp()
+    await user.type(screen.getByRole('searchbox', { name: 'بحث سريع في المشاريع' }), 'غير موجود')
+    expect(container.querySelectorAll('.portal-table tbody tr, article.portal-card')).toHaveLength(0)
+    expect(screen.getByRole('heading', { name: 'لا توجد مشاريع مطابقة للتصفية' })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'إعادة ضبط التصفية' }))
+    expect(container.querySelectorAll('.portal-table tbody tr, article.portal-card')).toHaveLength(6)
   })
 
-  it('handles no search results and lets the user clear the search', async () => {
+  it('opens details and preserves search query when returning', async () => {
     const user = userEvent.setup()
-    renderApp()
-    await user.type(screen.getByRole('searchbox', { name: 'البحث في المشاريع' }), 'غير موجود')
-    expect(screen.queryAllByRole('article')).toHaveLength(0)
-    expect(screen.getByRole('heading', { name: 'لا توجد مشاريع تطابق بحثك' })).toBeVisible()
-    await user.click(screen.getByRole('button', { name: 'مسح البحث' }))
-    expect(screen.getAllByRole('article')).toHaveLength(4)
-  })
-
-  it('opens details and preserves the view and search when returning', async () => {
-    const user = userEvent.setup()
-    renderApp('/?view=shared&q=السلام')
+    const { container } = renderApp('/?q=السلام')
+    expect(container.querySelectorAll('.portal-table tbody tr, article.portal-card')).toHaveLength(1)
     await user.click(screen.getByRole('link', { name: /فتح مشروع ترميم قاعة الصلاة/ }))
     expect(screen.getByRole('heading', { level: 1, name: 'ترميم قاعة الصلاة' })).toBeVisible()
-    expect(screen.getByRole('list')).toHaveTextContent('المشرف الأول')
-    expect(screen.getByRole('list')).toHaveTextContent('المشرف الثاني')
+    const supervisorsList = screen.getByRole('list')
+    expect(within(supervisorsList).getByText('المشرف الأول')).toBeVisible()
+    expect(within(supervisorsList).getByText('المشرف الثاني')).toBeVisible()
     expect(screen.getByRole('main')).toHaveFocus()
     await user.click(screen.getByRole('link', { name: 'العودة إلى المشاريع' }))
-    expect(screen.getByRole('searchbox')).toHaveValue('السلام')
-    expect(screen.getByRole('tab', { name: /المشاريع المشتركة/ })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(screen.getByRole('searchbox', { name: 'بحث سريع في المشاريع' })).toHaveValue('السلام')
+    expect(container.querySelectorAll('.portal-table tbody tr, article.portal-card')).toHaveLength(1)
   })
 
   it('opens another supervisor’s project as read-only', () => {
     renderApp('/projects/demo-project-05')
     expect(screen.getByText('للقراءة فقط · لست مكلّفًا بهذا المشروع')).toBeVisible()
-    expect(screen.queryAllByRole('button')).toHaveLength(0)
+    expect(screen.queryAllByRole('button', { name: /تعديل|حذف|إنشاء/ })).toHaveLength(0)
   })
 
   it.each([
@@ -84,13 +74,13 @@ describe('projects UI', () => {
 
   it('handles an empty data source', () => {
     renderApp('/', { list: () => [], findById: () => undefined })
-    expect(screen.getByRole('heading', { name: 'لا توجد مشاريع في هذا العرض' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'لا توجد مشاريع مسجلة بعد' })).toBeVisible()
   })
 
-  it('falls back to my projects for an invalid view URL', () => {
-    renderApp('/?view=invalid')
-    expect(screen.getByRole('tab', { name: /مشاريعي/ })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getAllByRole('article')).toHaveLength(4)
+  it('falls back to all status filter for an invalid status URL', () => {
+    const { container } = renderApp('/?status=invalid')
+    expect(screen.getByRole('button', { name: /الكل/ })).toHaveAttribute('aria-pressed', 'true')
+    expect(container.querySelectorAll('.portal-table tbody tr, article.portal-card')).toHaveLength(6)
   })
 
   it('hides the location area when empty on cards and project details', () => {

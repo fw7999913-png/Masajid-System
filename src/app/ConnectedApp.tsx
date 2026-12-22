@@ -62,6 +62,12 @@ function ConnectedDetail({ onProjectsChanged }: { user: Person; onProjectsChange
 function ConnectedDailyFollowUp({ user }: { user: Person }) {
   const { projectId, visitId } = useParams()
   const [revision, setRevision] = useState(0)
+  const [focusedVisitState, setFocusedVisitState] = useState<{ projectId: string | undefined; id: string | undefined }>({
+    projectId,
+    id: undefined,
+  })
+  const focusedVisitId = focusedVisitState.projectId === projectId ? focusedVisitState.id : undefined
+  const effectiveVisitId = visitId ?? focusedVisitId
   const encodedId = encodeURIComponent(projectId ?? '')
   return (
     <RemoteData<ProjectRecord> key={`proj:${projectId}`} path={`projects/${encodedId}`} missing={<NotFoundPage project connected />}>
@@ -80,13 +86,16 @@ function ConnectedDailyFollowUp({ user }: { user: Person }) {
               <RemoteData<VisitRecord[]> key={`visits:${projectId}:${revision}`} path={`projects/${encodedId}/visits`}>
                 {(visits) => (
                   <DailyFollowUpPage
-                    key={visitId ?? 'new'}
+                    key={effectiveVisitId ?? 'new'}
                     project={project}
                     user={user}
                     visits={visits}
                     categories={categories}
-                    activeVisitId={visitId}
-                    onRefresh={() => setRevision((r) => r + 1)}
+                    activeVisitId={effectiveVisitId}
+                    onRefresh={(nextVisitId) => {
+                      if (nextVisitId) setFocusedVisitState({ projectId, id: nextVisitId })
+                      setRevision((r) => r + 1)
+                    }}
                   />
                 )}
               </RemoteData>

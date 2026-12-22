@@ -61,7 +61,6 @@ export function DailyFollowUpPage({
   project,
   user,
   visits,
-  categories: _categories,
   activeVisitId,
   onRefresh,
 }: {
@@ -70,7 +69,7 @@ export function DailyFollowUpPage({
   visits: readonly VisitRecord[]
   categories: readonly ObservationCategory[]
   activeVisitId?: string
-  onRefresh: () => void
+  onRefresh: (focusVisitId?: string) => void
 }) {
   const base = `/projects/${encodeURIComponent(project.id)}`
   const canCreate = project.assigned
@@ -95,26 +94,33 @@ export function DailyFollowUpPage({
     [parsedVisits],
   )
 
-  const [mainTab, setMainTab] = useState<MainTab>(() =>
-    activeVisitId ? 'office_log' : 'new_visit',
-  )
-  const [selectedVisitId, setSelectedVisitId] = useState<string>(
-    () => activeVisitId || visits[0]?.id || '',
-  )
-  const [officeFilter, setOfficeFilter] = useState<OfficeFilter>('all')
-  const [officeSectionFilter, setOfficeSectionFilter] = useState<string>('all')
+  const [tabState, setTabState] = useState<{ activeProp: string | undefined; tab: MainTab }>(() => ({
+    activeProp: activeVisitId,
+    tab: activeVisitId ? 'office_log' : 'new_visit',
+  }))
+  const mainTab: MainTab =
+    tabState.activeProp === activeVisitId
+      ? tabState.tab
+      : activeVisitId
+        ? 'office_log'
+        : tabState.tab
+  const setMainTab = (next: MainTab) => setTabState({ activeProp: activeVisitId, tab: next })
 
-  // Keep selectedVisitId valid when visits list refreshes
-  useEffect(() => {
-    if (activeVisitId && visits.some((v) => v.id === activeVisitId)) {
-      setSelectedVisitId(activeVisitId)
-      setMainTab('office_log')
-      return
-    }
-    if ((!selectedVisitId || !visits.some((v) => v.id === selectedVisitId)) && visits[0]) {
-      setSelectedVisitId(visits[0].id)
-    }
-  }, [activeVisitId, visits, selectedVisitId])
+  const [selectedVisitState, setSelectedVisitState] = useState<{ activeProp: string | undefined; id: string }>(() => ({
+    activeProp: activeVisitId,
+    id: activeVisitId || visits[0]?.id || '',
+  }))
+  const rawSelectedVisitId =
+    selectedVisitState.activeProp === activeVisitId
+      ? selectedVisitState.id
+      : activeVisitId || selectedVisitState.id
+  const selectedVisitId =
+    rawSelectedVisitId && visits.some((v) => v.id === rawSelectedVisitId)
+      ? rawSelectedVisitId
+      : (visits[0]?.id ?? '')
+  const setSelectedVisitId = (id: string) => setSelectedVisitState({ activeProp: activeVisitId, id })
+
+  const [officeFilter, setOfficeFilter] = useState<OfficeFilter>('all')
 
   // ============================================================================
   // TAB 1 STATE: New Field Visit (Supervisor Sticky-Tag Flow)
@@ -391,7 +397,7 @@ export function DailyFollowUpPage({
       setOfficeFilter('all')
       setOfficeSectionFilter('all')
       setMainTab('office_log')
-      onRefresh()
+      onRefresh(created.id)
       showToast(
         failedCount > 0
           ? `تم حفظ الزيارة وإرسالها لتجهيز رافد (تعذّر رفع ${failedCount} صور).`
@@ -410,32 +416,68 @@ export function DailyFollowUpPage({
   // ============================================================================
   const [officeBusy, setOfficeBusy] = useState(false)
   const [zipProgress, setZipProgress] = useState('')
-  const [officeError, setOfficeError] = useState('')
-  const [selectedPhotoIds, setSelectedPhotoIds] = useState<string[]>([])
   const [showShareModal, setShowShareModal] = useState(false)
   const [shareTargetIds, setShareTargetIds] = useState<string[]>([])
-  const [editingNotesMap, setEditingNotesMap] = useState<Record<string, string>>({})
 
   const activeOfficeEntry = useMemo(
     () => parsedVisits.find((v) => v.visit.id === selectedVisitId) ?? parsedVisits[0] ?? null,
     [parsedVisits, selectedVisitId],
   )
 
-  // Reset per-visit selection & local note edits whenever the active saved visit changes
-  useEffect(() => {
-    setSelectedPhotoIds([])
-    setOfficeSectionFilter('all')
-    setOfficeError('')
-    if (activeOfficeEntry) {
-      const notesMap: Record<string, string> = {}
-      for (const sec of activeOfficeEntry.payload.sections) {
-        notesMap[sec.id] = formatDatedSectionText(sec, activeOfficeEntry.visit.occurredAt)
-      }
-      setEditingNotesMap(notesMap)
-    } else {
-      setEditingNotesMap({})
+  const activeOfficeKey = activeOfficeEntry
+    ? `${activeOfficeEntry.visit.id}:${activeOfficeEntry.visit.updatedAt}:${activeOfficeEntry.visit.followUpActions ?? ''}`
+    : ''
+
+  const [officeSectionState, setOfficeSectionState] = useState<{ key: string; value: string }>({
+    key: '',
+    value: 'all',
+  })
+  const officeSectionFilter = officeSectionState.key === activeOfficeKey ? officeSectionState.value : 'all'
+  const setOfficeSectionFilter = (value: string) => setOfficeSectionState({ key: activeOfficeKey, value })
+
+  const [officeErrorState, setOfficeErrorState] = useState<{ key: string; value: string }>({
+    key: '',
+    value: '',
+  })
+  const officeError = officeErrorState.key === activeOfficeKey ? officeErrorState.value : ''
+  const setOfficeError = (value: string) => setOfficeErrorState({ key: activeOfficeKey, value })
+
+  const [selectedPhotosState, setSelectedPhotosState] = useState<{ key: string; ids: string[] }>({
+    key: '',
+    ids: [],
+  })
+  const selectedPhotoIds = selectedPhotosState.key === activeOfficeKey ? selectedPhotosState.ids : []
+  const setSelectedPhotoIds = (next: string[] | ((prev: string[]) => string[])) => {
+    setSelectedPhotosState((prev) => {
+      const current = prev.key === activeOfficeKey ? prev.ids : []
+      const resolved = typeof next === 'function' ? next(current) : next
+      return { key: activeOfficeKey, ids: resolved }
+    })
+  }
+
+  const defaultEditingNotesMap = useMemo(() => {
+    if (!activeOfficeEntry) return {} as Record<string, string>
+    const notesMap: Record<string, string> = {}
+    for (const sec of activeOfficeEntry.payload.sections) {
+      notesMap[sec.id] = formatDatedSectionText(sec, activeOfficeEntry.visit.occurredAt)
     }
+    return notesMap
   }, [activeOfficeEntry])
+
+  const [editingNotesState, setEditingNotesState] = useState<{ key: string; map: Record<string, string> }>({
+    key: '',
+    map: {},
+  })
+  const editingNotesMap = editingNotesState.key === activeOfficeKey ? editingNotesState.map : defaultEditingNotesMap
+  const setEditingNotesMap = (
+    next: Record<string, string> | ((prev: Record<string, string>) => Record<string, string>),
+  ) => {
+    setEditingNotesState((prev) => {
+      const current = prev.key === activeOfficeKey ? prev.map : defaultEditingNotesMap
+      const resolved = typeof next === 'function' ? next(current) : next
+      return { key: activeOfficeKey, map: resolved }
+    })
+  }
 
   const officeKpis = useMemo(() => {
     let pending = 0
@@ -476,7 +518,7 @@ export function DailyFollowUpPage({
           followUpActions: serializeDailyVisitPayload(nextPayload, visit.occurredAt),
         },
       )
-      onRefresh()
+      onRefresh(visit.id)
       showToast(successToast)
     } catch (err) {
       setOfficeError(errorMessage(err))
@@ -562,7 +604,7 @@ export function DailyFollowUpPage({
   function handleConfirmAddCustomSection() {
     const clean = customSectionName.trim().slice(0, 60)
     if (!clean) return
-    const slug = `custom_${Date.now().toString(36)}`
+    const slug = `custom_${createRequestId().replace(/-/g, '').slice(0, 12)}`
 
     if (customSectionMode === 'new_visit') {
       updateDraft({

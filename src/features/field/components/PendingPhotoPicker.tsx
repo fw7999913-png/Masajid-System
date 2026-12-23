@@ -1,6 +1,7 @@
 // Reusable immediate photo picker (camera + gallery) with live thumbnail previews before saving.
 // Eliminates "save first before taking photos" friction across Daily Follow-Up, Engineering Forms, and Observations.
-import { useEffect, useId, useMemo, useRef } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { BurstCameraModal } from '../../../shared/components/BurstCameraModal'
 import { Icon } from '../../../shared/components/Icon'
 
 export function PendingPhotoPicker({
@@ -29,6 +30,7 @@ export function PendingPhotoPicker({
   const internalGalleryRef = useRef<HTMLInputElement>(null)
   const cameraRef = externalCameraRef ?? internalCameraRef
   const galleryRef = externalGalleryRef ?? internalGalleryRef
+  const [burstCameraOpen, setBurstCameraOpen] = useState(false)
 
   const previews = useMemo(
     () => files.map((file) => ({ file, url: URL.createObjectURL(file) })),
@@ -86,7 +88,7 @@ export function PendingPhotoPicker({
             type="button"
             className={`button-secondary photo-btn${compact ? ' compact-btn' : ''}`}
             disabled={disabled}
-            onClick={() => cameraRef.current?.click()}
+            onClick={() => setBurstCameraOpen(true)}
             aria-label={`التقاط صورة بالكاميرا — ${label}`}
           >
             <Icon name="camera" />
@@ -126,6 +128,14 @@ export function PendingPhotoPicker({
           ))}
         </div>
       )}
+
+      <BurstCameraModal
+        open={burstCameraOpen}
+        sectionBadge={label}
+        onConfirm={(captured) => onAdd(captured)}
+        onClose={() => setBurstCameraOpen(false)}
+        onFallbackCapture={() => cameraRef.current?.click()}
+      />
     </div>
   )
 }

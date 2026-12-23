@@ -17,6 +17,7 @@ import type {
   V17ItemData,
 } from '../../../../shared/forms'
 import type { Person, ProjectRecord } from '../../../../shared/projects'
+import { BurstCameraModal } from '../../../shared/components/BurstCameraModal'
 import { Icon } from '../../../shared/components/Icon'
 import { SaveStatusBadge } from '../../../shared/components/SaveStatusBadge'
 import { api, errorMessage, uploadAttachmentFile } from '../../../shared/lib/api'
@@ -425,17 +426,25 @@ export function FormSubmissionPage({
     markDirty()
   }
 
+  const [burstCameraOpen, setBurstCameraOpen] = useState(false)
+  const [burstCameraBadge, setBurstCameraBadge] = useState('')
+
   function triggerPhotoPicker(itemNumber: number | null, source: PhotoPickSource) {
     if (!canEdit) return
     activeUploadTargetRef.current = itemNumber
     if (source === 'camera') {
-      cameraInputRef.current?.click()
+      const badge =
+        itemNumber !== null
+          ? `${templateDetail.code} — بند #${itemNumber}`
+          : `${templateDetail.code} — ${activeBatch.name}`
+      setBurstCameraBadge(badge)
+      setBurstCameraOpen(true)
     } else {
       galleryInputRef.current?.click()
     }
   }
 
-  async function handleFilesPicked(files: FileList | null) {
+  async function handleFilesPicked(files: FileList | readonly File[] | null) {
     if (!files || files.length === 0 || !canEdit) return
     const targetItem = activeUploadTargetRef.current
     const pickedRaw = Array.from(files)
@@ -1751,6 +1760,14 @@ export function FormSubmissionPage({
           </div>
         </div>
       )}
+
+      <BurstCameraModal
+        open={burstCameraOpen}
+        sectionBadge={burstCameraBadge || templateDetail.code}
+        onConfirm={(files) => handleFilesPicked(files)}
+        onClose={() => setBurstCameraOpen(false)}
+        onFallbackCapture={() => cameraInputRef.current?.click()}
+      />
     </div>
   )
 }

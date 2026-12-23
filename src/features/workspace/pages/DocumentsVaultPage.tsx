@@ -16,6 +16,7 @@ import {
   type ProjectDocumentRecord,
 } from '../../../../shared/workspace'
 import { compressFormImage } from '../../forms/lib/compressImage'
+import { BurstCameraModal } from '../../../shared/components/BurstCameraModal'
 import { Icon } from '../../../shared/components/Icon'
 import { api, errorMessage, uploadBinaryEndpoint } from '../../../shared/lib/api'
 import { formatSaudiDateTime } from '../../../shared/lib/formatDateTime'
@@ -151,6 +152,8 @@ export function DocumentsVaultPage({
     })
   }, [documents, categoryFilter, search])
 
+  const [burstCameraOpen, setBurstCameraOpen] = useState(false)
+
   async function handleFilePick(e: ChangeEvent<HTMLInputElement>, compressIfImage: boolean) {
     setError('')
     const raw = e.target.files?.[0]
@@ -169,6 +172,21 @@ export function DocumentsVaultPage({
     setSelectedFile(processed)
     if (!docTitle.trim()) {
       setDocTitle(raw.name.replace(/\.[^.]+$/, ''))
+    }
+  }
+
+  async function handleBurstDocumentPhotos(files: File[]) {
+    if (files.length === 0) return
+    setError('')
+    const latest = files[files.length - 1]!
+    const processed = await compressFormImage(latest)
+    if (processed.size > MAX_REFERENCE_FILE_BYTES) {
+      setError('حجم الصورة يتجاوز الحد المسموح (20 ميجابايت).')
+      return
+    }
+    setSelectedFile(processed)
+    if (!docTitle.trim()) {
+      setDocTitle('مستند مصوّر')
     }
   }
 
@@ -401,7 +419,7 @@ export function DocumentsVaultPage({
             <button type="button" className="ws-media-btn" onClick={() => fileInputRef.current?.click()}>
               📎 اختيار ملف (PDF / Word / Excel / صورة)
             </button>
-            <button type="button" className="ws-media-btn" onClick={() => cameraRef.current?.click()}>
+            <button type="button" className="ws-media-btn" onClick={() => setBurstCameraOpen(true)}>
               📷 تصوير مستند
             </button>
           </div>
@@ -626,6 +644,14 @@ export function DocumentsVaultPage({
           })}
         </div>
       )}
+
+      <BurstCameraModal
+        open={burstCameraOpen}
+        sectionBadge="تصوير مستند للخزنة"
+        onConfirm={(files) => handleBurstDocumentPhotos(files)}
+        onClose={() => setBurstCameraOpen(false)}
+        onFallbackCapture={() => cameraRef.current?.click()}
+      />
 
       {lightbox && (
         <div className="ws-lightbox" role="dialog" aria-modal="true" aria-label={lightbox.label} onClick={() => setLightbox(null)}>

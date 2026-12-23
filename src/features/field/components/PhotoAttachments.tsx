@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { AttachmentRecord, PhotoRole } from '../../../../shared/field'
+import { BurstCameraModal } from '../../../shared/components/BurstCameraModal'
 import { Icon } from '../../../shared/components/Icon'
 import { api, errorMessage, uploadAttachmentFile } from '../../../shared/lib/api'
 import { formatSaudiDateTime } from '../../../shared/lib/formatDateTime'
@@ -48,6 +49,7 @@ export function PhotoAttachments({
   const [queue, setQueue] = useState<UploadQueueItem[]>([])
   const [preview, setPreview] = useState<AttachmentRecord | null>(null)
   const [annotating, setAnnotating] = useState<AttachmentRecord | null>(null)
+  const [burstCameraOpen, setBurstCameraOpen] = useState(false)
   const [replaceTargetId, setReplaceTargetId] = useState<string | null>(null)
   const [modalError, setModalError] = useState('')
   const [busyAction, setBusyAction] = useState(false)
@@ -116,7 +118,7 @@ export function PhotoAttachments({
     onChanged()
   }
 
-  function handleSelectedFiles(fileList: FileList | null, replaceAttachmentId?: string) {
+  function handleSelectedFiles(fileList: FileList | readonly File[] | null, replaceAttachmentId?: string) {
     if (!fileList || fileList.length === 0) return
     const files = Array.from(fileList)
     for (const file of files) {
@@ -199,7 +201,7 @@ export function PhotoAttachments({
           <button
             type="button"
             className="button-secondary photo-btn"
-            onClick={() => cameraRef.current?.click()}
+            onClick={() => setBurstCameraOpen(true)}
             aria-label={`التقاط صورة بالكاميرا — ${label}`}
           >
             <Icon name="camera" />
@@ -364,6 +366,14 @@ export function PhotoAttachments({
           onSave={(blob) => saveAnnotatedBlob(annotating, blob)}
         />
       )}
+
+      <BurstCameraModal
+        open={burstCameraOpen}
+        sectionBadge={label}
+        onConfirm={(files) => handleSelectedFiles(files)}
+        onClose={() => setBurstCameraOpen(false)}
+        onFallbackCapture={() => cameraRef.current?.click()}
+      />
     </div>
   )
 }

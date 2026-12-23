@@ -10,6 +10,7 @@ import {
 } from '../../../../shared/dailyVisit'
 import type { AttachmentRecord, ObservationCategory, VisitRecord } from '../../../../shared/field'
 import type { Person, ProjectRecord } from '../../../../shared/projects'
+import { BurstCameraModal } from '../../../shared/components/BurstCameraModal'
 import { EmptyState } from '../../../shared/components/EmptyState'
 import { LabelManagerModal } from '../../../shared/components/LabelManagerModal'
 import { api, errorMessage, uploadAttachmentFile } from '../../../shared/lib/api'
@@ -168,6 +169,7 @@ export function DailyFollowUpPage({
 
   // Lightbox preview (shared)
   const [lightbox, setLightbox] = useState<{ url: string; title: string; badge: string } | null>(null)
+  const [burstCameraOpen, setBurstCameraOpen] = useState(false)
   const [toastMsg, setToastMsg] = useState('')
 
   const camInputRef = useRef<HTMLInputElement>(null)
@@ -266,7 +268,7 @@ export function DailyFollowUpPage({
     }
   }, [pendingPhotos, draft.notesBySection])
 
-  async function handlePickNewVisitPhotos(files: FileList | null) {
+  async function handlePickNewVisitPhotos(files: FileList | readonly File[] | null) {
     if (!files || files.length === 0 || !canCreate) return
     const rawList = Array.from(files)
     if (camInputRef.current) camInputRef.current.value = ''
@@ -986,7 +988,7 @@ export function DailyFollowUpPage({
                   type="button"
                   className="dv-btn dv-btn--primary"
                   disabled={savingNewVisit}
-                  onClick={() => camInputRef.current?.click()}
+                  onClick={() => setBurstCameraOpen(true)}
                 >
                   📷 تصوير
                 </button>
@@ -1742,6 +1744,16 @@ export function DailyFollowUpPage({
         onRename={renameStickySectionLabel}
         onDelete={deleteStickySectionLabel}
         onReset={resetStickySectionLabels}
+      />
+
+      {/* Modal 4: Embedded Burst Camera */}
+      <BurstCameraModal
+        open={burstCameraOpen}
+        sectionBadge={activeNewTag.isInternal ? `⚠️ ${activeNewTag.label}` : activeNewTag.label}
+        badgeVariant={activeNewTag.isInternal ? 'danger' : 'default'}
+        onConfirm={(files) => handlePickNewVisitPhotos(files)}
+        onClose={() => setBurstCameraOpen(false)}
+        onFallbackCapture={() => camInputRef.current?.click()}
       />
 
       {/* Lightbox Modal */}

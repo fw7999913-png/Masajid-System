@@ -14,6 +14,7 @@ import {
   type NotebookNoteRecord,
 } from '../../../../shared/workspace'
 import { compressFormImage } from '../../forms/lib/compressImage'
+import { BurstCameraModal } from '../../../shared/components/BurstCameraModal'
 import { Icon } from '../../../shared/components/Icon'
 import { api, errorMessage, uploadBinaryEndpoint } from '../../../shared/lib/api'
 import { formatSaudiDateTime } from '../../../shared/lib/formatDateTime'
@@ -144,7 +145,16 @@ export function NotebookPage({
     })
   }, [notes, search])
 
-  async function preparePickedFiles(fileList: FileList | null, compressImages: boolean): Promise<File[]> {
+  const [burstCameraTarget, setBurstCameraTarget] = useState<
+    null | { kind: 'composer' } | { kind: 'note'; noteId: string; title: string }
+  >(null)
+  const noteFallbackCamRef = useRef<HTMLInputElement>(null)
+  const fallbackNoteIdRef = useRef<string | null>(null)
+
+  async function preparePickedFiles(
+    fileList: FileList | readonly File[] | null,
+    compressImages: boolean,
+  ): Promise<File[]> {
     if (!fileList || fileList.length === 0) return []
     const out: File[] = []
     for (const raw of Array.from(fileList)) {
@@ -167,6 +177,30 @@ export function NotebookPage({
     e.target.value = ''
     if (picked.length > 0) {
       setPendingFiles((prev) => [...prev, ...picked])
+    }
+  }
+
+  async function handleBurstConfirm(files: File[]) {
+    const target = burstCameraTarget
+    if (!target || files.length === 0) return
+    setError('')
+    const picked = await preparePickedFiles(files, true)
+    if (picked.length === 0) return
+    if (target.kind === 'composer') {
+      setPendingFiles((prev) => [...prev, ...picked])
+      return
+    }
+    setUploadingNoteId(target.noteId)
+    try {
+      for (const file of picked) {
+        await uploadSingleAttachment(target.noteId, file)
+      }
+      setNotice('تم إرفاق الصور الملتقطة بالملاحظة.')
+      await loadNotes()
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setUploadingNoteId(null)
     }
   }
 
@@ -463,7 +497,7 @@ export function NotebookPage({
               onChange={(e) => void handleComposerPick(e, false)}
             />
 
-            <button type="button" className="ws-media-btn" onClick={() => composerCameraRef.current?.click()}>
+            <button type="button" className="ws-media-btn" onClick={() => setBurstCameraTarget({ kind: 'composer' })}>
               📷 تصوير
             </button>
             <button type="button" className="ws-media-btn" onClick={() => composerGalleryRef.current?.click()}>
@@ -686,20 +720,20 @@ export function NotebookPage({
 
                   {note.canEdit && !isEditing && (
                     <div className="ws-note-attach-bar">
-                      <label className="ws-mini-media-btn">
+                      <button
+                        type="button"
+                        className="ws-mini-media-btn"
+                        disabled={uploadingNoteId === note.id}
+                        onClick={() =>
+                          setBurstCameraTarget({
+                            kind: 'note',
+                            noteId: note.id,
+                            title: note.title || 'ملاحظة الكشكول',
+                          })
+                        }
+                      >
                         📷 تصوير
-                        <input
-                          type="file"
-                          accept="image/*"
-                          capture="environment"
-                          className="hidden"
-                          style={{ display: 'none' }}
-                          aria-hidden="true"
-                          tabIndex={-1}
-                          disabled={uploadingNoteId === note.id}
-                          onChange={(e) => void handleAttachToExisting(note.id, e, true)}
-                        />
-                      </label>
+                      </button>
                       <label className="ws-mini-media-btn">
                         🖼️ الاستوديو
                         <input
@@ -735,6 +769,45 @@ export function NotebookPage({
           })}
         </div>
       )}
+
+      {/* Hidden fallback camera input for existing note cards (strictly without multiple) */}
+      <input
+        ref={noteFallbackCamRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        style={{ display: 'none' }}
+        aria-hidden="true"
+        tabIndex={-1}
+        onChange={(e) => {
+          const nid = fallbackNoteIdRef.current
+          fallbackNoteIdRef.current = null
+          if (nid) void handleAttachToExisting(nid, e, true)
+          else e.target.value = ''
+        }}
+      />
+
+      <BurstCameraModal
+        open={burstCameraTarget !== null}
+        sectionBadge={
+          burstCameraTarget?.kind === 'note'
+            ? burstCameraTarget.title
+            : project
+              ? `كشكول ${project.mosqueName || project.name}`
+              : 'الكشكول العام'
+        }
+        onConfirm={(files) => handleBurstConfirm(files)}
+        onClose={() => setBurstCameraTarget(null)}
+        onFallbackCapture={() => {
+          if (burstCameraTarget?.kind === 'note') {
+            fallbackNoteIdRef.current = burstCameraTarget.noteId
+            noteFallbackCamRef.current?.click()
+          } else {
+            composerCameraRef.current?.click()
+          }
+        }}
+      />
 
       {lightbox && (
         <div className="ws-lightbox" role="dialog" aria-modal="true" aria-label={lightbox.label} onClick={() => setLightbox(null)}>

@@ -14,6 +14,7 @@ import {
   type ProjectIssueRecord,
 } from '../../../../shared/workspace'
 import { compressFormImage } from '../../forms/lib/compressImage'
+import { BurstCameraModal } from '../../../shared/components/BurstCameraModal'
 import { Icon } from '../../../shared/components/Icon'
 import { api, errorMessage, uploadBinaryEndpoint } from '../../../shared/lib/api'
 import { formatSaudiDateTime } from '../../../shared/lib/formatDateTime'
@@ -129,6 +130,8 @@ export function ProjectIssuesPage({
     })
   }, [issues, statusFilter, disciplineFilter, search])
 
+  const [burstCameraOpen, setBurstCameraOpen] = useState(false)
+
   async function handlePickPhoto(e: ChangeEvent<HTMLInputElement>) {
     setError('')
     const raw = e.target.files?.[0]
@@ -136,6 +139,17 @@ export function ProjectIssuesPage({
     if (!raw) return
     const compressed = await compressFormImage(raw)
     setPhotoFile(compressed)
+  }
+
+  async function handleBurstPhotos(files: File[]) {
+    if (files.length === 0) return
+    setError('')
+    const latest = files[files.length - 1]!
+    const compressed = await compressFormImage(latest)
+    setPhotoFile(compressed)
+    if (files.length > 1) {
+      setNotice('تم اعتماد آخر لقطة مرفقة للخطأ المسجّل.')
+    }
   }
 
   async function handleCreateIssue(e: FormEvent) {
@@ -499,7 +513,7 @@ export function ProjectIssuesPage({
               tabIndex={-1}
               onChange={(e) => void handlePickPhoto(e)}
             />
-            <button type="button" className="ws-media-btn" onClick={() => cameraRef.current?.click()}>
+            <button type="button" className="ws-media-btn" onClick={() => setBurstCameraOpen(true)}>
               📷 تصوير العيب
             </button>
             <button type="button" className="ws-media-btn" onClick={() => galleryRef.current?.click()}>
@@ -769,6 +783,15 @@ export function ProjectIssuesPage({
           </div>
         </div>
       )}
+
+      <BurstCameraModal
+        open={burstCameraOpen}
+        sectionBadge="⚠️ تصوير عيب / خطأ بالموقع"
+        badgeVariant="danger"
+        onConfirm={(files) => handleBurstPhotos(files)}
+        onClose={() => setBurstCameraOpen(false)}
+        onFallbackCapture={() => cameraRef.current?.click()}
+      />
 
       {lightbox && (
         <div className="ws-lightbox" role="dialog" aria-modal="true" aria-label={lightbox.label} onClick={() => setLightbox(null)}>

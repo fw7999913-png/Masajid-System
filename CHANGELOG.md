@@ -1,5 +1,16 @@
 # سجل التغييرات
 
+## الكاميرا المتتابعة المدمجة (`BurstCameraModal`) للتصوير الميداني السريع — 23 ديسمبر 2026
+
+- **بناء مكوّن `BurstCameraModal` بملء الشاشة (`src/shared/components/BurstCameraModal.tsx`, `src/app/styles/burstCamera.css`):**
+  - تشغيل العدسة الخلفية مباشرة (`getUserMedia` مع `facingMode: { ideal: 'environment' }`) وتوافق iOS Safari وAndroid Chrome (`autoPlay`, `playsInline`, `muted`) مع منع تمرير الصفحة الخلفية.
+  - التقاط متتابع بضغطة واحدة دون شاشة تأكيد بعد كل لقطة، بومضة بصرية خفيفة وعدّاد واهتزاز اختياري، ورسم الإطار بأبعاد الفيديو الحقيقية (`videoWidth × videoHeight`).
+  - شارة علوية للقسم النشط (مثل القسم المختار في المتابعة اليومية أو «⚠️ عيوب المقاول (داخلي)»)، وشريط مصغّرات سفلي بحذف فوري (`×`) وتحرير الذاكرة (`URL.revokeObjectURL`)، وزر فلاش مشروط بدعم الجهاز (`track.getCapabilities().torch`)، وتأكيد لطيف عند الإغلاق مع وجود صور غير معتمدة.
+  - إغلاق مضمون لمسارات الكاميرا (`track.stop()`) عند الاعتماد أو الإلغاء أو إلغاء التركيب أو مغادرة التبويب (`visibilitychange` / `pagehide`)، وخطة بديلة آمنة (`Fallback`) إلى التقاط الملفات القياسي عند عدم توفر `mediaDevices` أو رفض الإذن أو عدم وجود HTTPS.
+- **الربط بجميع أزرار التصوير في قسم المشاريع دون أي ترحيل قاعدة بيانات:**
+  - ربط `BurstCameraModal` في: المتابعة اليومية (`DailyFollowUpPage`)، الاستمارات الهندسية الـ 41 (`FormSubmissionPage`)، الكشكول (`NotebookPage` — للنموذج الجديد وبطاقات الملاحظات)، الأخطاء والعيوب (`ProjectIssuesPage`)، خزنة المستندات (`DocumentsVaultPage`)، ومكوّني المرفقات الميدانية (`PhotoAttachments`, `PendingPhotoPicker`)، مع الإبقاء على أزرار «🖼️ الاستوديو» وإخفاء جميع عناصر `<input type="file">`.
+- **الاختبارات والتحقق:** إضافة [`BurstCameraModal.test.tsx`](src/shared/components/BurstCameraModal.test.tsx) والتحقق من ترويسة `Permissions-Policy: camera=(self)` في الخادم وإعادة توليد `Masajid-Preview.html`.
+
 ## تنظيف عناصر رفع الملفات، إصلاح الشاشة البيضاء وتحديث إنشاء المشروع، وإدارة التسميات الموحدة — 23 ديسمبر 2026
 
 - **إخفاء عناصر رفع الملفات الخام للمتصفح نهائيًا (`global.css`, `DailyFollowUpPage.tsx`, `FormSubmissionPage.tsx`, `NotebookPage.tsx`, `DocumentsVaultPage.tsx`, `ProjectIssuesPage.tsx`, `PhotoAttachments.tsx`, `PendingPhotoPicker.tsx`, `AccountSettingsPage.tsx`, `DefectsPage.tsx`):**

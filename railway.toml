@@ -1,0 +1,15 @@
+# Railway deployment configuration for Masajid-System (Al-Imarah Association)
+# Portable Dockerfile build; preDeployCommand runs idempotent migrations, restricted role sync,
+# and one-time initial admin creation before starting the non-root Node.js server.
+
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+preDeployCommand = "node scripts/db/railway-bootstrap.mjs"
+startCommand = "node scripts/local/start-prod.mjs"
+healthcheckPath = "/api/health"
+healthcheckTimeout = 60
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 5

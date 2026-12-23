@@ -14,6 +14,7 @@ export interface ProductionRuntimeConfig {
   cookieSecure: boolean
   storageDir: string
   backupDir: string
+  sessionTtlDays: number
   loginMaxAccountAttempts: number
   loginMaxIpAttempts: number
   loginWindowSeconds: number
@@ -112,6 +113,12 @@ export function validateProductionConfig(env: NodeJS.ProcessEnv = process.env): 
   // Validate APP_ORIGIN and every ALLOWED_ORIGINS entry at startup so malformed rules fail fast.
   compileOriginPolicy(appOrigin, allowedOrigins, allowHttpLan)
 
+  const rawStorageDir = (env.UPLOADS_DIR ?? '').trim() || (env.STORAGE_DIR ?? '').trim() || '.local-data/attachments'
+  const sessionTtlDays = parsePositiveInt(env.SESSION_TTL_DAYS, 90, 'SESSION_TTL_DAYS')
+  if (sessionTtlDays > 365) {
+    throw new Error('SESSION_TTL_DAYS must not exceed 365 days')
+  }
+
   return {
     nodeEnv,
     host,
@@ -121,8 +128,9 @@ export function validateProductionConfig(env: NodeJS.ProcessEnv = process.env): 
     trustProxy,
     databaseUrl,
     cookieSecure,
-    storageDir: path.resolve(env.STORAGE_DIR || '.local-data/attachments'),
-    backupDir: path.resolve(env.BACKUP_DIR || 'backups'),
+    storageDir: path.resolve(rawStorageDir),
+    backupDir: path.resolve((env.BACKUP_DIR ?? '').trim() || 'backups'),
+    sessionTtlDays,
     loginMaxAccountAttempts: parsePositiveInt(env.LOGIN_MAX_ATTEMPTS_ACCOUNT, 12, 'LOGIN_MAX_ATTEMPTS_ACCOUNT'),
     loginMaxIpAttempts: parsePositiveInt(env.LOGIN_MAX_ATTEMPTS_IP, 60, 'LOGIN_MAX_ATTEMPTS_IP'),
     loginWindowSeconds: parsePositiveInt(env.LOGIN_WINDOW_SECONDS, 900, 'LOGIN_WINDOW_SECONDS'),

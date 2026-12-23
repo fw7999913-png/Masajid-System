@@ -50,7 +50,7 @@ async function createAccount(prefix: string, displayName: string, roles: string[
   const password = 'TrashTestPass#2026'
   await owner.query('INSERT INTO app.users(id, display_name, active) VALUES($1, $2, true)', [id, displayName])
   for (const r of roles) {
-    await owner.query('INSERT INTO app.user_roles(user_id, role_code) VALUES($1, $2)', [id, r])
+    await owner.query('INSERT INTO app.user_roles(user_id, role) VALUES($1, $2)', [id, r])
   }
   if (roles.includes('supervisor')) {
     await owner.query('INSERT INTO app.workspaces(owner_id) VALUES($1)', [id])
@@ -173,12 +173,12 @@ describe('Migration 015 — Unified Soft Delete & Trash Bin', () => {
     expect(bothRestore.status).toBe(200)
 
     // Audit events logged for SOFT_DELETE and RESTORE
-    const audits = await owner.query<{ op: string }>(
-      `SELECT op FROM app.audit_events
-       WHERE actor_id = $1 AND op IN ('SOFT_DELETE', 'RESTORE')`,
+    const audits = await owner.query<{ operation: string }>(
+      `SELECT operation FROM app.audit_events
+       WHERE actor_id = $1 AND operation IN ('SOFT_DELETE', 'RESTORE')`,
       [emp.id],
     )
-    expect(audits.rows.some((r) => r.op === 'SOFT_DELETE')).toBe(true)
-    expect(audits.rows.some((r) => r.op === 'RESTORE')).toBe(true)
+    expect(audits.rows.some((r) => r.operation === 'SOFT_DELETE')).toBe(true)
+    expect(audits.rows.some((r) => r.operation === 'RESTORE')).toBe(true)
   })
 })

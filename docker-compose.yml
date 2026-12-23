@@ -33,12 +33,17 @@ services:
       HOST: 0.0.0.0
       PORT: 3000
       APP_ORIGIN: ${APP_ORIGIN:?Set APP_ORIGIN in .env}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
       ALLOW_HTTP_LAN: ${ALLOW_HTTP_LAN:-false}
+      SESSION_TTL_DAYS: ${SESSION_TTL_DAYS:-90}
+      DATABASE_SSL: ${DATABASE_SSL:-false}
       DATABASE_URL: postgresql://${RUNTIME_DB_USER:-masajid_app}:${RUNTIME_DB_PASSWORD:?Set RUNTIME_DB_PASSWORD in .env}@db:5432/${POSTGRES_DB:-masajid}
-      STORAGE_DIR: /data/attachments
+      UPLOADS_DIR: ${UPLOADS_DIR:-/data/attachments}
+      STORAGE_DIR: ${STORAGE_DIR:-/data/attachments}
       BACKUP_DIR: /data/backups
-      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+      BACKUP_KEEP: ${BACKUP_KEEP:-30}
       LOGIN_MAX_ATTEMPTS_ACCOUNT: ${LOGIN_MAX_ATTEMPTS_ACCOUNT:-12}
       LOGIN_MAX_ATTEMPTS_IP: ${LOGIN_MAX_ATTEMPTS_IP:-60}
       LOGIN_WINDOW_SECONDS: ${LOGIN_WINDOW_SECONDS:-900}
@@ -50,7 +55,7 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 15s
+      start_period: 20s
 
 volumes:
   masajid_pgdata:

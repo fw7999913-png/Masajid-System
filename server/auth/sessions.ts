@@ -12,11 +12,25 @@ export class RateLimited extends Error {
   }
 }
 
+export const DEFAULT_SESSION_TTL_DAYS = 90
+export const SESSION_RENEW_INTERVAL_SECONDS = 86_400
+
+export function parseSessionTtlDays(raw?: string): number {
+  if (!raw || !raw.trim()) return DEFAULT_SESSION_TTL_DAYS
+  const parsed = Number(raw.trim())
+  if (!Number.isInteger(parsed) || parsed <= 0 || parsed > 365) {
+    return DEFAULT_SESSION_TTL_DAYS
+  }
+  return parsed
+}
+
 export interface SessionOptions {
   maxAccountAttempts?: number
   maxIpAttempts?: number
   windowSeconds?: number
   rateLimitDisabled?: boolean
+  sessionTtlDays?: number
+  renewIntervalSeconds?: number
 }
 
 export interface AuthenticatedSessionUser {
@@ -24,6 +38,12 @@ export interface AuthenticatedSessionUser {
   name: string
   roles: string[]
   isAdmin: boolean
+}
+
+export interface ResolvedSession {
+  user: AuthenticatedSessionUser
+  renewed: boolean
+  expiresAt: string
 }
 
 export const validLogin = /^[a-z0-9][a-z0-9._-]{2,63}$/
@@ -44,6 +64,9 @@ export class Sessions {
   private readonly maxIpAttempts: number
   private readonly windowSeconds: number
   private readonly rateLimitDisabled: boolean
+  readonly sessionTtlDays: number
+  readonly ttlSeconds: number
+  readonly renewIntervalSeconds: number
 
   constructor(pool: Pool, options: SessionOptions = {}) {
     this.pool = pool
@@ -51,6 +74,9 @@ export class Sessions {
     this.maxIpAttempts = options.maxIpAttempts ?? 60
     this.windowSeconds = options.windowSeconds ?? 900
     this.rateLimitDisabled = options.rateLimitDisabled ?? process.env.MASAJID_DISABLE_LOGIN_RATE_LIMIT === '1'
+    this.sessionTtlDays = options.sessionTtlDays ?? parseSessionTtlDays(process.env.SESSION_TTL_DAYS)
+    this.ttlSeconds = this.sessionTtlDays * 86_400
+    this.renewIntervalSeconds = options.renewIntervalSeconds ?? SESSION_RENEW_INTERVAL_SECONDS
   }
 
   private async attempt(key: string, maximum: number) {
@@ -84,28 +110,45 @@ export class Sessions {
     const matches = await verifyPassword(password, credential?.password_hash ?? await getDummyHash())
     if (!matches || !credential) throw new InvalidLogin()
     const token = randomBytes(32).toString('base64url')
-    const issued = await this.pool.query('SELECT internal.open_session($1,$2,$3,$4) AS ok',
-      [credential.user_id, credential.password_hash, digest(token), bucket])
-    if (!issued.rows[0].ok) throw new InvalidLogin()
+    const issued = await this.pool.query<{ ok: boolean }>(
+      'SELECT internal.open_session_v2($1,$2,$3,$4,$5) AS ok',
+      [credential.user_id, credential.password_hash, digest(token), bucket, this.ttlSeconds],
+    )
+    if (!issued.rows[0]?.ok) throw new InvalidLogin()
     // Clear account failure counter upon clean login so legitimate users never accumulate stale penalties.
     await this.pool.query('SELECT internal.clear_login_limit($1)', [bucket])
     return token
   }
 
-  async user(token: string | undefined): Promise<AuthenticatedSessionUser | undefined> {
+  async resolveSession(token: string | undefined): Promise<ResolvedSession | undefined> {
     if (!token || !/^[a-zA-Z0-9_-]{43}$/.test(token)) return undefined
-    const row = (await this.pool.query<{ id: string; name: string; roles: string[] }>(
-      'SELECT id, name, roles FROM internal.session_user_v2($1)',
-      [digest(token)],
+    const row = (await this.pool.query<{
+      id: string
+      name: string
+      roles: string[]
+      renewed: boolean
+      expires_at: Date | string
+    }>(
+      'SELECT id, name, roles, renewed, expires_at FROM internal.session_user_v3($1,$2,$3)',
+      [digest(token), this.ttlSeconds, this.renewIntervalSeconds],
     )).rows[0]
     if (!row) return undefined
     const roles = Array.isArray(row.roles) ? row.roles : []
     return {
-      id: row.id,
-      name: row.name,
-      roles,
-      isAdmin: roles.includes('system_admin'),
+      user: {
+        id: row.id,
+        name: row.name,
+        roles,
+        isAdmin: roles.includes('system_admin'),
+      },
+      renewed: row.renewed === true,
+      expiresAt: row.expires_at instanceof Date ? row.expires_at.toISOString() : String(row.expires_at),
     }
+  }
+
+  async user(token: string | undefined): Promise<AuthenticatedSessionUser | undefined> {
+    const resolved = await this.resolveSession(token)
+    return resolved?.user
   }
 
   async changePassword(userId: string, input: unknown, currentToken?: string): Promise<void> {

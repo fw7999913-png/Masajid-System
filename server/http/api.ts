@@ -179,7 +179,7 @@ export function createApi(
   const policy = compileOriginPolicy(origin, options.allowedOrigins, allowHttpLan)
   const forceCookieSecure = policy.primaryProtocol === 'https:' || options.cookieSecure === true
   const buildCookie = (cookieName: string, isSecure: boolean, token: string, age: number) =>
-    `${cookieName}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${isSecure ? '; Secure' : ''}`
+    `${cookieName}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${isSecure ? '; Secure' : ''}`
   const storageDir = options.storageDir ?? path.resolve('.local-data/attachments')
   const backupDir = options.backupDir ?? path.resolve(process.env.BACKUP_DIR || 'backups')
   const sessions = new Sessions(pool, options.sessionOptions)
@@ -248,12 +248,16 @@ export function createApi(
 
       if ((reqPath === '/api/login' || reqPath === '/api/auth/login') && method === 'POST') {
         const token = await sessions.login(await body(req), extractClientIp(req, trustProxy))
-        res.setHeader('Set-Cookie', cookie(token, 28800))
+        res.setHeader('Set-Cookie', cookie(token, sessions.ttlSeconds))
         return send(204)
       }
       const token = req.headers.cookie?.split(';').map(c => c.trim()).find(c => c.startsWith(cookieName + '='))?.slice(cookieName.length + 1)
-      const user = await sessions.user(token)
-      if (!user) throw new HttpError(401, 'سجّل الدخول للمتابعة.')
+      const resolvedSession = await sessions.resolveSession(token)
+      if (!resolvedSession) throw new HttpError(401, 'سجّل الدخول للمتابعة.')
+      const user = resolvedSession.user
+      if (resolvedSession.renewed && reqPath !== '/api/logout') {
+        res.setHeader('Set-Cookie', cookie(token!, sessions.ttlSeconds))
+      }
       const actor = { userId: user.id }
       if (reqPath === '/api/session' && method === 'GET') return send(200, user)
       if (reqPath === '/api/me/password' && method === 'POST') {

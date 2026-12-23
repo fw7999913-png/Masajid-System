@@ -21,6 +21,7 @@
     "test:server": "node scripts/db/test.mjs",
     "typecheck:server": "tsc --project tsconfig.server.json",
     "db:migrate": "node scripts/db/migrate.mjs",
+    "db:bootstrap": "node scripts/db/railway-bootstrap.mjs",
     "dev:account": "node scripts/local/run.mjs account",
     "sync:pc": "node scripts/local/sync-pc.mjs",
     "start:prod": "node scripts/local/start-prod.mjs",

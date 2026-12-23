@@ -5,6 +5,7 @@ import { once } from 'node:events'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import pg from 'pg'
+import { buildPgPoolConfig } from '../config/pgPool.ts'
 import { validateProductionConfig, type ProductionRuntimeConfig } from '../config/productionConfig.ts'
 import { assertRuntimeRole } from '../data/session.ts'
 import { closePdfRenderer } from '../services/reports/pdfRenderer.ts'
@@ -12,12 +13,13 @@ import { LocalDiskStorageAdapter } from '../storage/localStorage.ts'
 import { applySecurityHeaders, createApi } from './api.ts'
 import { isSecureRequest } from './originPolicy.ts'
 
-const MIME_TYPES: Record<string, string> = {
+export const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
   '.mjs': 'application/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
@@ -28,7 +30,7 @@ const MIME_TYPES: Record<string, string> = {
   '.ttf': 'font/ttf',
 }
 
-function serveStaticFile(
+export function serveStaticFile(
   distDir: string,
   req: IncomingMessage,
   res: ServerResponse,
@@ -64,9 +66,9 @@ function serveStaticFile(
     }
   }
 
-  // SPA fallback to dist/index.html for client-side routes (never for missing /assets/* files)
+  // SPA fallback to dist/index.html for client-side routes (never for missing /assets/* or /icons/* files)
   if (!filePath) {
-    if (normalizedRel.startsWith('assets/')) {
+    if (normalizedRel.startsWith('assets/') || normalizedRel.startsWith('icons/')) {
       res.statusCode = 404
       res.end('Not Found')
       return
@@ -87,10 +89,12 @@ function serveStaticFile(
   res.statusCode = 200
   res.setHeader('Content-Type', contentType)
   res.setHeader('Content-Length', String(content.length))
-  res.setHeader(
-    'Cache-Control',
-    normalizedRel.startsWith('assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
-  )
+  const cacheControl = normalizedRel.startsWith('assets/')
+    ? 'public, max-age=31536000, immutable'
+    : normalizedRel.startsWith('icons/')
+      ? 'public, max-age=604800'
+      : 'no-cache'
+  res.setHeader('Cache-Control', cacheControl)
   if (req.method === 'HEAD') {
     res.end()
   } else {
@@ -103,7 +107,7 @@ export async function startProductionServer(
   distDir = path.resolve('dist'),
 ): Promise<{ config: ProductionRuntimeConfig; origin: string; close: () => Promise<void> }> {
   const config = validateProductionConfig(env)
-  const pool = new pg.Pool({ connectionString: config.databaseUrl })
+  const pool = new pg.Pool(buildPgPoolConfig(config.databaseUrl, env))
   await assertRuntimeRole(pool).catch(async (err) => {
     await pool.end()
     throw err
@@ -123,6 +127,7 @@ export async function startProductionServer(
       maxAccountAttempts: config.loginMaxAccountAttempts,
       maxIpAttempts: config.loginMaxIpAttempts,
       windowSeconds: config.loginWindowSeconds,
+      sessionTtlDays: config.sessionTtlDays,
     },
   })
 
@@ -135,7 +140,10 @@ export async function startProductionServer(
     const reqSecure = isSecureRequest(req, primaryProtocol, config.cookieSecure, config.trustProxy)
     serveStaticFile(distDir, req, res, reqSecure)
   })
-  server.requestTimeout = 30000
+  // 120s request timeout accommodates multi-photo field uploads & large A4 PDF generation on weak mobile networks
+  server.requestTimeout = 120_000
+  server.headersTimeout = 60_000
+  server.keepAliveTimeout = 65_000
   server.listen(config.port, config.host)
   await once(server, 'listening')
 

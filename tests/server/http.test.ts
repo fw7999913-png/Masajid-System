@@ -69,7 +69,7 @@ async function account(login: string) {
   const response = await request('login', 'POST', '', { login, password })
   const header = response.headers.get('set-cookie')!
   expect(response.status).toBe(204)
-  expect(header).toContain('HttpOnly; SameSite=Strict')
+  expect(header).toContain('HttpOnly; SameSite=Lax; Max-Age=7776000')
   return { id, file, login, password, cookie: header.split(';')[0]! }
 }
 type Account = Awaited<ReturnType<typeof account>>
@@ -312,7 +312,7 @@ describe('Reverse-proxy & ALLOWED_ORIGINS security policy', () => {
       ? tunnelLogin.headers['set-cookie'][0]!
       : tunnelLogin.headers['set-cookie']!
     expect(setCookieHeader).toContain('__Host-masajid=')
-    expect(setCookieHeader).toContain('Path=/; HttpOnly; SameSite=Strict;')
+    expect(setCookieHeader).toContain('Path=/; HttpOnly; SameSite=Lax; Max-Age=7776000')
     expect(setCookieHeader).toContain('; Secure')
     expect(setCookieHeader.toLowerCase()).not.toContain('domain=')
     const tunnelCookie = setCookieHeader.split(';')[0]!

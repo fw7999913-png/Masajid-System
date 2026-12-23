@@ -1,5 +1,26 @@
 # سجل التغييرات
 
+## جاهزية النشر على Railway، الجلسة طويلة الأمد (90 يومًا)، وتطبيق الجوال (PWA) — 23 ديسمبر 2026
+
+- **جاهزية Docker وRailway والـ Volume وقابلية النقل (`Dockerfile`, `docker/entrypoint.sh`, `railway.toml`, `docker-compose.yml`, `server/config/productionConfig.ts`, `server/config/pgPool.ts`, `server/http/productionServer.ts`):**
+  - إضافة `COPY public ./public` في مرحلة البناء داخل `Dockerfile` لضمان دخول `favicon.svg` وملفات وأيقونات PWA في `dist/`.
+  - استبدال `postgresql-client` الافتراضي بحزمة `postgresql-client-17` من مستودع PGDG الرسمي لتوافق `pg_dump` مع PostgreSQL 17.
+  - دعم `UPLOADS_DIR || STORAGE_DIR` في `productionConfig.ts`، ومعالجة صلاحيات Railway Volume (`root:root`) عبر `docker/entrypoint.sh` الذي يضبط ملكية مجلدات البيانات لـ `masajid` (UID 1001) ثم يخفض الصلاحيات بـ `setpriv` قبل تشغيل Node.
+  - توحيد `scripts/db/migrate.mjs` (`MIGRATION_DATABASE_URL || DATABASE_OWNER_URL`)، وإضافة سكربت التهيئة السحابية الآمن والقابل لإعادة التشغيل `scripts/db/railway-bootstrap.mjs` (ترحيلات بقفل استشاري + إنشاء/مزامنة دور `masajid_app` المقيّد + إنشاء أول `system_admin` لمرة واحدة دون طباعة كلمات السر).
+  - رفع مهلة الطلبات `requestTimeout` إلى `120000` مللي ثانية (120 ثانية) ودعم `DATABASE_SSL` وإعدادات `pg.Pool` وتمرير `TRUST_PROXY` و`ALLOWED_ORIGINS` في `docker-compose.yml`.
+- **الجلسة طويلة الأمد (90 يومًا) والتجديد الصامت (`db/migrations/016_persistent_sessions.sql`, `server/auth/sessions.ts`, `server/http/api.ts`):**
+  - إنشاء الترحيل الإضافي `016_persistent_sessions.sql` (دون لمس `001`–`015`) بدالتي `internal.open_session_v2` و`internal.session_user_v3` لمدة افتراضية `90` يومًا (`SESSION_TTL_DAYS`) مع تجديد تلقائي صامت (`Sliding Session Expiration`) بعد مرور 24 ساعة من آخر تمديد.
+  - تحويل الكوكي إلى `SameSite=Lax` مع إبقاء `HttpOnly` و`Secure` في الإنتاج وحماية `Origin`/`Referer` الصارمة على طلبات الكتابة.
+- **تطبيق الويب القابل للتثبيت على الجوال (PWA — `public/manifest.webmanifest`, `public/icons/*`, `public/sw.js`, `index.html`, `src/main.tsx`):**
+  - إنشاء `manifest.webmanifest` بالعربية (`lang: "ar"`, `dir: "rtl"`, `display: "standalone"`) وتوليد أيقونات PNG (`192×192`, `512×512`, `512×512 maskable`, `180×180 apple-touch-icon`) من `public/favicon.svg`.
+  - دعم MIME لـ `.webmanifest` (`application/manifest+json`) في `productionServer.ts`، وإضافة `public/sw.js` خفيف وآمن يمنع تخزين `/api/*` أو صفحات HTML المصادَق عليها، وتسجيله فقط في بيئة HTTP(S) المتصلة.
+- **إصلاح تكميلي إضافي لدالة `app.list_trash()` (`db/migrations/017_fix_list_trash_form_title.sql`, `tests/server/trash.test.ts`):**
+  - إنشاء الترحيل الإضافي `017_fix_list_trash_form_title.sql` (دون لمس `001`–`016`) لإعادة تعريف `app.list_trash()` بربط `LEFT JOIN app.engineering_form_templates t ON t.id = s.template_id` بدلًا من العمود غير الموجود `s.template_title` (`42703`)، وتصحيح اسمي العمودين `role` و`operation` في `tests/server/trash.test.ts`.
+- **النطاقات الرقمية المعزولة التلقائية للترحيلات (`server/data/migrate.ts`, `tests/server/migrate.test.ts`, `AGENTS.md`, `02-نموذج-البيانات.md`, `05-سجل-القرارات.md`):**
+  - تحديث `server/data/migrate.ts` لمطابقة `^\d{3}_[a-z0-9_]+\.sql$` وتطبيق أي ترحيل غير موجود في `public.schema_migrations` دون رفض التداخل الرقمي بين نطاقات الأقسام (مثل تطبيق `018_...` بعد `701_...`)، مع إبقاء التحقق الصارم ببصمة `SHA-256` لمنع تعديل أي ترحيل سابق.
+  - اعتماد النطاقات التلقائية دون تنسيق بشري: `001`–`399` للنواة وقسم المشاريع، `400`–`699` لقسم المخزون (`401_inv_...`)، `700`–`999` لقسم الإدارة (`701_mgmt_...`).
+- **التوثيق والاختبارات:** تحديث `.env.example` وإضافة [`railwayPwaSession.test.ts`](src/shared/lib/pwa.test.ts) و[`persistentSessions.test.ts`](tests/server/persistentSessions.test.ts) و[`migrate.test.ts`](tests/server/migrate.test.ts).
+
 ## نظام الحذف الناعم الموحّد (`Soft Delete`) وسلة المحذوفات (`/trash`) — 23 ديسمبر 2026
 
 - **مكوّن نافذة التأكيد الموحّدة بمستويين (`src/shared/components/ConfirmDeleteModal.tsx`, `src/app/styles/trash.css`):**

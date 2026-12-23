@@ -1,16 +1,18 @@
 // Association-wide Lessons Learned Bank ("بنك الدروس المستفادة").
-// Displays all lessons captured across projects grouped/filterable by discipline with instant search,
-// direct addition, editing, and soft-archive (zero hard DELETE).
+// Displays all lessons captured across projects grouped/filterable by discipline/custom category
+// with instant search, direct addition, editing, soft-archive, and customizable category labels.
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import {
   getIssueDisciplineLabel,
-  ISSUE_DISCIPLINES,
+  isBuiltinIssueDiscipline,
   type IssueDiscipline,
   type LessonLearnedRecord,
 } from '../../../../shared/workspace'
 import { Icon } from '../../../shared/components/Icon'
+import { LabelManagerModal } from '../../../shared/components/LabelManagerModal'
 import { api, errorMessage } from '../../../shared/lib/api'
+import { useCustomLabels } from '../../../shared/lib/customLabels'
 import { formatSaudiDateTime } from '../../../shared/lib/formatDateTime'
 import { formatNumber } from '../../../shared/lib/formatNumber'
 import {
@@ -19,6 +21,10 @@ import {
   demoListLessons,
   demoUpdateLesson,
 } from '../data/demoWorkspaceStore'
+
+function getLessonCategoryKey(lesson: LessonLearnedRecord): string {
+  return lesson.categoryId || lesson.discipline
+}
 
 export function LessonsBankPage({ connected }: { connected: boolean }) {
   const [lessons, setLessons] = useState<LessonLearnedRecord[]>(() =>
@@ -29,13 +35,28 @@ export function LessonsBankPage({ connected }: { connected: boolean }) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
-  const [disciplineFilter, setDisciplineFilter] = useState<'all' | IssueDiscipline>('all')
+  const {
+    labels: categories,
+    saving: savingLabels,
+    addLabel: addCategory,
+    renameLabel: renameCategory,
+    deleteLabel: deleteCategory,
+    resetLabels: resetCategories,
+  } = useCustomLabels('lessonCategories', connected)
+  const [labelManagerOpen, setLabelManagerOpen] = useState(false)
+
+  const [rawFilter, setRawFilter] = useState<string>('all')
+  const categoryFilter =
+    rawFilter === 'all' || categories.some((c) => c.id === rawFilter) ? rawFilter : 'all'
   const [search, setSearch] = useState('')
 
   // Add new lesson directly
   const [composerOpen, setComposerOpen] = useState(false)
   const [title, setTitle] = useState('')
-  const [discipline, setDiscipline] = useState<IssueDiscipline>('plastering')
+  const [rawCategory, setRawCategory] = useState<string>('plastering')
+  const selectedCategory = categories.some((c) => c.id === rawCategory)
+    ? rawCategory
+    : (categories[0]?.id ?? 'general')
   const [mistakeSummary, setMistakeSummary] = useState('')
   const [preventionTip, setPreventionTip] = useState('')
   const [saving, setSaving] = useState(false)
@@ -43,7 +64,8 @@ export function LessonsBankPage({ connected }: { connected: boolean }) {
   // Edit existing lesson
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editTitle, setEditTitle] = useState('')
-  const [editDiscipline, setEditDiscipline] = useState<IssueDiscipline>('general')
+  const [editCategory, setEditCategory] = useState<string>('general')
+  const [editCategoryFallbackLabel, setEditCategoryFallbackLabel] = useState<string>('')
   const [editMistake, setEditMistake] = useState('')
   const [editPrevention, setEditPrevention] = useState('')
 
@@ -77,24 +99,43 @@ export function LessonsBankPage({ connected }: { connected: boolean }) {
     return () => controller.abort()
   }, [connected, reloadTick])
 
+  const categoryLabelMap = useMemo(
+    () => new Map(categories.map((c) => [c.id, c.label])),
+    [categories],
+  )
+
+  function resolveLessonCategoryLabel(lesson: LessonLearnedRecord): string {
+    const key = getLessonCategoryKey(lesson)
+    return (
+      categoryLabelMap.get(key) ??
+      lesson.categoryLabel ??
+      getIssueDisciplineLabel(lesson.discipline)
+    )
+  }
+
   const filteredLessons = useMemo(() => {
     const q = search.trim().toLowerCase()
     return lessons.filter((l) => {
-      if (disciplineFilter !== 'all' && l.discipline !== disciplineFilter) return false
+      const catKey = getLessonCategoryKey(l)
+      if (categoryFilter !== 'all' && catKey !== categoryFilter) return false
       if (!q) return true
+      const catLabel =
+        categoryLabelMap.get(catKey) ??
+        l.categoryLabel ??
+        getIssueDisciplineLabel(l.discipline)
       const hay = [
         l.title,
         l.mistakeSummary,
         l.preventionTip,
         l.sourceMosqueName,
         l.sourceProjectName,
-        getIssueDisciplineLabel(l.discipline),
+        catLabel,
       ]
         .join(' ')
         .toLowerCase()
       return hay.includes(q)
     })
-  }, [lessons, disciplineFilter, search])
+  }, [lessons, categoryFilter, search, categoryLabelMap])
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault()
@@ -102,6 +143,10 @@ export function LessonsBankPage({ connected }: { connected: boolean }) {
       setError('أكمل العنوان وملخص الخطأ وكيفية تفاديه مستقبلًا.')
       return
     }
+    const catId = selectedCategory
+    const catLabel = categoryLabelMap.get(catId) ?? getIssueDisciplineLabel('general')
+    const dbDiscipline: IssueDiscipline = isBuiltinIssueDiscipline(catId) ? catId : 'general'
+
     setSaving(true)
     setError('')
     setNotice('')
@@ -112,14 +157,18 @@ export function LessonsBankPage({ connected }: { connected: boolean }) {
           sourceProjectName: '',
           sourceMosqueName: '',
           sourceIssueId: null,
-          discipline,
+          discipline: dbDiscipline,
+          categoryId: catId,
+          categoryLabel: catLabel,
           title,
           mistakeSummary,
           preventionTip,
         })
       } else {
         await api('lessons', 'POST', {
-          discipline,
+          discipline: dbDiscipline,
+          categoryId: catId,
+          categoryLabel: catLabel,
           title,
           mistakeSummary,
           preventionTip,
@@ -130,7 +179,7 @@ export function LessonsBankPage({ connected }: { connected: boolean }) {
       setPreventionTip('')
       setComposerOpen(false)
       setNotice('تمت إضافة الدرس إلى بنك الدروس المستفادة.')
-      await loadLessons()
+      loadLessons()
     } catch (err) {
       setError(errorMessage(err))
     } finally {
@@ -139,9 +188,11 @@ export function LessonsBankPage({ connected }: { connected: boolean }) {
   }
 
   function startEdit(lesson: LessonLearnedRecord) {
+    const key = getLessonCategoryKey(lesson)
     setEditingId(lesson.id)
     setEditTitle(lesson.title)
-    setEditDiscipline(lesson.discipline)
+    setEditCategory(key)
+    setEditCategoryFallbackLabel(resolveLessonCategoryLabel(lesson))
     setEditMistake(lesson.mistakeSummary)
     setEditPrevention(lesson.preventionTip)
   }
@@ -151,19 +202,27 @@ export function LessonsBankPage({ connected }: { connected: boolean }) {
       setError('أكمل الحقول المطلوبة قبل الحفظ.')
       return
     }
+    const catId = editCategory
+    const catLabel = categoryLabelMap.get(catId) ?? (editCategoryFallbackLabel || getIssueDisciplineLabel('general'))
+    const dbDiscipline: IssueDiscipline = isBuiltinIssueDiscipline(catId) ? catId : 'general'
+
     setSaving(true)
     setError('')
     try {
       if (!connected) {
         demoUpdateLesson(lessonId, {
-          discipline: editDiscipline,
+          discipline: dbDiscipline,
+          categoryId: catId,
+          categoryLabel: catLabel,
           title: editTitle,
           mistakeSummary: editMistake,
           preventionTip: editPrevention,
         })
       } else {
         await api(`lessons/${encodeURIComponent(lessonId)}`, 'PATCH', {
-          discipline: editDiscipline,
+          discipline: dbDiscipline,
+          categoryId: catId,
+          categoryLabel: catLabel,
           title: editTitle,
           mistakeSummary: editMistake,
           preventionTip: editPrevention,
@@ -171,7 +230,7 @@ export function LessonsBankPage({ connected }: { connected: boolean }) {
       }
       setEditingId(null)
       setNotice('تم تحديث الدرس المستفاد.')
-      await loadLessons()
+      loadLessons()
     } catch (err) {
       setError(errorMessage(err))
     } finally {
@@ -189,11 +248,19 @@ export function LessonsBankPage({ connected }: { connected: boolean }) {
         await api(`lessons/${encodeURIComponent(lesson.id)}/archive`, 'POST', {})
       }
       setNotice('تمت أرشفة الدرس.')
-      await loadLessons()
+      loadLessons()
     } catch (err) {
       setError(errorMessage(err))
     }
   }
+
+  const editCategoryOptions = useMemo(() => {
+    if (!editingId || categories.some((c) => c.id === editCategory)) return categories
+    return [
+      ...categories,
+      { id: editCategory, label: editCategoryFallbackLabel || editCategory },
+    ]
+  }, [categories, editingId, editCategory, editCategoryFallbackLabel])
 
   return (
     <div className="ws-page">
@@ -240,24 +307,31 @@ export function LessonsBankPage({ connected }: { connected: boolean }) {
         <div className="ws-tag-bar" role="group" aria-label="تصفية حسب البند والتخصص">
           <button
             type="button"
-            className={`ws-tag-pill${disciplineFilter === 'all' ? ' is-active' : ''}`}
-            onClick={() => setDisciplineFilter('all')}
+            className={`ws-tag-pill${categoryFilter === 'all' ? ' is-active' : ''}`}
+            onClick={() => setRawFilter('all')}
           >
             الكل ({formatNumber(lessons.length)})
           </button>
-          {ISSUE_DISCIPLINES.map((d) => {
-            const cnt = lessons.filter((l) => l.discipline === d.code).length
+          {categories.map((cat) => {
+            const cnt = lessons.filter((l) => getLessonCategoryKey(l) === cat.id).length
             return (
               <button
-                key={d.code}
+                key={cat.id}
                 type="button"
-                className={`ws-tag-pill${disciplineFilter === d.code ? ' is-active' : ''}`}
-                onClick={() => setDisciplineFilter(d.code)}
+                className={`ws-tag-pill${categoryFilter === cat.id ? ' is-active' : ''}`}
+                onClick={() => setRawFilter(cat.id)}
               >
-                {d.label} {cnt > 0 ? `(${formatNumber(cnt)})` : ''}
+                {cat.label} {cnt > 0 ? `(${formatNumber(cnt)})` : ''}
               </button>
             )
           })}
+          <button
+            type="button"
+            className="lm-trigger-btn"
+            onClick={() => setLabelManagerOpen(true)}
+          >
+            ✏️ إدارة التسميات
+          </button>
         </div>
       </header>
 
@@ -275,7 +349,7 @@ export function LessonsBankPage({ connected }: { connected: boolean }) {
       )}
 
       {composerOpen && (
-        <form className="ws-composer-card" onSubmit={handleCreate}>
+        <form className="ws-composer-card" onSubmit={(e) => void handleCreate(e)}>
           <div className="ws-field-grid">
             <div className="ws-field">
               <label htmlFor="bank-title">عنوان الدرس المستفاد</label>
@@ -294,11 +368,11 @@ export function LessonsBankPage({ connected }: { connected: boolean }) {
               <label htmlFor="bank-disc">البند / التخصص</label>
               <select
                 id="bank-disc"
-                value={discipline}
-                onChange={(e) => setDiscipline(e.target.value as IssueDiscipline)}
+                value={selectedCategory}
+                onChange={(e) => setRawCategory(e.target.value)}
               >
-                {ISSUE_DISCIPLINES.map((d) => (
-                  <option key={d.code} value={d.code}>{d.label}</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>{c.label}</option>
                 ))}
               </select>
             </div>
@@ -359,7 +433,7 @@ export function LessonsBankPage({ connected }: { connected: boolean }) {
               <article key={lesson.id} className="ws-lesson-card">
                 <div className="ws-doc-head">
                   <div className="ws-doc-badges">
-                    <span className="ws-cat-badge">{getIssueDisciplineLabel(lesson.discipline)}</span>
+                    <span className="ws-cat-badge">{resolveLessonCategoryLabel(lesson)}</span>
                     {lesson.sourceMosqueName && (
                       lesson.sourceProjectId ? (
                         <Link
@@ -407,11 +481,11 @@ export function LessonsBankPage({ connected }: { connected: boolean }) {
                       placeholder="عنوان الدرس"
                     />
                     <select
-                      value={editDiscipline}
-                      onChange={(e) => setEditDiscipline(e.target.value as IssueDiscipline)}
+                      value={editCategory}
+                      onChange={(e) => setEditCategory(e.target.value)}
                     >
-                      {ISSUE_DISCIPLINES.map((d) => (
-                        <option key={d.code} value={d.code}>{d.label}</option>
+                      {editCategoryOptions.map((c) => (
+                        <option key={c.id} value={c.id}>{c.label}</option>
                       ))}
                     </select>
                     <textarea
@@ -466,6 +540,19 @@ export function LessonsBankPage({ connected }: { connected: boolean }) {
           })}
         </div>
       )}
+
+      <LabelManagerModal
+        open={labelManagerOpen}
+        title="إدارة تصنيفات بنك الدروس المستفادة"
+        protectedNote='يبقى تبويب "الكل" محميًا كفلتر عرض عام، وتُستخدم التصنيفات المحدّثة مباشرة عند إضافة درس جديد.'
+        items={categories}
+        saving={savingLabels}
+        onClose={() => setLabelManagerOpen(false)}
+        onAdd={addCategory}
+        onRename={renameCategory}
+        onDelete={deleteCategory}
+        onReset={resetCategories}
+      />
     </div>
   )
 }

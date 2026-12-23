@@ -743,7 +743,8 @@ export function FormSubmissionPage({
         type="file"
         accept="image/*"
         capture="environment"
-        className="sr-only"
+        className="hidden"
+        style={{ display: 'none' }}
         aria-hidden="true"
         tabIndex={-1}
         onChange={(e) => void handleFilesPicked(e.target.files)}
@@ -753,7 +754,8 @@ export function FormSubmissionPage({
         type="file"
         accept="image/*"
         multiple
-        className="sr-only"
+        className="hidden"
+        style={{ display: 'none' }}
         aria-hidden="true"
         tabIndex={-1}
         onChange={(e) => void handleFilesPicked(e.target.files)}

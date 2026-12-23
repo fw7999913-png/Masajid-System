@@ -155,7 +155,10 @@ export function AccountSettingsPage({ userName }: { userName: string }) {
                 ref={fileRef}
                 type="file"
                 accept="image/png,image/jpeg,image/webp"
-                className="visually-hidden"
+                className="hidden"
+                style={{ display: 'none' }}
+                aria-hidden="true"
+                tabIndex={-1}
                 onChange={(e) => {
                   const file = e.target.files?.[0]
                   e.target.value = ''

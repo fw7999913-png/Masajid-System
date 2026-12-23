@@ -66,7 +66,7 @@ test('both supervisors open one shared project linked to their own file', async 
   await login(page, 'supervisor1', process.env.E2E_PASSWORD!)
   await page.getByRole('main').getByRole('link', { name: /مشروع جديد/ }).click()
   await page.getByLabel('اسم المشروع').fill(name)
-  await page.getByLabel('نوع المشروع').selectOption('shared')
+  await page.getByRole('group', { name: 'طبيعة المشروع' }).getByRole('button', { name: 'مشترك' }).click()
   await page.getByRole('checkbox', { name: 'المشرف الثاني' }).check()
   await page.getByLabel('ملف المسجد · المشرف الأول').selectOption({ index: 1 })
   await page.getByLabel('ملف المسجد · المشرف الثاني').selectOption({ index: 1 })
@@ -82,6 +82,32 @@ test('both supervisors open one shared project linked to their own file', async 
   await expect(projectItems(page)).toHaveCount(1)
   await page.getByRole('link', { name: /فتح مشروع/ }).click()
   expect(new URL(page.url()).pathname).toBe(new URL(detail).pathname)
+})
+
+test('canceling or navigating back from Create Project returns cleanly to projects list without white screen', async ({ page }) => {
+  const pageErrors: string[] = []
+  page.on('pageerror', (err) => pageErrors.push(err.message))
+
+  await page.goto('/')
+  await login(page, 'supervisor1', process.env.E2E_PASSWORD!)
+  await expect(projectItems(page).first()).toBeVisible()
+
+  // 1. Open Create Project and click in-page "تراجع"
+  await page.getByRole('main').getByRole('link', { name: /مشروع جديد/ }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'إنشاء مشروع جديد' })).toBeVisible()
+  await expect(page.getByText(/التفاصيل الإضافية/)).toHaveCount(0)
+  await page.getByRole('button', { name: /تراجع/ }).first().click()
+  await expect(page.getByRole('heading', { level: 1, name: 'المشاريع الميدانية' })).toBeVisible()
+  await expect(projectItems(page).first()).toBeVisible()
+
+  // 2. Open Create Project again and press browser Back button
+  await page.getByRole('main').getByRole('link', { name: /مشروع جديد/ }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'إنشاء مشروع جديد' })).toBeVisible()
+  await page.goBack()
+  await expect(page.getByRole('heading', { level: 1, name: 'المشاريع الميدانية' })).toBeVisible()
+  await expect(projectItems(page).first()).toBeVisible()
+
+  expect(pageErrors).toEqual([])
 })
 
 test('shows retry after a failed project read and restores the project list', async ({ page }) => {

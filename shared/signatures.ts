@@ -1,5 +1,6 @@
 // Wire contracts for Phase 8 saved user signatures, form signatures, and watermark preferences.
 import type { AllowedImageMediaType } from './field.ts'
+import type { CustomLabelsPreferences } from './labels.ts'
 
 export type SignerRole = 'supervisor' | 'contractor' | 'imam' | 'project_manager' | 'other'
 export type SignatureSourceKind = 'saved' | 'drawn'
@@ -15,6 +16,7 @@ export const signerRoleLabels: Record<SignerRole, string> = {
 export interface UserPreferencesRecord {
   watermarkEnabled: boolean
   updatedAt: string | null
+  customLabels?: CustomLabelsPreferences
 }
 
 export interface SavedSignatureRecord {

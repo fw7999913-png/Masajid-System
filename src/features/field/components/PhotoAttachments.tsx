@@ -154,7 +154,10 @@ export function PhotoAttachments({
           <input
             ref={cameraRef}
             id={`${inputBaseId}-camera`}
-            className="visually-hidden"
+            className="hidden"
+            style={{ display: 'none' }}
+            aria-hidden="true"
+            tabIndex={-1}
             type="file"
             accept="image/jpeg,image/png,image/webp"
             capture="environment"
@@ -166,7 +169,10 @@ export function PhotoAttachments({
           <input
             ref={galleryRef}
             id={`${inputBaseId}-gallery`}
-            className="visually-hidden"
+            className="hidden"
+            style={{ display: 'none' }}
+            aria-hidden="true"
+            tabIndex={-1}
             type="file"
             accept="image/jpeg,image/png,image/webp"
             multiple
@@ -178,7 +184,10 @@ export function PhotoAttachments({
           <input
             ref={replaceRef}
             id={`${inputBaseId}-replace`}
-            className="visually-hidden"
+            className="hidden"
+            style={{ display: 'none' }}
+            aria-hidden="true"
+            tabIndex={-1}
             type="file"
             accept="image/jpeg,image/png,image/webp"
             onChange={(e) => {

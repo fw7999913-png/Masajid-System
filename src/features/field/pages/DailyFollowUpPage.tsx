@@ -11,7 +11,9 @@ import {
 import type { AttachmentRecord, ObservationCategory, VisitRecord } from '../../../../shared/field'
 import type { Person, ProjectRecord } from '../../../../shared/projects'
 import { EmptyState } from '../../../shared/components/EmptyState'
+import { LabelManagerModal } from '../../../shared/components/LabelManagerModal'
 import { api, errorMessage, uploadAttachmentFile } from '../../../shared/lib/api'
+import { useCustomLabels } from '../../../shared/lib/customLabels'
 import { fromRiyadhInputValue, toRiyadhInputValue } from '../../../shared/lib/formatDateTime'
 import { formatNumber } from '../../../shared/lib/formatNumber'
 import { useUnsavedChangesGuard } from '../../../shared/lib/unsavedGuard'
@@ -122,6 +124,18 @@ export function DailyFollowUpPage({
 
   const [officeFilter, setOfficeFilter] = useState<OfficeFilter>('all')
 
+  // Customizable Sticky-Tag section labels (persisted via user preferences + localStorage;
+  // CONTRACTOR_DEFECTS_SECTION_ID remains strictly protected).
+  const {
+    labels: stickySectionLabels,
+    saving: savingSectionLabels,
+    addLabel: addStickySectionLabel,
+    renameLabel: renameStickySectionLabel,
+    deleteLabel: deleteStickySectionLabel,
+    resetLabels: resetStickySectionLabels,
+  } = useCustomLabels('dailySections', true)
+  const [labelManagerOpen, setLabelManagerOpen] = useState(false)
+
   // ============================================================================
   // TAB 1 STATE: New Field Visit (Supervisor Sticky-Tag Flow)
   // ============================================================================
@@ -189,23 +203,33 @@ export function DailyFollowUpPage({
   }
 
   const allNewVisitTags = useMemo(() => {
-    const rafidPresets = DEFAULT_STICKY_SECTIONS.filter((s) => !s.isInternal)
-    const custom = draft.customSections.map((c) => ({
-      id: c.id,
-      label: c.label,
-      isInternal: false,
-      isCustom: true,
-      quickPhrases: GENERIC_QUICK_PHRASES,
-    }))
+    const presetMap = new Map(DEFAULT_STICKY_SECTIONS.map((s) => [s.id, s]))
+    const configuredRafid = stickySectionLabels.map((item) => {
+      const builtIn = presetMap.get(item.id)
+      return {
+        id: item.id,
+        label: item.label,
+        isInternal: false,
+        isCustom: !builtIn,
+        quickPhrases: builtIn?.quickPhrases ?? GENERIC_QUICK_PHRASES,
+      }
+    })
+    const configuredIds = new Set(configuredRafid.map((t) => t.id))
+    const draftOnlyCustom = draft.customSections
+      .filter((c) => !configuredIds.has(c.id))
+      .map((c) => ({
+        id: c.id,
+        label: c.label,
+        isInternal: false,
+        isCustom: true,
+        quickPhrases: GENERIC_QUICK_PHRASES,
+      }))
     const defectsPreset = DEFAULT_STICKY_SECTIONS.find((s) => s.isInternal)!
     return {
-      rafidTags: [
-        ...rafidPresets.map((p) => ({ ...p, isCustom: false })),
-        ...custom,
-      ],
+      rafidTags: [...configuredRafid, ...draftOnlyCustom],
       defectsTag: { ...defectsPreset, isCustom: false },
     }
-  }, [draft.customSections])
+  }, [stickySectionLabels, draft.customSections])
 
   const activeNewTag = useMemo(() => {
     if (draft.activeSectionId === CONTRACTOR_DEFECTS_SECTION_ID) {
@@ -213,7 +237,8 @@ export function DailyFollowUpPage({
     }
     return (
       allNewVisitTags.rafidTags.find((t) => t.id === draft.activeSectionId) ??
-      allNewVisitTags.rafidTags[0]!
+      allNewVisitTags.rafidTags[0] ??
+      allNewVisitTags.defectsTag
     )
   }, [draft.activeSectionId, allNewVisitTags])
 
@@ -735,7 +760,8 @@ export function DailyFollowUpPage({
         type="file"
         accept="image/*"
         capture="environment"
-        className="sr-only"
+        className="hidden"
+        style={{ display: 'none' }}
         aria-hidden="true"
         tabIndex={-1}
         onChange={(e) => void handlePickNewVisitPhotos(e.target.files)}
@@ -745,7 +771,8 @@ export function DailyFollowUpPage({
         type="file"
         accept="image/*"
         multiple
-        className="sr-only"
+        className="hidden"
+        style={{ display: 'none' }}
         aria-hidden="true"
         tabIndex={-1}
         onChange={(e) => void handlePickNewVisitPhotos(e.target.files)}
@@ -864,10 +891,19 @@ export function DailyFollowUpPage({
           {/* Sticky-Tag Section Bar */}
           <section className="dv-card dv-tags-card" aria-label="شريط الأقسام بالوسم اللاصق">
             <div className="dv-tags-head">
-              <h2>شريط الأقسام بالوسم اللاصق</h2>
-              <span className="dv-muted-hint">
-                اختر القسم ثم التقط أو ارفع صوره — تُصنّف وتُضغط تلقائيًا
-              </span>
+              <div>
+                <h2>شريط الأقسام بالوسم اللاصق</h2>
+                <span className="dv-muted-hint">
+                  اختر القسم ثم التقط أو ارفع صوره — تُصنّف وتُضغط تلقائيًا
+                </span>
+              </div>
+              <button
+                type="button"
+                className="lm-trigger-btn"
+                onClick={() => setLabelManagerOpen(true)}
+              >
+                ✏️ إدارة التسميات
+              </button>
             </div>
 
             <div className="dv-tags-row" role="tablist" aria-label="أقسام المتابعة اليومية">
@@ -1566,20 +1602,18 @@ export function DailyFollowUpPage({
               <div className="dv-preset-pick-wrap">
                 <p className="fe-modal-desc">أقسام جاهزة غير ظاهرة في هذه الزيارة:</p>
                 <div className="dv-quick-phrases">
-                  {DEFAULT_STICKY_SECTIONS.filter(
-                    (p) =>
-                      !p.isInternal &&
-                      !activeOfficeEntry.payload.sections.some((s) => s.id === p.id),
-                  ).map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      className="dv-phrase-btn"
-                      onClick={() => handleAddPresetSortingSection(p.id, p.label)}
-                    >
-                      + {p.label}
-                    </button>
-                  ))}
+                  {stickySectionLabels
+                    .filter((p) => !activeOfficeEntry.payload.sections.some((s) => s.id === p.id))
+                    .map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        className="dv-phrase-btn"
+                        onClick={() => handleAddPresetSortingSection(p.id, p.label)}
+                      >
+                        + {p.label}
+                      </button>
+                    ))}
                 </div>
               </div>
             )}
@@ -1652,11 +1686,9 @@ export function DailyFollowUpPage({
             <div className="dv-share-targets-list">
               {[
                 ...getRafidSections(activeOfficeEntry.payload),
-                ...DEFAULT_STICKY_SECTIONS.filter(
-                  (p) =>
-                    !p.isInternal &&
-                    !activeOfficeEntry.payload.sections.some((s) => s.id === p.id),
-                ).map((p) => ({ id: p.id, label: p.label })),
+                ...stickySectionLabels
+                  .filter((p) => !activeOfficeEntry.payload.sections.some((s) => s.id === p.id))
+                  .map((p) => ({ id: p.id, label: p.label })),
               ].map((sec) => {
                 const checked = shareTargetIds.includes(sec.id)
                 return (
@@ -1697,6 +1729,20 @@ export function DailyFollowUpPage({
           </div>
         </div>
       )}
+
+      {/* Modal 3: Manage Sticky-Tag Section Labels */}
+      <LabelManagerModal
+        open={labelManagerOpen}
+        title="إدارة تسميات أقسام المتابعة اليومية"
+        protectedNote='يبقى وسم "⚠️ عيوب المقاول (داخلي)" محميًا تلقائيًا بمساره الخاص ولا يتأثر بالتعديل أو الحذف.'
+        items={stickySectionLabels}
+        saving={savingSectionLabels}
+        onClose={() => setLabelManagerOpen(false)}
+        onAdd={addStickySectionLabel}
+        onRename={renameStickySectionLabel}
+        onDelete={deleteStickySectionLabel}
+        onReset={resetStickySectionLabels}
+      />
 
       {/* Lightbox Modal */}
       {lightbox && (

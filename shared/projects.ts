@@ -31,4 +31,4 @@ export interface ProjectRecord {
   canManage: boolean
   metrics?: ProjectMetrics
 }
-export interface FileChoice { id: string; name: string; ownerId: string; ownerName: string }
+export interface FileChoice { id: string; name: string; ownerId: string; ownerName: string; location?: string | null }

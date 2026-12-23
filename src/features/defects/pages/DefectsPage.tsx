@@ -316,13 +316,22 @@ export function DefectsPage({
                     />
                   </div>
                   <div className="field-group">
-                    <label htmlFor={`res-photo-${defect.key}`}>صورة «بعد الإصلاح» (اختياري)</label>
-                    <input
-                      id={`res-photo-${defect.key}`}
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      onChange={(e) => setAfterFile(e.target.files?.[0] ?? null)}
-                    />
+                    <span className="field-label">صورة «بعد الإصلاح» (اختياري)</span>
+                    <div className="button-row" style={{ alignItems: 'center' }}>
+                      <label htmlFor={`res-photo-${defect.key}`} className="button-secondary compact-btn" style={{ cursor: 'pointer' }}>
+                        <span>📷 اختيار صورة «بعد الإصلاح»</span>
+                      </label>
+                      <input
+                        id={`res-photo-${defect.key}`}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        className="sr-only"
+                        onChange={(e) => setAfterFile(e.target.files?.[0] ?? null)}
+                      />
+                      {afterFile && (
+                        <span className="muted-line">{afterFile.name}</span>
+                      )}
+                    </div>
                   </div>
                   <div className="button-row">
                     <button

@@ -435,7 +435,10 @@ export function NotebookPage({
               type="file"
               accept="image/*"
               capture="environment"
-              className="ws-sr-input"
+              className="hidden"
+              style={{ display: 'none' }}
+              aria-hidden="true"
+              tabIndex={-1}
               onChange={(e) => void handleComposerPick(e, true)}
             />
             <input
@@ -443,14 +446,20 @@ export function NotebookPage({
               type="file"
               accept="image/*"
               multiple
-              className="ws-sr-input"
+              className="hidden"
+              style={{ display: 'none' }}
+              aria-hidden="true"
+              tabIndex={-1}
               onChange={(e) => void handleComposerPick(e, true)}
             />
             <input
               ref={composerFileRef}
               type="file"
               accept={ACCEPT_REFERENCE_FILES}
-              className="ws-sr-input"
+              className="hidden"
+              style={{ display: 'none' }}
+              aria-hidden="true"
+              tabIndex={-1}
               onChange={(e) => void handleComposerPick(e, false)}
             />
 
@@ -683,7 +692,10 @@ export function NotebookPage({
                           type="file"
                           accept="image/*"
                           capture="environment"
-                          className="ws-sr-input"
+                          className="hidden"
+                          style={{ display: 'none' }}
+                          aria-hidden="true"
+                          tabIndex={-1}
                           disabled={uploadingNoteId === note.id}
                           onChange={(e) => void handleAttachToExisting(note.id, e, true)}
                         />
@@ -694,7 +706,10 @@ export function NotebookPage({
                           type="file"
                           accept="image/*"
                           multiple
-                          className="ws-sr-input"
+                          className="hidden"
+                          style={{ display: 'none' }}
+                          aria-hidden="true"
+                          tabIndex={-1}
                           disabled={uploadingNoteId === note.id}
                           onChange={(e) => void handleAttachToExisting(note.id, e, true)}
                         />
@@ -704,7 +719,10 @@ export function NotebookPage({
                         <input
                           type="file"
                           accept={ACCEPT_REFERENCE_FILES}
-                          className="ws-sr-input"
+                          className="hidden"
+                          style={{ display: 'none' }}
+                          aria-hidden="true"
+                          tabIndex={-1}
                           disabled={uploadingNoteId === note.id}
                           onChange={(e) => void handleAttachToExisting(note.id, e, false)}
                         />

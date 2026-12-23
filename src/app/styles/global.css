@@ -8,6 +8,7 @@
 @import './ux-overhaul.css';
 @import './ux-round2.css';
 @import './workspace.css';
+@import './labelManager.css';
 
 @font-face {
   font-family: 'IBM Plex Sans Arabic';
@@ -172,3 +173,20 @@ main:focus { outline: none; }
 .error-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-block-end: 16px; padding: 14px 16px; border-radius: 12px; border: 1px solid #e2a495; background: #fff3f0; }
 .edit-action { margin-block-start: 20px; }
 [role="alert"] { color: #8c2814; font-weight: 600; }
+
+.hidden { display: none !important; }
+.sr-only {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  clip-path: inset(50%) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}

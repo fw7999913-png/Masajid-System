@@ -38,6 +38,50 @@ export function getIssueDisciplineLabel(code: IssueDiscipline): string {
   return ISSUE_DISCIPLINES.find((d) => d.code === code)?.label ?? 'عام'
 }
 
+const BUILTIN_DISCIPLINE_CODES = new Set<string>(ISSUE_DISCIPLINES.map((d) => d.code))
+const LESSON_CUSTOM_CATEGORY_RE = /\n?\[\[masajid-cat:([a-zA-Z0-9_-]{1,64})\|([^\]]{1,60})\]\]\s*$/
+
+export function isBuiltinIssueDiscipline(code: string): code is IssueDiscipline {
+  return BUILTIN_DISCIPLINE_CODES.has(code)
+}
+
+export function encodeLessonCustomCategory(
+  preventionTip: string,
+  categoryId?: string | null,
+  categoryLabel?: string | null,
+): string {
+  const cleanTip = preventionTip.replace(LESSON_CUSTOM_CATEGORY_RE, '').trimEnd()
+  const cid = (categoryId ?? '').trim()
+  const clabel = (categoryLabel ?? '').replace(/[\]|[\r\n]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60)
+  if (!cid || isBuiltinIssueDiscipline(cid) || !/^[a-zA-Z0-9_-]{1,64}$/.test(cid) || !clabel) {
+    return cleanTip
+  }
+  const suffix = `\n[[masajid-cat:${cid}|${clabel}]]`
+  if (cleanTip.length + suffix.length > 5000) {
+    return cleanTip.slice(0, 5000 - suffix.length) + suffix
+  }
+  return cleanTip + suffix
+}
+
+export function decodeLessonCustomCategory(
+  rawPreventionTip: string,
+  fallbackDiscipline: IssueDiscipline,
+): { preventionTip: string; categoryId: string; categoryLabel: string } {
+  const match = rawPreventionTip.match(LESSON_CUSTOM_CATEGORY_RE)
+  if (match?.[1] && match[2]) {
+    return {
+      preventionTip: rawPreventionTip.slice(0, match.index).trimEnd(),
+      categoryId: match[1],
+      categoryLabel: match[2].trim(),
+    }
+  }
+  return {
+    preventionTip: rawPreventionTip,
+    categoryId: fallbackDiscipline,
+    categoryLabel: getIssueDisciplineLabel(fallbackDiscipline),
+  }
+}
+
 export type AllowedDocumentMediaType =
   | 'image/jpeg'
   | 'image/png'
@@ -144,6 +188,10 @@ export interface LessonLearnedRecord {
   sourceMosqueName: string
   sourceIssueId: string | null
   discipline: IssueDiscipline
+  /** Stable category identifier (built-in discipline code or custom_... id) */
+  categoryId?: string
+  /** Stored fallback label for historical custom categories */
+  categoryLabel?: string
   title: string
   mistakeSummary: string
   preventionTip: string

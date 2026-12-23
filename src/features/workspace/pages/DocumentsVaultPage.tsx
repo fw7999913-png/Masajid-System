@@ -381,7 +381,10 @@ export function DocumentsVaultPage({
               ref={fileInputRef}
               type="file"
               accept={ACCEPT_REFERENCE_FILES}
-              className="ws-sr-input"
+              className="hidden"
+              style={{ display: 'none' }}
+              aria-hidden="true"
+              tabIndex={-1}
               onChange={(e) => void handleFilePick(e, false)}
             />
             <input
@@ -389,7 +392,10 @@ export function DocumentsVaultPage({
               type="file"
               accept="image/*"
               capture="environment"
-              className="ws-sr-input"
+              className="hidden"
+              style={{ display: 'none' }}
+              aria-hidden="true"
+              tabIndex={-1}
               onChange={(e) => void handleFilePick(e, true)}
             />
             <button type="button" className="ws-media-btn" onClick={() => fileInputRef.current?.click()}>

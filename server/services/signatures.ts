@@ -2,6 +2,11 @@
 // All data access executes under PostgreSQL RLS with StorageAdapter opaque keys and zero hard DELETE.
 import type { Pool } from 'pg'
 import type { AllowedImageMediaType } from '../../shared/field.ts'
+import {
+  sanitizeCustomLabelsPreferences,
+  sanitizeLabelList,
+  type CustomLabelsPreferences,
+} from '../../shared/labels.ts'
 import type {
   FormSignatureRecord,
   SavedSignatureRecord,
@@ -46,6 +51,11 @@ function optionalText(value: unknown, field: string, max: number): string {
   return trimmed
 }
 
+function userLabelsKey(userId: string): string {
+  const uid = uuid(userId, 'userId').toLowerCase()
+  return `${uid.slice(0, 2)}/${uid}.json`
+}
+
 export class SignaturesService {
   private readonly pool: Pool
   private readonly storage: StorageAdapter
@@ -55,8 +65,24 @@ export class SignaturesService {
     this.storage = storage
   }
 
+  private async readCustomLabels(userId: string): Promise<CustomLabelsPreferences> {
+    try {
+      const buf = await this.storage.get(userLabelsKey(userId))
+      if (!buf) return {}
+      const parsed: unknown = JSON.parse(buf.toString('utf8'))
+      return sanitizeCustomLabelsPreferences(parsed)
+    } catch {
+      return {}
+    }
+  }
+
+  private async writeCustomLabels(userId: string, labels: CustomLabelsPreferences): Promise<void> {
+    const encoded = Buffer.from(JSON.stringify(labels), 'utf8')
+    await this.storage.put(userLabelsKey(userId), encoded)
+  }
+
   async getPreferences(session: TrustedSession): Promise<UserPreferencesRecord> {
-    return withActor(this.pool, session, async (db) => {
+    const dbPref = await withActor(this.pool, session, async (db) => {
       const res = await db.query<{ watermarkEnabled: boolean; updatedAt: Date | string }>(
         'SELECT watermark_enabled AS "watermarkEnabled", updated_at AS "updatedAt" FROM app.user_preferences WHERE user_id = internal.actor()',
       )
@@ -66,26 +92,81 @@ export class SignaturesService {
         updatedAt: row ? toIso(row.updatedAt) : null,
       }
     })
+    const customLabels = await this.readCustomLabels(session.userId)
+    return {
+      ...dbPref,
+      customLabels,
+    }
   }
 
   async updatePreferences(session: TrustedSession, input: unknown): Promise<UserPreferencesRecord> {
-    const data = inputObject(input, ['watermarkEnabled'])
-    if (typeof data.watermarkEnabled !== 'boolean') {
+    const data = inputObject(input, ['watermarkEnabled', 'customLabels'])
+    const hasWatermark = data.watermarkEnabled !== undefined
+    const hasLabels = data.customLabels !== undefined
+    if (!hasWatermark && !hasLabels) {
+      throw new ValidationError('At least one preference field is required')
+    }
+    if (hasWatermark && typeof data.watermarkEnabled !== 'boolean') {
       throw new ValidationError('watermarkEnabled: expected boolean')
     }
-    return withActor(this.pool, session, async (db) => {
+
+    let nextLabels: CustomLabelsPreferences | undefined
+    if (hasLabels) {
+      if (data.customLabels === null || typeof data.customLabels !== 'object' || Array.isArray(data.customLabels)) {
+        throw new ValidationError('customLabels: expected object')
+      }
+      const patch = data.customLabels as Record<string, unknown>
+      const allowedScopes = new Set(['projectTypes', 'dailySections', 'lessonCategories'])
+      for (const key of Object.keys(patch)) {
+        if (!allowedScopes.has(key)) throw new ValidationError(`customLabels.${key}: unknown scope`)
+      }
+      const current = await this.readCustomLabels(session.userId)
+      const merged: CustomLabelsPreferences = { ...current }
+      for (const scope of ['projectTypes', 'dailySections', 'lessonCategories'] as const) {
+        if (!(scope in patch)) continue
+        const rawVal = patch[scope]
+        if (rawVal === null) {
+          delete merged[scope]
+        } else {
+          const cleaned = sanitizeLabelList(rawVal, scope)
+          if (!cleaned) throw new ValidationError(`customLabels.${scope}: expected non-empty valid label array`)
+          merged[scope] = cleaned
+        }
+      }
+      await this.writeCustomLabels(session.userId, merged)
+      nextLabels = merged
+    }
+
+    const dbPref = await withActor(this.pool, session, async (db) => {
+      if (hasWatermark) {
+        const res = await db.query<{ watermarkEnabled: boolean; updatedAt: Date | string }>(
+          `INSERT INTO app.user_preferences(user_id, watermark_enabled)
+           VALUES(internal.actor(), $1)
+           ON CONFLICT (user_id) DO UPDATE SET watermark_enabled = EXCLUDED.watermark_enabled
+           RETURNING watermark_enabled AS "watermarkEnabled", updated_at AS "updatedAt"`,
+          [data.watermarkEnabled],
+        )
+        return {
+          watermarkEnabled: res.rows[0]!.watermarkEnabled,
+          updatedAt: toIso(res.rows[0]!.updatedAt),
+        }
+      }
       const res = await db.query<{ watermarkEnabled: boolean; updatedAt: Date | string }>(
         `INSERT INTO app.user_preferences(user_id, watermark_enabled)
-         VALUES(internal.actor(), $1)
-         ON CONFLICT (user_id) DO UPDATE SET watermark_enabled = EXCLUDED.watermark_enabled
+         VALUES(internal.actor(), true)
+         ON CONFLICT (user_id) DO UPDATE SET watermark_enabled = app.user_preferences.watermark_enabled
          RETURNING watermark_enabled AS "watermarkEnabled", updated_at AS "updatedAt"`,
-        [data.watermarkEnabled],
       )
       return {
         watermarkEnabled: res.rows[0]!.watermarkEnabled,
         updatedAt: toIso(res.rows[0]!.updatedAt),
       }
     })
+
+    return {
+      ...dbPref,
+      customLabels: nextLabels ?? (await this.readCustomLabels(session.userId)),
+    }
   }
 
   async getSavedSignature(session: TrustedSession): Promise<SavedSignatureRecord | null> {

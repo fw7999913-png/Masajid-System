@@ -21,7 +21,12 @@ import type {
   ProjectIssueRecord,
   ProjectWorkspaceSummary,
 } from '../../shared/workspace.ts'
-import { isImageMediaType } from '../../shared/workspace.ts'
+import {
+  decodeLessonCustomCategory,
+  encodeLessonCustomCategory,
+  isBuiltinIssueDiscipline,
+  isImageMediaType,
+} from '../../shared/workspace.ts'
 import { inputObject, uuid, ValidationError } from '../contracts/validation.ts'
 import { withActor, type TrustedSession } from '../data/session.ts'
 import { ForbiddenError, requirePermission } from '../domain/authorization.ts'
@@ -1326,22 +1331,27 @@ export class WorkspaceService {
          WHERE l.archived_at IS NULL
          ORDER BY l.updated_at DESC, l.created_at DESC`,
       )
-      return res.rows.map((r) => ({
-        id: r.id,
-        sourceProjectId: r.sourceProjectId,
-        sourceProjectName: r.sourceProjectName,
-        sourceMosqueName: r.sourceMosqueName,
-        sourceIssueId: r.sourceIssueId,
-        discipline: r.discipline,
-        title: r.title,
-        mistakeSummary: r.mistakeSummary,
-        preventionTip: r.preventionTip,
-        createdBy: r.createdBy,
-        createdByName: r.createdByName,
-        createdAt: toIso(r.createdAt),
-        updatedAt: toIso(r.updatedAt),
-        canEdit: r.canEdit,
-      }))
+      return res.rows.map((r) => {
+        const decoded = decodeLessonCustomCategory(r.preventionTip, r.discipline)
+        return {
+          id: r.id,
+          sourceProjectId: r.sourceProjectId,
+          sourceProjectName: r.sourceProjectName,
+          sourceMosqueName: r.sourceMosqueName,
+          sourceIssueId: r.sourceIssueId,
+          discipline: r.discipline,
+          categoryId: decoded.categoryId,
+          categoryLabel: decoded.categoryLabel,
+          title: r.title,
+          mistakeSummary: r.mistakeSummary,
+          preventionTip: decoded.preventionTip,
+          createdBy: r.createdBy,
+          createdByName: r.createdByName,
+          createdAt: toIso(r.createdAt),
+          updatedAt: toIso(r.updatedAt),
+          canEdit: r.canEdit,
+        }
+      })
     })
   }
 
@@ -1352,14 +1362,24 @@ export class WorkspaceService {
       'sourceMosqueName',
       'sourceIssueId',
       'discipline',
+      'categoryId',
+      'categoryLabel',
       'title',
       'mistakeSummary',
       'preventionTip',
     ])
-    const discipline = parseDiscipline(input.discipline)
+    const rawCatId = optionalText(input.categoryId, 'categoryId', 64)
+    const rawCatLabel = optionalText(input.categoryLabel, 'categoryLabel', 60)
+    const discipline: IssueDiscipline =
+      rawCatId && isBuiltinIssueDiscipline(rawCatId)
+        ? rawCatId
+        : rawCatId
+          ? 'general'
+          : parseDiscipline(input.discipline)
     const title = requiredText(input.title, 'title', 240)
     const mistakeSummary = requiredText(input.mistakeSummary, 'mistakeSummary', 5000)
-    const preventionTip = requiredText(input.preventionTip, 'preventionTip', 5000)
+    const rawPrevention = requiredText(input.preventionTip, 'preventionTip', 5000)
+    const storedPrevention = encodeLessonCustomCategory(rawPrevention, rawCatId || discipline, rawCatLabel)
     const sourceProjectId = typeof input.sourceProjectId === 'string' && input.sourceProjectId.trim()
       ? uuid(input.sourceProjectId, 'sourceProjectId')
       : null
@@ -1449,10 +1469,11 @@ export class WorkspaceService {
           discipline,
           title,
           mistakeSummary,
-          preventionTip,
+          storedPrevention,
         ],
       )
       const r = res.rows[0]!
+      const decoded = decodeLessonCustomCategory(r.preventionTip, r.discipline)
       return {
         id: r.id,
         sourceProjectId: r.sourceProjectId,
@@ -1460,9 +1481,11 @@ export class WorkspaceService {
         sourceMosqueName: r.sourceMosqueName,
         sourceIssueId: r.sourceIssueId,
         discipline: r.discipline,
+        categoryId: decoded.categoryId,
+        categoryLabel: decoded.categoryLabel,
         title: r.title,
         mistakeSummary: r.mistakeSummary,
-        preventionTip: r.preventionTip,
+        preventionTip: decoded.preventionTip,
         createdBy: r.createdBy,
         createdByName: r.createdByName,
         createdAt: toIso(r.createdAt),
@@ -1478,7 +1501,7 @@ export class WorkspaceService {
     rawInput: unknown,
   ): Promise<LessonLearnedRecord> {
     const lid = uuid(lessonId, 'lessonId')
-    const input = inputObject(rawInput, ['discipline', 'title', 'mistakeSummary', 'preventionTip'])
+    const input = inputObject(rawInput, ['discipline', 'categoryId', 'categoryLabel', 'title', 'mistakeSummary', 'preventionTip'])
 
     return withActor(this.pool, session, async (db) => {
       const existing = await db.query<{
@@ -1498,14 +1521,31 @@ export class WorkspaceService {
       if (!cur) throw new NotFoundError('Lesson learned not found')
       requirePermission(cur.canEdit)
 
-      const nextDiscipline = input.discipline !== undefined ? parseDiscipline(input.discipline) : cur.discipline
+      const prevDecoded = decodeLessonCustomCategory(cur.preventionTip, cur.discipline)
+      const hasCategoryPatch = input.categoryId !== undefined
+      const rawCatId = hasCategoryPatch ? optionalText(input.categoryId, 'categoryId', 64) : prevDecoded.categoryId
+      const rawCatLabel = input.categoryLabel !== undefined
+        ? optionalText(input.categoryLabel, 'categoryLabel', 60)
+        : prevDecoded.categoryLabel
+
+      const nextDiscipline: IssueDiscipline = hasCategoryPatch
+        ? (rawCatId && isBuiltinIssueDiscipline(rawCatId) ? rawCatId : 'general')
+        : input.discipline !== undefined
+          ? parseDiscipline(input.discipline)
+          : cur.discipline
       const nextTitle = input.title !== undefined ? requiredText(input.title, 'title', 240) : cur.title
       const nextMistake = input.mistakeSummary !== undefined
         ? requiredText(input.mistakeSummary, 'mistakeSummary', 5000)
         : cur.mistakeSummary
-      const nextPrevention = input.preventionTip !== undefined
+      const nextPlainPrevention = input.preventionTip !== undefined
         ? requiredText(input.preventionTip, 'preventionTip', 5000)
-        : cur.preventionTip
+        : prevDecoded.preventionTip
+      const effectiveCatId = hasCategoryPatch
+        ? rawCatId
+        : input.discipline !== undefined
+          ? nextDiscipline
+          : prevDecoded.categoryId
+      const storedPrevention = encodeLessonCustomCategory(nextPlainPrevention, effectiveCatId, rawCatLabel)
 
       const res = await db.query<{
         id: string
@@ -1533,9 +1573,10 @@ export class WorkspaceService {
                    prevention_tip AS "preventionTip",
                    created_by AS "createdBy", created_by_name AS "createdByName",
                    created_at AS "createdAt", updated_at AS "updatedAt"`,
-        [lid, nextDiscipline, nextTitle, nextMistake, nextPrevention],
+        [lid, nextDiscipline, nextTitle, nextMistake, storedPrevention],
       )
       const r = res.rows[0]!
+      const decoded = decodeLessonCustomCategory(r.preventionTip, r.discipline)
       return {
         id: r.id,
         sourceProjectId: r.sourceProjectId,
@@ -1543,9 +1584,11 @@ export class WorkspaceService {
         sourceMosqueName: r.sourceMosqueName,
         sourceIssueId: r.sourceIssueId,
         discipline: r.discipline,
+        categoryId: decoded.categoryId,
+        categoryLabel: decoded.categoryLabel,
         title: r.title,
         mistakeSummary: r.mistakeSummary,
-        preventionTip: r.preventionTip,
+        preventionTip: decoded.preventionTip,
         createdBy: r.createdBy,
         createdByName: r.createdByName,
         createdAt: toIso(r.createdAt),

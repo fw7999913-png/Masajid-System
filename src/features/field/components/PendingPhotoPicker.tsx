@@ -46,7 +46,10 @@ export function PendingPhotoPicker({
       <input
         ref={cameraRef}
         id={`${baseId}-camera`}
-        className="visually-hidden"
+        className="hidden"
+        style={{ display: 'none' }}
+        aria-hidden="true"
+        tabIndex={-1}
         type="file"
         accept="image/jpeg,image/png,image/webp"
         capture="environment"
@@ -61,7 +64,10 @@ export function PendingPhotoPicker({
       <input
         ref={galleryRef}
         id={`${baseId}-gallery`}
-        className="visually-hidden"
+        className="hidden"
+        style={{ display: 'none' }}
+        aria-hidden="true"
+        tabIndex={-1}
         type="file"
         accept="image/jpeg,image/png,image/webp"
         multiple

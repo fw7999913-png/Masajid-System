@@ -483,14 +483,20 @@ export function ProjectIssuesPage({
               type="file"
               accept="image/*"
               capture="environment"
-              className="ws-sr-input"
+              className="hidden"
+              style={{ display: 'none' }}
+              aria-hidden="true"
+              tabIndex={-1}
               onChange={(e) => void handlePickPhoto(e)}
             />
             <input
               ref={galleryRef}
               type="file"
               accept="image/*"
-              className="ws-sr-input"
+              className="hidden"
+              style={{ display: 'none' }}
+              aria-hidden="true"
+              tabIndex={-1}
               onChange={(e) => void handlePickPhoto(e)}
             />
             <button type="button" className="ws-media-btn" onClick={() => cameraRef.current?.click()}>

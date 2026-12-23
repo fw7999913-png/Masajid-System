@@ -604,6 +604,8 @@ export function demoCreateLesson(input: {
   sourceMosqueName: string
   sourceIssueId: string | null
   discipline: IssueDiscipline
+  categoryId?: string
+  categoryLabel?: string
   title: string
   mistakeSummary: string
   preventionTip: string
@@ -613,6 +615,8 @@ export function demoCreateLesson(input: {
   const lesson: LessonLearnedRecord = {
     id: uid('demo-lesson'),
     ...input,
+    categoryId: input.categoryId ?? input.discipline,
+    categoryLabel: input.categoryLabel,
     title: input.title.trim(),
     mistakeSummary: input.mistakeSummary.trim(),
     preventionTip: input.preventionTip.trim(),
@@ -631,7 +635,14 @@ export function demoCreateLesson(input: {
 
 export function demoUpdateLesson(
   lessonId: string,
-  patch: { discipline?: IssueDiscipline; title?: string; mistakeSummary?: string; preventionTip?: string },
+  patch: {
+    discipline?: IssueDiscipline
+    categoryId?: string
+    categoryLabel?: string
+    title?: string
+    mistakeSummary?: string
+    preventionTip?: string
+  },
 ): void {
   const st = readState()
   const lessons = st.lessons.map((l) =>
@@ -639,6 +650,8 @@ export function demoUpdateLesson(
       ? {
           ...l,
           discipline: patch.discipline ?? l.discipline,
+          categoryId: patch.categoryId !== undefined ? patch.categoryId : l.categoryId,
+          categoryLabel: patch.categoryLabel !== undefined ? patch.categoryLabel : l.categoryLabel,
           title: patch.title !== undefined ? patch.title.trim() : l.title,
           mistakeSummary: patch.mistakeSummary !== undefined ? patch.mistakeSummary.trim() : l.mistakeSummary,
           preventionTip: patch.preventionTip !== undefined ? patch.preventionTip.trim() : l.preventionTip,

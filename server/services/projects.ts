@@ -33,7 +33,11 @@ export class ProjectService {
   async fileChoices(session: TrustedSession) {
     return withActor(this.pool, session, async db => {
       requirePermission((await db.query("SELECT internal.has_role('supervisor') AS allowed")).rows[0].allowed)
-      return (await db.query<FileChoice>('SELECT * FROM app.project_file_choices()')).rows
+      return (await db.query<FileChoice>(
+        `SELECT c.id, c.name, c."ownerId", c."ownerName", mf.location
+         FROM app.project_file_choices() c
+         LEFT JOIN app.mosque_files mf ON mf.id = c.id`,
+      )).rows
     })
   }
 
@@ -52,14 +56,51 @@ export class ProjectService {
   }
 
   async create(session: TrustedSession, input: unknown): Promise<string> {
-    const data = inputObject(input, ['name','kind','mosqueIds','managerIds'])
+    const data = inputObject(input, ['name', 'kind', 'mosqueIds', 'managerIds', 'newMosque'])
     const name = text(data.name, 'name', 200)
     if (data.kind !== 'independent' && data.kind !== 'shared') throw new ValidationError('Invalid project kind')
-    const mosqueIds = ids(data.mosqueIds, 'mosqueIds'), managerIds = ids(data.managerIds, 'managerIds')
+    const managerIds = ids(data.managerIds, 'managerIds')
+
+    let newMosqueSpec: { name: string; location: string | null } | null = null
+    if (data.newMosque !== undefined) {
+      const nm = inputObject(data.newMosque, ['name', 'location'])
+      const mosqueName = text(nm.name, 'newMosque.name', 200)
+      const mosqueLocation =
+        nm.location === undefined || nm.location === null || (typeof nm.location === 'string' && !nm.location.trim())
+          ? null
+          : text(nm.location, 'newMosque.location', 200)
+      newMosqueSpec = { name: mosqueName, location: mosqueLocation }
+    }
+
+    const baseMosqueIds =
+      newMosqueSpec && (data.mosqueIds === undefined || (Array.isArray(data.mosqueIds) && data.mosqueIds.length === 0))
+        ? []
+        : ids(data.mosqueIds, 'mosqueIds')
+
     return withActor(this.pool, session, async (db) => {
-      const role = await db.query<{allowed:boolean}>("SELECT internal.has_role('supervisor') AS allowed")
+      const role = await db.query<{ allowed: boolean }>("SELECT internal.has_role('supervisor') AS allowed")
       requirePermission(role.rows[0]?.allowed === true)
-      const result = await db.query<{id:string}>('SELECT app.create_project($1,$2,$3,$4) AS id',[name,data.kind,mosqueIds,managerIds])
+
+      let mosqueIds = baseMosqueIds
+      if (newMosqueSpec) {
+        const ws = await db.query<{ id: string }>(
+          'SELECT id FROM app.workspaces WHERE owner_id = internal.actor() LIMIT 1',
+        )
+        const workspaceId = ws.rows[0]?.id
+        if (!workspaceId) throw new ValidationError('Supervisor workspace not found')
+        const createdMosque = await db.query<{ id: string }>(
+          'INSERT INTO app.mosque_files(workspace_id, name, location) VALUES($1, $2, $3) RETURNING id',
+          [workspaceId, newMosqueSpec.name, newMosqueSpec.location],
+        )
+        mosqueIds = [createdMosque.rows[0]!.id, ...baseMosqueIds]
+      }
+
+      const result = await db.query<{ id: string }>('SELECT app.create_project($1,$2,$3,$4) AS id', [
+        name,
+        data.kind,
+        mosqueIds,
+        managerIds,
+      ])
       return result.rows[0]!.id
     })
   }

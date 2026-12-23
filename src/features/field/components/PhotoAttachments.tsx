@@ -1,9 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { AttachmentRecord, PhotoRole } from '../../../../shared/field'
 import { BurstCameraModal } from '../../../shared/components/BurstCameraModal'
+import { ConfirmDeleteModal } from '../../../shared/components/ConfirmDeleteModal'
 import { Icon } from '../../../shared/components/Icon'
-import { api, errorMessage, uploadAttachmentFile } from '../../../shared/lib/api'
+import { errorMessage, uploadAttachmentFile } from '../../../shared/lib/api'
 import { formatSaudiDateTime } from '../../../shared/lib/formatDateTime'
+import { softDeleteEntity } from '../../../shared/lib/trashClient'
 import { createRequestId } from '../domain/observationStatus'
 import { PhotoAnnotatorModal } from './PhotoAnnotatorModal'
 
@@ -53,6 +55,8 @@ export function PhotoAttachments({
   const [replaceTargetId, setReplaceTargetId] = useState<string | null>(null)
   const [modalError, setModalError] = useState('')
   const [busyAction, setBusyAction] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<AttachmentRecord | null>(null)
+  const [deleteError, setDeleteError] = useState('')
 
   useEffect(() => {
     if (!preview) return
@@ -135,15 +139,18 @@ export function PhotoAttachments({
     }
   }
 
-  async function archivePhoto(attachment: AttachmentRecord) {
+  async function handleConfirmDeletePhoto() {
+    if (!deleteTarget) return
     setBusyAction(true)
+    setDeleteError('')
     setModalError('')
     try {
-      await api(`projects/${encodeURIComponent(projectId)}/attachments/${encodeURIComponent(attachment.id)}/archive`, 'POST', {})
+      await softDeleteEntity('attachment', deleteTarget.id)
+      setDeleteTarget(null)
       setPreview(null)
       onChanged()
     } catch (err) {
-      setModalError(errorMessage(err))
+      setDeleteError(errorMessage(err))
     } finally {
       setBusyAction(false)
     }
@@ -318,42 +325,47 @@ export function PhotoAttachments({
               {preview.caption && <span>الوصف: {preview.caption}</span>}
             </div>
             {modalError && <p role="alert">{modalError}</p>}
-            {preview.canEdit && (
-              <div className="form-actions">
-                <button
-                  type="button"
-                  className="button-link compact-btn"
-                  disabled={busyAction}
-                  onClick={() => {
-                    const target = preview
-                    setPreview(null)
-                    setAnnotating(target)
-                  }}
-                >
-                  <Icon name="pen" />
-                  <span>تأشير</span>
-                </button>
-                <button
-                  type="button"
-                  className="button-secondary"
-                  disabled={busyAction}
-                  onClick={() => {
-                    setReplaceTargetId(preview.id)
-                    replaceRef.current?.click()
-                  }}
-                >
-                  استبدال الصورة
-                </button>
-                <button
-                  type="button"
-                  className="button-danger"
-                  disabled={busyAction}
-                  onClick={() => void archivePhoto(preview)}
-                >
-                  {busyAction ? 'جارٍ الإزالة…' : 'إزالة الصورة (أرشفة)'}
-                </button>
-              </div>
-            )}
+            <div className="form-actions">
+              {preview.canEdit && (
+                <>
+                  <button
+                    type="button"
+                    className="button-link compact-btn"
+                    disabled={busyAction}
+                    onClick={() => {
+                      const target = preview
+                      setPreview(null)
+                      setAnnotating(target)
+                    }}
+                  >
+                    <Icon name="pen" />
+                    <span>تأشير</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="button-secondary"
+                    disabled={busyAction}
+                    onClick={() => {
+                      setReplaceTargetId(preview.id)
+                      replaceRef.current?.click()
+                    }}
+                  >
+                    استبدال الصورة
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                className="button-danger"
+                disabled={busyAction}
+                onClick={() => {
+                  setDeleteError('')
+                  setDeleteTarget(preview)
+                }}
+              >
+                🗑️ حذف الصورة
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -373,6 +385,20 @@ export function PhotoAttachments({
         onConfirm={(files) => handleSelectedFiles(files)}
         onClose={() => setBurstCameraOpen(false)}
         onFallbackCapture={() => cameraRef.current?.click()}
+      />
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteTarget)}
+        itemName={deleteTarget?.originalFilename || 'صورة مرفقة'}
+        itemContext={deleteTarget ? `${label} · ${formatSaudiDateTime(deleteTarget.createdAt)}` : ''}
+        thumbnailUrl={deleteTarget ? `/api/attachments/${encodeURIComponent(deleteTarget.id)}/content` : undefined}
+        requireCheckbox={false}
+        busy={busyAction}
+        error={deleteError}
+        onConfirm={() => handleConfirmDeletePhoto()}
+        onCancel={() => {
+          if (!busyAction) setDeleteTarget(null)
+        }}
       />
     </div>
   )

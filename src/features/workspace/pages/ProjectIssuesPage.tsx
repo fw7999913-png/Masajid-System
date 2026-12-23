@@ -15,10 +15,12 @@ import {
 } from '../../../../shared/workspace'
 import { compressFormImage } from '../../forms/lib/compressImage'
 import { BurstCameraModal } from '../../../shared/components/BurstCameraModal'
+import { ConfirmDeleteModal } from '../../../shared/components/ConfirmDeleteModal'
 import { Icon } from '../../../shared/components/Icon'
 import { api, errorMessage, uploadBinaryEndpoint } from '../../../shared/lib/api'
 import { formatSaudiDateTime } from '../../../shared/lib/formatDateTime'
 import { formatNumber } from '../../../shared/lib/formatNumber'
+import { demoPushTrashItem, softDeleteEntity } from '../../../shared/lib/trashClient'
 import {
   demoArchiveIssue,
   demoCreateIssue,
@@ -68,6 +70,9 @@ export function ProjectIssuesPage({
   const [savingLesson, setSavingLesson] = useState(false)
 
   const [lightbox, setLightbox] = useState<{ url: string; label: string } | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<ProjectIssueRecord | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
 
   const cameraRef = useRef<HTMLInputElement>(null)
   const galleryRef = useRef<HTMLInputElement>(null)
@@ -270,23 +275,33 @@ export function ProjectIssuesPage({
     }
   }
 
-  async function handleArchiveIssue(item: ProjectIssueRecord) {
-    if (typeof window !== 'undefined' && !window.confirm('هل تريد أرشفة هذا السجل وإخفاءه من القائمة؟')) return
+  async function handleConfirmDelete() {
+    if (!deleteTarget) return
+    setDeleting(true)
+    setDeleteError('')
     setError('')
     try {
       if (!connected) {
-        demoArchiveIssue(item.id)
+        demoArchiveIssue(deleteTarget.id)
+        demoPushTrashItem({
+          entityType: 'issue',
+          entityId: deleteTarget.id,
+          title: deleteTarget.title,
+          subtitle: getIssueDisciplineLabel(deleteTarget.discipline),
+          projectId: project.id,
+          projectName: mosqueTitle,
+          snapshot: deleteTarget,
+        })
       } else {
-        await api(
-          `projects/${encodeURIComponent(project.id)}/issues/${encodeURIComponent(item.id)}/archive`,
-          'POST',
-          {},
-        )
+        await softDeleteEntity('issue', deleteTarget.id)
       }
-      setNotice('تمت أرشفة السجل.')
-      await loadIssues()
+      setDeleteTarget(null)
+      setNotice('تم نقل السجل إلى سلة المحذوفات.')
+      loadIssues()
     } catch (err) {
-      setError(errorMessage(err))
+      setDeleteError(errorMessage(err))
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -572,15 +587,18 @@ export function ProjectIssuesPage({
                     )}
                   </div>
 
-                  {item.canEdit && item.sourceType === 'manual' && (
+                  {item.sourceType === 'manual' && (
                     <button
                       type="button"
                       className="ws-icon-btn ws-icon-btn--danger"
-                      onClick={() => void handleArchiveIssue(item)}
-                      aria-label="أرشفة الخطأ"
-                      title="أرشفة"
+                      onClick={() => {
+                        setDeleteError('')
+                        setDeleteTarget(item)
+                      }}
+                      aria-label={`حذف الخطأ ${item.title}`}
+                      title="حذف السجل"
                     >
-                      <Icon name="archive" />
+                      🗑️
                     </button>
                   )}
                 </div>
@@ -804,6 +822,19 @@ export function ProjectIssuesPage({
           </div>
         </div>
       )}
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteTarget)}
+        itemName={deleteTarget?.title ?? ''}
+        itemContext={deleteTarget ? `${getIssueDisciplineLabel(deleteTarget.discipline)} · ${mosqueTitle}` : ''}
+        requireCheckbox={true}
+        busy={deleting}
+        error={deleteError}
+        onConfirm={() => handleConfirmDelete()}
+        onCancel={() => {
+          if (!deleting) setDeleteTarget(null)
+        }}
+      />
     </div>
   )
 }

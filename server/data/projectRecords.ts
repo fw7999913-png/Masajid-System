@@ -96,9 +96,9 @@ export async function projectRecords(db: PoolClient, id: string | null) {
     LEFT JOIN LATERAL (
       SELECT count(*)::int AS visits_count
       FROM app.visits v
-      WHERE v.project_id=p.id
+      WHERE v.project_id=p.id AND v.archived_at IS NULL
     ) vis ON true
-    WHERE ($1::uuid IS NULL OR p.id=$1) ORDER BY p.name,p.id`, [id])
+    WHERE p.archived_at IS NULL AND ($1::uuid IS NULL OR p.id=$1) ORDER BY p.name,p.id`, [id])
 
   return result.rows.map((row) => {
     const completedCodes = new Set(row.completed_template_codes ?? [])

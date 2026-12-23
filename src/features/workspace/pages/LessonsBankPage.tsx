@@ -9,12 +9,14 @@ import {
   type IssueDiscipline,
   type LessonLearnedRecord,
 } from '../../../../shared/workspace'
+import { ConfirmDeleteModal } from '../../../shared/components/ConfirmDeleteModal'
 import { Icon } from '../../../shared/components/Icon'
 import { LabelManagerModal } from '../../../shared/components/LabelManagerModal'
 import { api, errorMessage } from '../../../shared/lib/api'
 import { useCustomLabels } from '../../../shared/lib/customLabels'
 import { formatSaudiDateTime } from '../../../shared/lib/formatDateTime'
 import { formatNumber } from '../../../shared/lib/formatNumber'
+import { demoPushTrashItem, softDeleteEntity } from '../../../shared/lib/trashClient'
 import {
   demoArchiveLesson,
   demoCreateLesson,
@@ -68,6 +70,9 @@ export function LessonsBankPage({ connected }: { connected: boolean }) {
   const [editCategoryFallbackLabel, setEditCategoryFallbackLabel] = useState<string>('')
   const [editMistake, setEditMistake] = useState('')
   const [editPrevention, setEditPrevention] = useState('')
+  const [deleteTarget, setDeleteTarget] = useState<LessonLearnedRecord | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
 
   useEffect(() => {
     document.title = 'بنك الدروس المستفادة | بوابة الجمعية — نظام مساجد'
@@ -238,19 +243,33 @@ export function LessonsBankPage({ connected }: { connected: boolean }) {
     }
   }
 
-  async function handleArchive(lesson: LessonLearnedRecord) {
-    if (typeof window !== 'undefined' && !window.confirm(`هل تريد أرشفة الدرس "${lesson.title}"؟`)) return
+  async function handleConfirmDelete() {
+    if (!deleteTarget) return
+    setDeleting(true)
+    setDeleteError('')
     setError('')
     try {
       if (!connected) {
-        demoArchiveLesson(lesson.id)
+        demoArchiveLesson(deleteTarget.id)
+        demoPushTrashItem({
+          entityType: 'lesson',
+          entityId: deleteTarget.id,
+          title: deleteTarget.title,
+          subtitle: resolveLessonCategoryLabel(deleteTarget),
+          projectId: deleteTarget.sourceProjectId,
+          projectName: deleteTarget.sourceMosqueName || deleteTarget.sourceProjectName,
+          snapshot: deleteTarget,
+        })
       } else {
-        await api(`lessons/${encodeURIComponent(lesson.id)}/archive`, 'POST', {})
+        await softDeleteEntity('lesson', deleteTarget.id)
       }
-      setNotice('تمت أرشفة الدرس.')
+      setDeleteTarget(null)
+      setNotice('تم نقل الدرس إلى سلة المحذوفات.')
       loadLessons()
     } catch (err) {
-      setError(errorMessage(err))
+      setDeleteError(errorMessage(err))
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -448,25 +467,30 @@ export function LessonsBankPage({ connected }: { connected: boolean }) {
                     )}
                   </div>
 
-                  {lesson.canEdit && !isEditing && (
+                  {!isEditing && (
                     <div className="ws-note-icon-actions">
-                      <button
-                        type="button"
-                        className="ws-icon-btn"
-                        onClick={() => startEdit(lesson)}
-                        aria-label="تعديل الدرس"
-                        title="تعديل"
-                      >
-                        <Icon name="pen" />
-                      </button>
+                      {lesson.canEdit && (
+                        <button
+                          type="button"
+                          className="ws-icon-btn"
+                          onClick={() => startEdit(lesson)}
+                          aria-label="تعديل الدرس"
+                          title="تعديل"
+                        >
+                          <Icon name="pen" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="ws-icon-btn ws-icon-btn--danger"
-                        onClick={() => void handleArchive(lesson)}
-                        aria-label="أرشفة الدرس"
-                        title="أرشفة"
+                        onClick={() => {
+                          setDeleteError('')
+                          setDeleteTarget(lesson)
+                        }}
+                        aria-label={`حذف الدرس ${lesson.title}`}
+                        title="حذف الدرس"
                       >
-                        <Icon name="archive" />
+                        🗑️
                       </button>
                     </div>
                   )}
@@ -552,6 +576,19 @@ export function LessonsBankPage({ connected }: { connected: boolean }) {
         onRename={renameCategory}
         onDelete={deleteCategory}
         onReset={resetCategories}
+      />
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteTarget)}
+        itemName={deleteTarget?.title ?? ''}
+        itemContext={deleteTarget ? resolveLessonCategoryLabel(deleteTarget) : ''}
+        requireCheckbox={true}
+        busy={deleting}
+        error={deleteError}
+        onConfirm={() => handleConfirmDelete()}
+        onCancel={() => {
+          if (!deleting) setDeleteTarget(null)
+        }}
       />
     </div>
   )

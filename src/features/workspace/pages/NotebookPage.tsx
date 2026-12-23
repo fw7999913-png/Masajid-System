@@ -15,10 +15,12 @@ import {
 } from '../../../../shared/workspace'
 import { compressFormImage } from '../../forms/lib/compressImage'
 import { BurstCameraModal } from '../../../shared/components/BurstCameraModal'
+import { ConfirmDeleteModal } from '../../../shared/components/ConfirmDeleteModal'
 import { Icon } from '../../../shared/components/Icon'
 import { api, errorMessage, uploadBinaryEndpoint } from '../../../shared/lib/api'
 import { formatSaudiDateTime } from '../../../shared/lib/formatDateTime'
 import { formatNumber } from '../../../shared/lib/formatNumber'
+import { demoPushTrashItem, softDeleteEntity } from '../../../shared/lib/trashClient'
 import {
   demoAddNoteAttachment,
   demoArchiveNote,
@@ -307,21 +309,65 @@ export function NotebookPage({
     }
   }
 
-  async function handleArchiveNote(note: NotebookNoteRecord) {
-    if (typeof window !== 'undefined' && !window.confirm('هل تريد أرشفة هذه الملاحظة وإخفاءها من الكشكول؟')) {
-      return
-    }
+  const [deleteTarget, setDeleteTarget] = useState<{
+    entityType: 'notebook_note' | 'notebook_attachment'
+    id: string
+    noteId?: string
+    title: string
+    context: string
+    thumbnailUrl?: string
+    snapshot?: unknown
+  } | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
+
+  async function handleConfirmDelete() {
+    if (!deleteTarget) return
+    setDeleting(true)
+    setDeleteError('')
     setError('')
     try {
-      if (!connected) {
-        demoArchiveNote(note.id)
+      if (deleteTarget.entityType === 'notebook_note') {
+        if (!connected) {
+          demoArchiveNote(deleteTarget.id)
+          demoPushTrashItem({
+            entityType: 'notebook_note',
+            entityId: deleteTarget.id,
+            title: deleteTarget.title,
+            subtitle: deleteTarget.context,
+            projectId,
+            projectName: mosqueTitle,
+            snapshot: deleteTarget.snapshot,
+          })
+        } else {
+          await softDeleteEntity('notebook_note', deleteTarget.id)
+        }
+        setNotice('تم نقل الملاحظة إلى سلة المحذوفات.')
       } else {
-        await api(`notebook/${encodeURIComponent(note.id)}/archive`, 'POST', {})
+        if (!connected) {
+          if (deleteTarget.noteId) {
+            demoArchiveNoteAttachment(deleteTarget.noteId, deleteTarget.id)
+          }
+          demoPushTrashItem({
+            entityType: 'notebook_attachment',
+            entityId: deleteTarget.id,
+            title: deleteTarget.title,
+            subtitle: deleteTarget.context,
+            projectId,
+            projectName: mosqueTitle,
+            snapshot: deleteTarget.snapshot,
+          })
+        } else {
+          await softDeleteEntity('notebook_attachment', deleteTarget.id)
+        }
+        setNotice('تم نقل المرفق إلى سلة المحذوفات.')
       }
-      setNotice('تمت أرشفة الملاحظة.')
-      await loadNotes()
+      setDeleteTarget(null)
+      loadNotes()
     } catch (err) {
-      setError(errorMessage(err))
+      setDeleteError(errorMessage(err))
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -345,20 +391,6 @@ export function NotebookPage({
       setError(errorMessage(err))
     } finally {
       setUploadingNoteId(null)
-    }
-  }
-
-  async function handleArchiveAttachment(noteId: string, attId: string) {
-    setError('')
-    try {
-      if (!connected) {
-        demoArchiveNoteAttachment(noteId, attId)
-      } else {
-        await api(`notebook/attachments/${encodeURIComponent(attId)}/archive`, 'POST', {})
-      }
-      await loadNotes()
-    } catch (err) {
-      setError(errorMessage(err))
     }
   }
 
@@ -580,34 +612,48 @@ export function NotebookPage({
                     {note.pinned && <span className="ws-pin-badge">📌 مثبّت</span>}
                     {note.title && <h2>{note.title}</h2>}
                   </div>
-                  {note.canEdit && !isEditing && (
+                  {!isEditing && (
                     <div className="ws-note-icon-actions">
-                      <button
-                        type="button"
-                        className={`ws-icon-btn${note.pinned ? ' is-active' : ''}`}
-                        onClick={() => void handleTogglePin(note)}
-                        aria-label={note.pinned ? 'إلغاء التثبيت' : 'تثبيت بالأعلى'}
-                        title={note.pinned ? 'إلغاء التثبيت' : 'تثبيت بالأعلى'}
-                      >
-                        📌
-                      </button>
-                      <button
-                        type="button"
-                        className="ws-icon-btn"
-                        onClick={() => startEdit(note)}
-                        aria-label="تعديل الملاحظة"
-                        title="تعديل"
-                      >
-                        <Icon name="pen" />
-                      </button>
+                      {note.canEdit && (
+                        <>
+                          <button
+                            type="button"
+                            className={`ws-icon-btn${note.pinned ? ' is-active' : ''}`}
+                            onClick={() => void handleTogglePin(note)}
+                            aria-label={note.pinned ? 'إلغاء التثبيت' : 'تثبيت بالأعلى'}
+                            title={note.pinned ? 'إلغاء التثبيت' : 'تثبيت بالأعلى'}
+                          >
+                            📌
+                          </button>
+                          <button
+                            type="button"
+                            className="ws-icon-btn"
+                            onClick={() => startEdit(note)}
+                            aria-label="تعديل الملاحظة"
+                            title="تعديل"
+                          >
+                            <Icon name="pen" />
+                          </button>
+                        </>
+                      )}
                       <button
                         type="button"
                         className="ws-icon-btn ws-icon-btn--danger"
-                        onClick={() => void handleArchiveNote(note)}
-                        aria-label="أرشفة الملاحظة"
-                        title="أرشفة"
+                        onClick={() => {
+                          setDeleteError('')
+                          const label = note.title || (note.body.length > 70 ? `${note.body.slice(0, 70)}…` : note.body) || 'ملاحظة كشكول'
+                          setDeleteTarget({
+                            entityType: 'notebook_note',
+                            id: note.id,
+                            title: label,
+                            context: pageTitle,
+                            snapshot: note,
+                          })
+                        }}
+                        aria-label={`حذف الملاحظة ${note.title || ''}`}
+                        title="حذف الملاحظة"
                       >
-                        <Icon name="archive" />
+                        🗑️
                       </button>
                     </div>
                   )}
@@ -665,17 +711,26 @@ export function NotebookPage({
                               <span className="ws-thumb-placeholder">صورة</span>
                             )}
                           </button>
-                          {note.canEdit && (
-                            <button
-                              type="button"
-                              className="ws-thumb-remove"
-                              onClick={() => void handleArchiveAttachment(note.id, att.id)}
-                              aria-label="أرشفة الصورة"
-                              title="أرشفة الصورة"
-                            >
-                              ×
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            className="ws-thumb-remove"
+                            onClick={() => {
+                              setDeleteError('')
+                              setDeleteTarget({
+                                entityType: 'notebook_attachment',
+                                id: att.id,
+                                noteId: note.id,
+                                title: att.originalFilename ?? 'صورة مرفقة بالكشكول',
+                                context: note.title || pageTitle,
+                                thumbnailUrl: src || undefined,
+                                snapshot: { noteId: note.id, attachment: att },
+                              })
+                            }}
+                            aria-label={`حذف الصورة ${att.originalFilename ?? ''}`}
+                            title="حذف الصورة"
+                          >
+                            ×
+                          </button>
                         </div>
                       )
                     })}
@@ -697,16 +752,25 @@ export function NotebookPage({
                               📎 {att.originalFilename ?? 'ملف مرفق'} ({formatFileSize(att.byteSize)})
                             </span>
                           )}
-                          {note.canEdit && (
-                            <button
-                              type="button"
-                              className="ws-chip-remove"
-                              onClick={() => void handleArchiveAttachment(note.id, att.id)}
-                              aria-label="أرشفة الملف"
-                            >
-                              ×
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            className="ws-chip-remove"
+                            onClick={() => {
+                              setDeleteError('')
+                              setDeleteTarget({
+                                entityType: 'notebook_attachment',
+                                id: att.id,
+                                noteId: note.id,
+                                title: att.originalFilename ?? 'ملف مرفق بالكشكول',
+                                context: note.title || pageTitle,
+                                snapshot: { noteId: note.id, attachment: att },
+                              })
+                            }}
+                            aria-label={`حذف الملف ${att.originalFilename ?? ''}`}
+                            title="حذف الملف"
+                          >
+                            ×
+                          </button>
                         </li>
                       )
                     })}
@@ -827,6 +891,20 @@ export function NotebookPage({
           </div>
         </div>
       )}
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteTarget)}
+        itemName={deleteTarget?.title ?? ''}
+        itemContext={deleteTarget?.context}
+        thumbnailUrl={deleteTarget?.thumbnailUrl}
+        requireCheckbox={false}
+        busy={deleting}
+        error={deleteError}
+        onConfirm={() => handleConfirmDelete()}
+        onCancel={() => {
+          if (!deleting) setDeleteTarget(null)
+        }}
+      />
     </div>
   )
 }

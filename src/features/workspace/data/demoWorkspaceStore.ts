@@ -666,3 +666,37 @@ export function demoArchiveLesson(lessonId: string): void {
   const st = readState()
   writeState({ ...st, lessons: st.lessons.filter((l) => l.id !== lessonId) })
 }
+
+export function demoRestoreFromTrash(entityType: string, snapshot: unknown): void {
+  if (!snapshot || typeof snapshot !== 'object') return
+  const st = readState()
+  if (entityType === 'document') {
+    const doc = snapshot as ProjectDocumentRecord
+    if (!st.documents.some((d) => d.id === doc.id)) {
+      writeState({ ...st, documents: [doc, ...st.documents] })
+    }
+  } else if (entityType === 'issue') {
+    const issue = snapshot as ProjectIssueRecord
+    if (!st.issues.some((i) => i.id === issue.id)) {
+      writeState({ ...st, issues: [issue, ...st.issues] })
+    }
+  } else if (entityType === 'lesson') {
+    const lesson = snapshot as LessonLearnedRecord
+    if (!st.lessons.some((l) => l.id === lesson.id)) {
+      writeState({ ...st, lessons: [lesson, ...st.lessons] })
+    }
+  } else if (entityType === 'notebook_note') {
+    const note = snapshot as NotebookNoteRecord
+    if (!st.notes.some((n) => n.id === note.id)) {
+      writeState({ ...st, notes: [note, ...st.notes] })
+    }
+  } else if (entityType === 'notebook_attachment') {
+    const att = snapshot as NotebookAttachmentRecord
+    const notes = st.notes.map((n) =>
+      n.id === att.noteId && !n.attachments.some((a) => a.id === att.id)
+        ? { ...n, attachments: [...n.attachments, att] }
+        : n,
+    )
+    writeState({ ...st, notes })
+  }
+}

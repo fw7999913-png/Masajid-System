@@ -184,7 +184,7 @@ async function selectVisits(db: PoolClient, projectId: string, visitId: string |
       v.created_by_name AS "createdByName", v.created_at AS "createdAt",
       v.updated_at AS "updatedAt", internal.edits_visit(v.id) AS "canEdit"
      FROM app.visits v
-     WHERE v.project_id=$1 AND ($2::uuid IS NULL OR v.id=$2)
+     WHERE v.project_id=$1 AND v.archived_at IS NULL AND ($2::uuid IS NULL OR v.id=$2)
      ORDER BY v.occurred_at DESC, v.created_at DESC, v.id DESC`,
     [projectId, visitId],
   )

@@ -27,6 +27,7 @@ import { NotebookPage } from '../features/workspace/pages/NotebookPage'
 import { DocumentsVaultPage } from '../features/workspace/pages/DocumentsVaultPage'
 import { ProjectIssuesPage } from '../features/workspace/pages/ProjectIssuesPage'
 import { LessonsBankPage } from '../features/workspace/pages/LessonsBankPage'
+import { TrashPage } from '../features/trash/pages/TrashPage'
 import { ContentTopBar } from '../shared/components/ContentTopBar'
 import { ReadOnlyBanner } from '../shared/components/ReadOnlyBanner'
 import { RemoteData } from '../shared/components/RemoteData'
@@ -47,15 +48,13 @@ function ConnectedDetail({ onProjectsChanged }: { user: Person; onProjectsChange
         <ProjectDashboard
           project={project}
           managementSection={
-            project.canManage ? (
-              <EditProject
-                project={project}
-                saved={() => {
-                  setRevision((r) => r + 1)
-                  onProjectsChanged()
-                }}
-              />
-            ) : undefined
+            <EditProject
+              project={project}
+              saved={() => {
+                setRevision((r) => r + 1)
+                onProjectsChanged()
+              }}
+            />
           }
         />
       )}
@@ -548,13 +547,29 @@ function ConnectedWorkspace({
         <Route
           path="/"
           element={
-            <RemoteData<ProjectRecord[]> path="projects">
-              {(projects) => <ProjectsPage projects={projects} supervisor={user} connected />}
+            <RemoteData<ProjectRecord[]> key={`projects-home:${projectsTick}`} path="projects">
+              {(projects) => (
+                <ProjectsPage
+                  projects={projects}
+                  supervisor={user}
+                  connected
+                  onProjectsChanged={bumpProjects}
+                />
+              )}
             </RemoteData>
           }
         />
         <Route path="/notebook" element={<NotebookPage project={null} connected />} />
         <Route path="/lessons" element={<LessonsBankPage connected />} />
+        <Route
+          path="/trash"
+          element={
+            <>
+              <ContentTopBar breadcrumbs={[{ label: 'المشاريع', to: '/' }, { label: 'سلة المحذوفات' }]} />
+              <TrashPage connected onProjectsChanged={bumpProjects} />
+            </>
+          }
+        />
         <Route
           path="/calculator"
           element={
@@ -581,13 +596,13 @@ function ConnectedWorkspace({
           path="/admin"
           element={
             <>
-              <ContentTopBar breadcrumbs={[{ label: 'المشاريع', to: '/' }, { label: 'لوحة المدير' }]} />
+              <ContentTopBar breadcrumbs={[{ label: 'المشاريع', to: '/' }, { label: 'إدارة النظام' }]} />
               {user.isAdmin ? (
                 <AdminPage currentUserId={user.id} />
               ) : (
                 <section className="detail-panel" role="alert">
                   <h1>صلاحية غير متاحة</h1>
-                  <p className="muted-line">لوحة الإدارة وسجل التدقيق مخصصة لمدير النظام فقط.</p>
+                  <p className="muted-line">إدارة النظام وسجل التدقيق مخصصة لمدير النظام فقط.</p>
                   <Link className="button-link" to="/">العودة إلى المشاريع</Link>
                 </section>
               )}

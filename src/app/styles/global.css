@@ -10,6 +10,7 @@
 @import './workspace.css';
 @import './labelManager.css';
 @import './burstCamera.css';
+@import './trash.css';
 
 @font-face {
   font-family: 'IBM Plex Sans Arabic';

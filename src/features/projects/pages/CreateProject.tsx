@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
 import type { FileChoice, Person } from '../../../../shared/projects'
+import { ConfirmDeleteModal } from '../../../shared/components/ConfirmDeleteModal'
 import { Icon } from '../../../shared/components/Icon'
 import { LabelManagerModal } from '../../../shared/components/LabelManagerModal'
 import { api, errorMessage } from '../../../shared/lib/api'
 import { useCustomLabels } from '../../../shared/lib/customLabels'
+import { softDeleteEntity } from '../../../shared/lib/trashClient'
 
 type MosqueMode = 'existing' | 'new'
 type ProjectNature = 'independent' | 'shared'
@@ -48,15 +50,23 @@ export function CreateProject({
   }, [])
 
   const navigate = useNavigate()
+  const [deletedMosqueIds, setDeletedMosqueIds] = useState<string[]>([])
+  const [deleteMosqueTarget, setDeleteMosqueTarget] = useState<FileChoice | null>(null)
+  const [deletingMosque, setDeletingMosque] = useState(false)
+  const [deleteMosqueError, setDeleteMosqueError] = useState('')
 
-  const ownFiles = useMemo(() => files.filter((f) => f.ownerId === user.id), [files, user.id])
+  const availableFiles = useMemo(
+    () => files.filter((f) => !deletedMosqueIds.includes(f.id)),
+    [files, deletedMosqueIds],
+  )
+  const ownFiles = useMemo(() => availableFiles.filter((f) => f.ownerId === user.id), [availableFiles, user.id])
   const otherOwners = useMemo(() => {
     const map = new Map<string, string>()
-    for (const f of files) {
+    for (const f of availableFiles) {
       if (f.ownerId !== user.id) map.set(f.ownerId, f.ownerName)
     }
     return Array.from(map.entries())
-  }, [files, user.id])
+  }, [availableFiles, user.id])
 
   // 1. Mosque selection (existing registered mosque with search vs. new mosque)
   const [mosqueMode, setMosqueMode] = useState<MosqueMode>(() =>
@@ -87,6 +97,27 @@ export function CreateProject({
 
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+
+  const selectedOwnFile = useMemo(
+    () => ownFiles.find((f) => f.id === selectedOwnFileId) ?? null,
+    [ownFiles, selectedOwnFileId],
+  )
+
+  async function handleConfirmDeleteMosque() {
+    if (!deleteMosqueTarget) return
+    setDeletingMosque(true)
+    setDeleteMosqueError('')
+    try {
+      await softDeleteEntity('mosque', deleteMosqueTarget.id)
+      setDeletedMosqueIds((prev) => [...prev, deleteMosqueTarget.id])
+      if (selectedOwnFileId === deleteMosqueTarget.id) setSelectedOwnFileId('')
+      setDeleteMosqueTarget(null)
+    } catch (err) {
+      setDeleteMosqueError(errorMessage(err))
+    } finally {
+      setDeletingMosque(false)
+    }
+  }
 
   const filteredOwnFiles = useMemo(() => {
     const q = normalizeArabicSearch(mosqueSearch)
@@ -282,6 +313,20 @@ export function CreateProject({
                     </select>
                     {filteredOwnFiles.length === 0 && (
                       <p className="cp-hint">لا توجد نتائج مطابقة للبحث. جرّب عبارة أخرى أو اختر «+ مسجد جديد».</p>
+                    )}
+                    {connected && selectedOwnFile && (
+                      <div>
+                        <button
+                          type="button"
+                          className="soft-delete-btn"
+                          onClick={() => {
+                            setDeleteMosqueError('')
+                            setDeleteMosqueTarget(selectedOwnFile)
+                          }}
+                        >
+                          🗑️ حذف ملف المسجد المحدد
+                        </button>
+                      </div>
                     )}
                   </div>
                 </>
@@ -504,6 +549,20 @@ export function CreateProject({
         onRename={renameProjectType}
         onDelete={deleteProjectType}
         onReset={resetProjectTypes}
+      />
+
+      <ConfirmDeleteModal
+        open={deleteMosqueTarget !== null}
+        itemName={deleteMosqueTarget?.name ?? ''}
+        itemContext={deleteMosqueTarget?.location ? `الحي: ${deleteMosqueTarget.location}` : undefined}
+        requireCheckbox
+        busy={deletingMosque}
+        error={deleteMosqueError}
+        onConfirm={handleConfirmDeleteMosque}
+        onCancel={() => {
+          setDeleteMosqueTarget(null)
+          setDeleteMosqueError('')
+        }}
       />
     </div>
   )

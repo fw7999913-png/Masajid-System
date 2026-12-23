@@ -1,5 +1,19 @@
 # سجل التغييرات
 
+## نظام الحذف الناعم الموحّد (`Soft Delete`) وسلة المحذوفات (`/trash`) — 23 ديسمبر 2026
+
+- **مكوّن نافذة التأكيد الموحّدة بمستويين (`src/shared/components/ConfirmDeleteModal.tsx`, `src/app/styles/trash.css`):**
+  - **المستوى الأول (`requireCheckbox = true` — المواضع 1 إلى 7):** عرض اسم العنصر وسياقه داخل صندوق مميز + رسالة طمأنة بنقله إلى سلة المحذوفات + مربع اختيار إلزامي «أؤكد رغبتي في حذف «[الاسم]»» مع تعطيل زر «تأكيد الحذف» حتى التفعيل.
+  - **المستوى الثاني (`requireCheckbox = false` — المواضع 8 إلى 11):** عرض اسم/مقتطف العنصر ومصغّرة الصورة عند حذف الصور مع تفعيل زر «تأكيد الحذف» مباشرة لسرعة العمل الميداني.
+- **تفعيل الحذف الناعم في جميع المواضع الـ 11 داخل قسم المشاريع:**
+  - بمربع الصح: (1) المشروع كاملًا (`ProjectsPage`, `EditProject`)، (2) ملف المسجد (`CreateProject` مع حظر حذف المسجد المرتبط بمشاريع نشطة)، (3) زيارة المتابعة اليومية (`DailyFollowUpPage`)، (4) ملفات خزنة المستندات والعقود (`DocumentsVaultPage`)، (5) الاستمارات الهندسية المعبّأة (`FormSubmissionPage` مع حماية قوالب الاستمارات الـ 41 الأصلية من الحذف تمامًا)، (6) سجل الأخطاء وعيوب المقاول (`ProjectIssuesPage`)، (7) دروس بنك الدروس المستفادة (`LessonsBankPage`).
+  - بدون مربع الصح: (8) صور المتابعة اليومية والمرفقات (`DailyFollowUpPage`, `PhotoAttachments`)، (9) الملاحظات الميدانية (`ObservationItemCard`)، (10) بنود المقاسات والكميات (`QuantitiesPage`)، (11) ملاحظات الكشكول ومرفقاتها (`NotebookPage`).
+- **سلة المحذوفات (`/trash` — `src/features/trash/pages/TrashPage.tsx`):**
+  - متاحة لجميع المستخدمين المسجّلين والنشطين عبر رابط مباشر في القائمة الجانبية واختصار في «إدارة النظام» (`/admin` بعد توحيد تسميتها) وبوابة المشاريع، وتدعم الفلترة حسب النوع والبحث النصي والاستعادة الفورية مع **تنبيه الاستعادة الهرمية** عند كون المشروع/الزيارة/الملاحظة الأب محذوفًا (مع خيار «استعادتهما معًا»)، دون أي حذف فيزيائي لملفات `STORAGE_DIR`.
+- **قاعدة البيانات والترحيل الإضافي (`db/migrations/015_soft_delete_and_trash.sql`, `shared/trash.ts`, `server/services/trash.ts`, `server/http/api.ts`):**
+  - إنشاء الترحيل الإضافي `015_soft_delete_and_trash.sql` (دون لمس `001`–`014` ودون منح أي صلاحية `DELETE` لدور `masajid_runtime`) مع دوال `app.soft_delete_entity` و`app.restore_entity` و`app.list_trash` وتوثيق عمليات `SOFT_DELETE` و`RESTORE` في `app.audit_events` وحماية مسارات `/api/trash*` بالمصادقة (`401`).
+- **الاختبارات والمعاينة المستقلة:** إضافة [`SoftDeleteAndTrash.test.tsx`](src/shared/components/SoftDeleteAndTrash.test.tsx) و[`trash.test.ts`](tests/server/trash.test.ts)، وتحديث `Masajid-Preview.html` لدعم الحذف الناعم وسلة المحذوفات محليًا.
+
 ## الكاميرا المتتابعة المدمجة (`BurstCameraModal`) للتصوير الميداني السريع — 23 ديسمبر 2026
 
 - **بناء مكوّن `BurstCameraModal` بملء الشاشة (`src/shared/components/BurstCameraModal.tsx`, `src/app/styles/burstCamera.css`):**

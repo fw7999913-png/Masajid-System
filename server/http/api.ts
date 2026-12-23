@@ -11,6 +11,7 @@ import { FormsService } from '../services/forms.ts'
 import { DefectsService } from '../services/defects.ts'
 import { SignaturesService } from '../services/signatures.ts'
 import { ArchiveService } from '../services/archive/archiveService.ts'
+import { TrashConflictError, TrashService } from '../services/trash.ts'
 import { WorkspaceService, type BinaryContentResult } from '../services/workspace.ts'
 import { parseReportFormat, ReportsService, type GeneratedReport } from '../services/reports/reportsService.ts'
 import { ForbiddenError } from '../domain/authorization.ts'
@@ -191,6 +192,7 @@ export function createApi(
   const signatures = new SignaturesService(pool, storage)
   const reports = new ReportsService(pool, storage)
   const archive = new ArchiveService(pool, storage)
+  const trash = new TrashService(pool)
   const workspace = new WorkspaceService(pool, storage)
 
   return async (req: IncomingMessage, res: ServerResponse) => {
@@ -589,6 +591,17 @@ export function createApi(
         return send(200, await archive.getSyncManifest(actor, { scope: scopeParam, projectId: projectIdParam }))
       }
 
+      // Unified Soft Delete & Trash Bin (accessible to all active authenticated users)
+      if (reqPath === '/api/trash' && method === 'GET') {
+        return send(200, await trash.listTrash(actor))
+      }
+      if (reqPath === '/api/trash/delete' && method === 'POST') {
+        return send(200, await trash.softDelete(actor, await body(req)))
+      }
+      if (reqPath === '/api/trash/restore' && method === 'POST') {
+        return send(200, await trash.restore(actor, await body(req)))
+      }
+
       // Workspace Summary (Notebook, Documents Vault, Open Issues counts)
       const wsSummaryProjectId = reqPath.match(/^\/api\/projects\/([^/]+)\/workspace-summary$/)?.[1]
       if (wsSummaryProjectId && method === 'GET') {
@@ -800,6 +813,12 @@ export function createApi(
 
       throw new HttpError(404, 'المورد غير موجود.')
     } catch (error) {
+      if (error instanceof TrashConflictError) {
+        return send(409, { message: error.message, code: error.code })
+      }
+      if (error instanceof ForbiddenError && error.message && error.message !== 'Forbidden') {
+        return send(403, { message: error.message })
+      }
       const [status, message] = publicError(error, method, reqPath)
       if (status === 429) {
         const retryAfter = error instanceof RateLimited ? error.retryAfterSeconds : 900

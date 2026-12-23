@@ -9,6 +9,7 @@ import { NotebookPage } from '../features/workspace/pages/NotebookPage'
 import { DocumentsVaultPage } from '../features/workspace/pages/DocumentsVaultPage'
 import { ProjectIssuesPage } from '../features/workspace/pages/ProjectIssuesPage'
 import { LessonsBankPage } from '../features/workspace/pages/LessonsBankPage'
+import { TrashPage } from '../features/trash/pages/TrashPage'
 import { AppShell } from './AppShell'
 import { NotFoundPage } from '../shared/components/NotFoundPage'
 
@@ -65,7 +66,7 @@ function PreviewConnectedOnlyModule({
         <h1>{moduleName}</h1>
         <p className="ws-subtitle">
           هذه الشاشة تتصل بقاعدة البيانات المحلية في وضع التشغيل الكامل (`npm run dev`). في المعاينة المستقلة يمكنك تجربة
-          «رئيسية المشروع المطوّرة»، و«الكشكول»، و«ملفات وعقود المشروع»، و«الأخطاء والدروس المستفادة»، و«بنك الدروس المستفادة».
+          «رئيسية المشروع المطوّرة»، و«الكشكول»، و«ملفات وعقود المشروع»، و«الأخطاء والدروس المستفادة»، و«بنك الدروس المستفادة»، و«سلة المحذوفات».
         </p>
         <Link className="ws-primary-btn" to={backTo}>
           العودة إلى {project ? (project.mosqueName || project.name) : 'بوابة الجمعية'}
@@ -88,6 +89,7 @@ export function App({
         <Route path="/" element={<ProjectsPage projects={repository.list()} supervisor={demoSupervisor} />} />
         <Route path="/notebook" element={<NotebookPage project={null} connected={false} />} />
         <Route path="/lessons" element={<LessonsBankPage connected={false} />} />
+        <Route path="/trash" element={<TrashPage connected={false} />} />
         <Route
           path="/calculator"
           element={<PreviewConnectedOnlyModule repository={repository} moduleName="الحاسبة الهندسية" />}

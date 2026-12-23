@@ -11,9 +11,17 @@ import {
 import { ProjectCard } from '../components/ProjectCard'
 import { QuickMosqueCardModal } from '../components/QuickMosqueCardModal'
 import { loadManualProgress, PROGRESS_CHANGED_EVENT } from '../data/projectProgressStore'
+import { ConfirmDeleteModal } from '../../../shared/components/ConfirmDeleteModal'
 import { Icon } from '../../../shared/components/Icon'
 import { EmptyState } from '../../../shared/components/EmptyState'
+import { errorMessage } from '../../../shared/lib/api'
 import { formatNumber } from '../../../shared/lib/formatNumber'
+import {
+  DEMO_TRASH_CHANGED_EVENT,
+  demoGetDeletedProjectIds,
+  demoPushTrashItem,
+  softDeleteEntity,
+} from '../../../shared/lib/trashClient'
 
 type DisplayMode = 'table' | 'cards'
 
@@ -34,10 +42,12 @@ function parseStatusFilter(raw: string | null): PortalStatusFilter {
 export function ProjectsPage({
   projects,
   connected,
+  onProjectsChanged,
 }: {
   projects: readonly Project[]
   connected?: boolean
   supervisor: Supervisor
+  onProjectsChanged?: () => void
 }) {
   const [searchParams, setSearchParams] = useSearchParams()
   const statusFilter = parseStatusFilter(searchParams.get('status'))
@@ -46,6 +56,11 @@ export function ProjectsPage({
   const [displayMode, setDisplayMode] = useState<DisplayMode>(() => defaultDisplayMode())
   const [quickCardProject, setQuickCardProject] = useState<Project | null>(null)
   const [progressRevision, setProgressRevision] = useState(0)
+  const [trashRevision, setTrashRevision] = useState(0)
+  const [hiddenProjectIds, setHiddenProjectIds] = useState<string[]>([])
+  const [deleteTarget, setDeleteTarget] = useState<Project | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
 
   useEffect(() => {
     document.title = 'المشاريع الميدانية | بوابة الجمعية — نظام مساجد'
@@ -54,8 +69,13 @@ export function ProjectsPage({
   useEffect(() => {
     if (typeof window === 'undefined') return
     const onProgressChange = () => setProgressRevision((r) => r + 1)
+    const onTrashChange = () => setTrashRevision((r) => r + 1)
     window.addEventListener(PROGRESS_CHANGED_EVENT, onProgressChange)
-    return () => window.removeEventListener(PROGRESS_CHANGED_EVENT, onProgressChange)
+    window.addEventListener(DEMO_TRASH_CHANGED_EVENT, onTrashChange)
+    return () => {
+      window.removeEventListener(PROGRESS_CHANGED_EVENT, onProgressChange)
+      window.removeEventListener(DEMO_TRASH_CHANGED_EVENT, onTrashChange)
+    }
   }, [])
 
   useEffect(() => {
@@ -69,21 +89,60 @@ export function ProjectsPage({
     return () => window.removeEventListener('resize', onResize)
   }, [])
 
+  const activeProjects = useMemo(() => {
+    void trashRevision
+    const demoDeleted = connected ? null : demoGetDeletedProjectIds()
+    return projects.filter((p) => {
+      if (hiddenProjectIds.includes(p.id)) return false
+      if (demoDeleted && demoDeleted.has(p.id)) return false
+      return true
+    })
+  }, [projects, connected, hiddenProjectIds, trashRevision])
+
   const manualOverrides = useMemo(() => {
     void progressRevision
     const map = new Map<string, number>()
-    for (const p of projects) {
+    for (const p of activeProjects) {
       const saved = loadManualProgress(p.id)
       if (saved) map.set(p.id, saved.percent)
     }
     return map
-  }, [projects, progressRevision])
+  }, [activeProjects, progressRevision])
 
-  const kpis = useMemo(() => computePortalKpis(projects, manualOverrides), [projects, manualOverrides])
+  const kpis = useMemo(() => computePortalKpis(activeProjects, manualOverrides), [activeProjects, manualOverrides])
   const visibleProjects = useMemo(
-    () => filterPortalProjects(projects, statusFilter, query),
-    [projects, statusFilter, query],
+    () => filterPortalProjects(activeProjects, statusFilter, query),
+    [activeProjects, statusFilter, query],
   )
+
+  async function handleConfirmDeleteProject() {
+    if (!deleteTarget) return
+    setDeleting(true)
+    setDeleteError('')
+    try {
+      if (!connected) {
+        demoPushTrashItem({
+          entityType: 'project',
+          entityId: deleteTarget.id,
+          title: deleteTarget.name,
+          subtitle: deleteTarget.mosqueName,
+          projectId: deleteTarget.id,
+          projectName: deleteTarget.name,
+        })
+        setDeleteTarget(null)
+        setDeleting(false)
+        return
+      }
+      await softDeleteEntity('project', deleteTarget.id)
+      setHiddenProjectIds((prev) => [...prev, deleteTarget.id])
+      setDeleteTarget(null)
+      onProjectsChanged?.()
+    } catch (err) {
+      setDeleteError(errorMessage(err))
+    } finally {
+      setDeleting(false)
+    }
+  }
 
   function chooseDisplayMode(mode: DisplayMode) {
     manualModeRef.current = true
@@ -144,6 +203,9 @@ export function ProjectsPage({
             </Link>
             <Link className="portal-secondary-btn" to="/notebook">
               <span>📝 الكشكول العام</span>
+            </Link>
+            <Link className="portal-secondary-btn" to="/trash">
+              <span>🗑️ سلة المحذوفات</span>
             </Link>
             {connected && (
               <Link className="portal-new-project-btn" to="/projects/new">
@@ -471,6 +533,19 @@ export function ProjectsPage({
                                 <span>بطاقة المسجد السريعة</span>
                               </button>
 
+                              <button
+                                type="button"
+                                className="soft-delete-btn"
+                                onClick={() => {
+                                  setDeleteError('')
+                                  setDeleteTarget(project)
+                                }}
+                                aria-label={`حذف مشروع ${project.name}`}
+                                title="حذف المشروع"
+                              >
+                                🗑️
+                              </button>
+
                               <Link
                                 className="portal-open-btn"
                                 aria-label={`فتح مشروع ${project.name}`}
@@ -498,6 +573,10 @@ export function ProjectsPage({
                     project={project}
                     manualPercent={manualOverrides.get(project.id) ?? null}
                     onOpenQuickCard={setQuickCardProject}
+                    onDeleteProject={(p) => {
+                      setDeleteError('')
+                      setDeleteTarget(p)
+                    }}
                   />
                 ))}
               </div>
@@ -545,6 +624,20 @@ export function ProjectsPage({
           onClose={() => setQuickCardProject(null)}
         />
       )}
+
+      <ConfirmDeleteModal
+        open={deleteTarget !== null}
+        itemName={deleteTarget?.name ?? ''}
+        itemContext={deleteTarget?.mosqueName ? `المسجد: ${deleteTarget.mosqueName}` : undefined}
+        requireCheckbox
+        busy={deleting}
+        error={deleteError}
+        onConfirm={handleConfirmDeleteProject}
+        onCancel={() => {
+          setDeleteTarget(null)
+          setDeleteError('')
+        }}
+      />
     </div>
   )
 }

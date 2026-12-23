@@ -18,11 +18,13 @@ import type {
 } from '../../../../shared/forms'
 import type { Person, ProjectRecord } from '../../../../shared/projects'
 import { BurstCameraModal } from '../../../shared/components/BurstCameraModal'
+import { ConfirmDeleteModal } from '../../../shared/components/ConfirmDeleteModal'
 import { Icon } from '../../../shared/components/Icon'
 import { SaveStatusBadge } from '../../../shared/components/SaveStatusBadge'
 import { api, errorMessage, uploadAttachmentFile } from '../../../shared/lib/api'
 import { formatSaudiDateTime } from '../../../shared/lib/formatDateTime'
 import { formatNumber } from '../../../shared/lib/formatNumber'
+import { softDeleteEntity } from '../../../shared/lib/trashClient'
 import { useUnsavedChangesGuard } from '../../../shared/lib/unsavedGuard'
 import { createRequestId } from '../../field/domain/observationStatus'
 import { FormSignaturesSection } from '../../signatures/components/FormSignaturesSection'
@@ -204,6 +206,8 @@ export function FormSubmissionPage({
   const [uploadingItemNum, setUploadingItemNum] = useState<number | null>(null)
   const [uploadProgress, setUploadProgress] = useState('')
   const [archiving, setArchiving] = useState(false)
+  const [deleteSubmissionOpen, setDeleteSubmissionOpen] = useState(false)
+  const [deleteSubmissionError, setDeleteSubmissionError] = useState('')
   const [error, setError] = useState('')
   const [savedMsg, setSavedMsg] = useState('')
 
@@ -713,21 +717,19 @@ export function FormSubmissionPage({
     window.setTimeout(() => setRafidCopied(false), 2600)
   }
 
-  async function handleArchiveSubmission() {
-    if (!submission || !canEdit) return
-    if (!window.confirm('هل تريد أرشفة هذه الاستمارة وإخفاءها من القائمة النشطة؟')) return
+  async function handleConfirmDeleteSubmission() {
+    if (!submission) return
     setArchiving(true)
+    setDeleteSubmissionError('')
     setError('')
     try {
-      await api(
-        `projects/${encodeURIComponent(project.id)}/forms/submissions/${encodeURIComponent(submission.id)}/archive`,
-        'POST',
-        {},
-      )
+      await softDeleteEntity('form_submission', submission.id)
       clearFormDraft(draftKey)
+      setDeleteSubmissionOpen(false)
+      onRefresh()
       void navigate(`${base}/forms`, { replace: true })
     } catch (err) {
-      setError(errorMessage(err))
+      setDeleteSubmissionError(errorMessage(err))
     } finally {
       setArchiving(false)
     }
@@ -1516,34 +1518,39 @@ export function FormSubmissionPage({
           )}
 
           {/* Bottom Action Bar */}
-          {canEdit && (
+          {(canEdit || submission) && (
             <div className="fe-bottom-bar">
-              <div className="fe-bottom-actions">
-                <button
-                  type="button"
-                  className="fe-btn fe-btn--outline"
-                  disabled={saving}
-                  onClick={handleSaveDraft}
-                >
-                  {saving ? 'جارٍ الحفظ…' : 'حفظ المسودة'}
-                </button>
-                <button
-                  type="button"
-                  className="fe-btn fe-btn--primary"
-                  disabled={saving}
-                  onClick={handleApproveCurrentBatch}
-                >
-                  {isMultiBatchMode ? 'اعتماد الدفعة الحالية ✓' : 'اعتماد الاستمارة ✓'}
-                </button>
-              </div>
+              {canEdit && (
+                <div className="fe-bottom-actions">
+                  <button
+                    type="button"
+                    className="fe-btn fe-btn--outline"
+                    disabled={saving}
+                    onClick={handleSaveDraft}
+                  >
+                    {saving ? 'جارٍ الحفظ…' : 'حفظ المسودة'}
+                  </button>
+                  <button
+                    type="button"
+                    className="fe-btn fe-btn--primary"
+                    disabled={saving}
+                    onClick={handleApproveCurrentBatch}
+                  >
+                    {isMultiBatchMode ? 'اعتماد الدفعة الحالية ✓' : 'اعتماد الاستمارة ✓'}
+                  </button>
+                </div>
+              )}
               {submission && (
                 <button
                   type="button"
                   className="fe-btn fe-btn--danger-ghost"
                   disabled={archiving}
-                  onClick={() => void handleArchiveSubmission()}
+                  onClick={() => {
+                    setDeleteSubmissionError('')
+                    setDeleteSubmissionOpen(true)
+                  }}
                 >
-                  {archiving ? 'جارٍ الأرشفة…' : 'أرشفة هذه النسخة'}
+                  {archiving ? 'جارٍ الحذف…' : '🗑️ حذف الاستمارة المعبّأة'}
                 </button>
               )}
             </div>
@@ -1767,6 +1774,23 @@ export function FormSubmissionPage({
         onConfirm={(files) => handleFilesPicked(files)}
         onClose={() => setBurstCameraOpen(false)}
         onFallbackCapture={() => cameraInputRef.current?.click()}
+      />
+
+      <ConfirmDeleteModal
+        open={deleteSubmissionOpen && Boolean(submission)}
+        itemName={submission ? `${form.code} — ${submission.title || form.title}` : ''}
+        itemContext={
+          submission
+            ? `${project.mosqueName || project.name} · تاريخ التعبئة: ${formatSaudiDateTime(submission.createdAt)}`
+            : ''
+        }
+        requireCheckbox={true}
+        busy={archiving}
+        error={deleteSubmissionError}
+        onConfirm={() => handleConfirmDeleteSubmission()}
+        onCancel={() => {
+          if (!archiving) setDeleteSubmissionOpen(false)
+        }}
       />
     </div>
   )

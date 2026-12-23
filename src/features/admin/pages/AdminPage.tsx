@@ -36,6 +36,8 @@ const OP_LABELS: Record<string, string> = {
   INSERT: 'إنشاء',
   UPDATE: 'تعديل',
   DELETE: 'حذف',
+  SOFT_DELETE: 'حذف ناعم',
+  RESTORE: 'استعادة من السلة',
   PASSWORD_CHANGE: 'تغيير كلمة مرور',
   PASSWORD_RESET: 'إعادة تعيين كلمة مرور',
 }
@@ -123,7 +125,7 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
   }
 
   useEffect(() => {
-    document.title = 'لوحة المدير والأمان | مساجد'
+    document.title = 'إدارة النظام | مساجد'
     let active = true
     Promise.all([
       api<AdminSystemStatus>('admin/status'),
@@ -283,7 +285,7 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
       <div className="subpage-header">
         <div>
           <p className="eyebrow">إدارة النظام والأمان — للمدير فقط</p>
-          <h1>لوحة المدير وحالة النظام</h1>
+          <h1>إدارة النظام</h1>
         </div>
         <div className="form-actions">
           {activeTab === 'users' && !loading && status && (
@@ -296,6 +298,9 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
               إنشاء حساب جديد
             </button>
           )}
+          <Link className="button-secondary compact-btn" to="/trash">
+            🗑️ سلة المحذوفات
+          </Link>
           <Link className="button-secondary compact-btn" to="/">
             العودة للمشاريع
           </Link>
@@ -306,14 +311,14 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
       {error && <p className="field-error" role="alert">{error}</p>}
 
       {loading ? (
-        <section className="detail-panel"><p className="muted-line">جارٍ تحميل بيانات لوحة المدير…</p></section>
+        <section className="detail-panel"><p className="muted-line">جارٍ تحميل بيانات إدارة النظام…</p></section>
       ) : !status ? (
         <section className="detail-panel">
-          <p className="muted-line">يتعذر عرض لوحة المدير. تأكد من امتلاك حسابك صلاحية مدير النظام.</p>
+          <p className="muted-line">يتعذر عرض إدارة النظام. تأكد من امتلاك حسابك صلاحية مدير النظام.</p>
         </section>
       ) : (
         <>
-          <div className="admin-tabs" role="tablist" aria-label="أقسام لوحة المدير">
+          <div className="admin-tabs" role="tablist" aria-label="أقسام إدارة النظام">
             <button
               type="button"
               role="tab"

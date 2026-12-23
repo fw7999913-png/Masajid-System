@@ -17,10 +17,12 @@ import {
 } from '../../../../shared/workspace'
 import { compressFormImage } from '../../forms/lib/compressImage'
 import { BurstCameraModal } from '../../../shared/components/BurstCameraModal'
+import { ConfirmDeleteModal } from '../../../shared/components/ConfirmDeleteModal'
 import { Icon } from '../../../shared/components/Icon'
 import { api, errorMessage, uploadBinaryEndpoint } from '../../../shared/lib/api'
 import { formatSaudiDateTime } from '../../../shared/lib/formatDateTime'
 import { formatNumber } from '../../../shared/lib/formatNumber'
+import { demoPushTrashItem, softDeleteEntity } from '../../../shared/lib/trashClient'
 import {
   demoArchiveDocument,
   demoCreateDocument,
@@ -99,6 +101,9 @@ export function DocumentsVaultPage({
   const [editNotes, setEditNotes] = useState('')
 
   const [lightbox, setLightbox] = useState<{ url: string; label: string } | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<ProjectDocumentRecord | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
 
   const cameraRef = useRef<HTMLInputElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -290,19 +295,33 @@ export function DocumentsVaultPage({
     }
   }
 
-  async function handleArchive(doc: ProjectDocumentRecord) {
-    if (typeof window !== 'undefined' && !window.confirm(`هل تريد أرشفة "${doc.title}"؟`)) return
+  async function handleConfirmDelete() {
+    if (!deleteTarget) return
+    setDeleting(true)
+    setDeleteError('')
     setError('')
     try {
       if (!connected) {
-        demoArchiveDocument(doc.id)
+        demoArchiveDocument(deleteTarget.id)
+        demoPushTrashItem({
+          entityType: 'document',
+          entityId: deleteTarget.id,
+          title: deleteTarget.title,
+          subtitle: deleteTarget.originalFilename ?? getDocumentCategoryLabel(deleteTarget.category),
+          projectId: project.id,
+          projectName: mosqueTitle,
+          snapshot: deleteTarget,
+        })
       } else {
-        await api(`projects/${encodeURIComponent(project.id)}/documents/${encodeURIComponent(doc.id)}/archive`, 'POST', {})
+        await softDeleteEntity('document', deleteTarget.id)
       }
-      setNotice('تمت أرشفة الملف.')
-      await loadDocuments()
+      setDeleteTarget(null)
+      setNotice('تم نقل الملف إلى سلة المحذوفات.')
+      loadDocuments()
     } catch (err) {
-      setError(errorMessage(err))
+      setDeleteError(errorMessage(err))
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -526,34 +545,41 @@ export function DocumentsVaultPage({
                     <span className="ws-type-badge">{mediaBadge(doc.mediaType)}</span>
                   </div>
 
-                  {doc.canEdit && !isEditing && (
+                  {!isEditing && (
                     <div className="ws-note-icon-actions">
-                      <button
-                        type="button"
-                        className={`ws-icon-btn${doc.pinned ? ' is-active' : ''}`}
-                        onClick={() => void handleTogglePin(doc)}
-                        aria-label={doc.pinned ? 'إلغاء التثبيت' : 'تثبيت بالأعلى'}
-                        title={doc.pinned ? 'إلغاء التثبيت' : 'تثبيت بالأعلى'}
-                      >
-                        📌
-                      </button>
-                      <button
-                        type="button"
-                        className="ws-icon-btn"
-                        onClick={() => startEdit(doc)}
-                        aria-label="تعديل بيانات الملف"
-                        title="تعديل"
-                      >
-                        <Icon name="pen" />
-                      </button>
+                      {doc.canEdit && (
+                        <>
+                          <button
+                            type="button"
+                            className={`ws-icon-btn${doc.pinned ? ' is-active' : ''}`}
+                            onClick={() => void handleTogglePin(doc)}
+                            aria-label={doc.pinned ? 'إلغاء التثبيت' : 'تثبيت بالأعلى'}
+                            title={doc.pinned ? 'إلغاء التثبيت' : 'تثبيت بالأعلى'}
+                          >
+                            📌
+                          </button>
+                          <button
+                            type="button"
+                            className="ws-icon-btn"
+                            onClick={() => startEdit(doc)}
+                            aria-label="تعديل بيانات الملف"
+                            title="تعديل"
+                          >
+                            <Icon name="pen" />
+                          </button>
+                        </>
+                      )}
                       <button
                         type="button"
                         className="ws-icon-btn ws-icon-btn--danger"
-                        onClick={() => void handleArchive(doc)}
-                        aria-label="أرشفة الملف"
-                        title="أرشفة"
+                        onClick={() => {
+                          setDeleteError('')
+                          setDeleteTarget(doc)
+                        }}
+                        aria-label={`حذف الملف ${doc.title}`}
+                        title="حذف الملف"
                       >
-                        <Icon name="archive" />
+                        🗑️
                       </button>
                     </div>
                   )}
@@ -664,6 +690,23 @@ export function DocumentsVaultPage({
           </div>
         </div>
       )}
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteTarget)}
+        itemName={deleteTarget?.title ?? ''}
+        itemContext={
+          deleteTarget
+            ? `${getDocumentCategoryLabel(deleteTarget.category)}${deleteTarget.originalFilename ? ` · ${deleteTarget.originalFilename}` : ''}`
+            : ''
+        }
+        requireCheckbox={true}
+        busy={deleting}
+        error={deleteError}
+        onConfirm={() => handleConfirmDelete()}
+        onCancel={() => {
+          if (!deleting) setDeleteTarget(null)
+        }}
+      />
     </div>
   )
 }

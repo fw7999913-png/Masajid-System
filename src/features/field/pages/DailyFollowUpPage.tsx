@@ -11,12 +11,14 @@ import {
 import type { AttachmentRecord, ObservationCategory, VisitRecord } from '../../../../shared/field'
 import type { Person, ProjectRecord } from '../../../../shared/projects'
 import { BurstCameraModal } from '../../../shared/components/BurstCameraModal'
+import { ConfirmDeleteModal } from '../../../shared/components/ConfirmDeleteModal'
 import { EmptyState } from '../../../shared/components/EmptyState'
 import { LabelManagerModal } from '../../../shared/components/LabelManagerModal'
 import { api, errorMessage, uploadAttachmentFile } from '../../../shared/lib/api'
 import { useCustomLabels } from '../../../shared/lib/customLabels'
 import { fromRiyadhInputValue, toRiyadhInputValue } from '../../../shared/lib/formatDateTime'
 import { formatNumber } from '../../../shared/lib/formatNumber'
+import { softDeleteEntity } from '../../../shared/lib/trashClient'
 import { useUnsavedChangesGuard } from '../../../shared/lib/unsavedGuard'
 import { copyTextToClipboard } from '../../../shared/lib/whatsappSummary'
 import { compressFormImage } from '../../forms/lib/compressImage'
@@ -174,6 +176,20 @@ export function DailyFollowUpPage({
 
   const camInputRef = useRef<HTMLInputElement>(null)
   const galInputRef = useRef<HTMLInputElement>(null)
+
+  const [deleteVisitTarget, setDeleteVisitTarget] = useState<{
+    id: string
+    title: string
+    context: string
+  } | null>(null)
+  const [deletePhotoTarget, setDeletePhotoTarget] = useState<{
+    id: string
+    title: string
+    context: string
+    thumbnailUrl: string
+  } | null>(null)
+  const [deleteBusy, setDeleteBusy] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
 
   // Clean up object URLs on unmount
   useEffect(() => {
@@ -752,6 +768,39 @@ export function DailyFollowUpPage({
     }
   }
 
+  async function handleConfirmDeleteVisit() {
+    if (!deleteVisitTarget) return
+    setDeleteBusy(true)
+    setDeleteError('')
+    try {
+      await softDeleteEntity('visit', deleteVisitTarget.id)
+      setDeleteVisitTarget(null)
+      setSelectedVisitId('')
+      showToast('تم نقل الزيارة إلى سلة المحذوفات.')
+      onRefresh()
+    } catch (err) {
+      setDeleteError(errorMessage(err))
+    } finally {
+      setDeleteBusy(false)
+    }
+  }
+
+  async function handleConfirmDeletePhoto() {
+    if (!deletePhotoTarget) return
+    setDeleteBusy(true)
+    setDeleteError('')
+    try {
+      await softDeleteEntity('attachment', deletePhotoTarget.id)
+      setDeletePhotoTarget(null)
+      showToast('تم نقل الصورة إلى سلة المحذوفات.')
+      onRefresh()
+    } catch (err) {
+      setDeleteError(errorMessage(err))
+    } finally {
+      setDeleteBusy(false)
+    }
+  }
+
   const activeVisitIsoPreview = fromRiyadhInputValue(draft.occurredAtLocal) ?? new Date().toISOString()
 
   return (
@@ -1283,6 +1332,21 @@ export function DailyFollowUpPage({
                           : 'اعتماد: تم الرفع في رافد ✓'}
                       </button>
                     )}
+                    <button
+                      type="button"
+                      className="dv-btn dv-btn--outline"
+                      disabled={officeBusy || deleteBusy}
+                      onClick={() => {
+                        setDeleteError('')
+                        setDeleteVisitTarget({
+                          id: activeOfficeEntry.visit.id,
+                          title: `زيارة ميدانية — ${formatSaudiSlashDate(activeOfficeEntry.visit.occurredAt)}`,
+                          context: `${project.mosqueName || project.name} · المشرف: ${activeOfficeEntry.visit.createdByName}`,
+                        })
+                      }}
+                    >
+                      🗑️ حذف الزيارة
+                    </button>
                   </div>
                 </div>
 
@@ -1487,6 +1551,24 @@ export function DailyFollowUpPage({
                                       × إزالة من القسم
                                     </button>
                                   )}
+                                  <button
+                                    type="button"
+                                    className="dv-unshare-btn"
+                                    disabled={officeBusy || deleteBusy}
+                                    aria-label={`حذف ${fileLabel}`}
+                                    title="حذف الصورة"
+                                    onClick={() => {
+                                      setDeleteError('')
+                                      setDeletePhotoTarget({
+                                        id: att.id,
+                                        title: fileLabel,
+                                        context: `${sec.label} · ${formatSaudiSlashDate(activeOfficeEntry.visit.occurredAt)}`,
+                                        thumbnailUrl: imgUrl,
+                                      })
+                                    }}
+                                  >
+                                    🗑️ حذف
+                                  </button>
                                 </div>
                               </div>
                             )
@@ -1560,6 +1642,22 @@ export function DailyFollowUpPage({
                                   >
                                     <img src={imgUrl} alt={`عيب داخلي ${idx + 1}`} loading="lazy" />
                                     <span className="dv-thumb-num">#{String(idx + 1).padStart(2, '0')}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="dv-thumb-remove"
+                                    aria-label={`حذف صورة عيب داخلي ${idx + 1}`}
+                                    onClick={() => {
+                                      setDeleteError('')
+                                      setDeletePhotoTarget({
+                                        id: item.attachment.id,
+                                        title: `عيب مقاول داخلي #${idx + 1}`,
+                                        context: `عيوب المقاول · ${formatSaudiSlashDate(activeOfficeEntry.visit.occurredAt)}`,
+                                        thumbnailUrl: imgUrl,
+                                      })
+                                    }}
+                                  >
+                                    ×
                                   </button>
                                 </div>
                               )
@@ -1790,6 +1888,33 @@ export function DailyFollowUpPage({
           {toastMsg}
         </div>
       )}
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteVisitTarget)}
+        itemName={deleteVisitTarget?.title ?? ''}
+        itemContext={deleteVisitTarget?.context}
+        requireCheckbox={true}
+        busy={deleteBusy}
+        error={deleteError}
+        onConfirm={() => handleConfirmDeleteVisit()}
+        onCancel={() => {
+          if (!deleteBusy) setDeleteVisitTarget(null)
+        }}
+      />
+
+      <ConfirmDeleteModal
+        open={Boolean(deletePhotoTarget)}
+        itemName={deletePhotoTarget?.title ?? ''}
+        itemContext={deletePhotoTarget?.context}
+        thumbnailUrl={deletePhotoTarget?.thumbnailUrl}
+        requireCheckbox={false}
+        busy={deleteBusy}
+        error={deleteError}
+        onConfirm={() => handleConfirmDeletePhoto()}
+        onCancel={() => {
+          if (!deleteBusy) setDeletePhotoTarget(null)
+        }}
+      />
     </div>
   )
 }

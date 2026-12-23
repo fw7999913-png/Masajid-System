@@ -1,9 +1,11 @@
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import type { ObservationCategory, ObservationRecord, ObservationStatus } from '../../../../shared/field'
+import { ConfirmDeleteModal } from '../../../shared/components/ConfirmDeleteModal'
 import { Icon } from '../../../shared/components/Icon'
 import { api, errorMessage } from '../../../shared/lib/api'
 import { formatSaudiDateTime } from '../../../shared/lib/formatDateTime'
+import { softDeleteEntity } from '../../../shared/lib/trashClient'
 import { observationStatusLabels } from '../domain/observationStatus'
 import { PhotoAttachments } from './PhotoAttachments'
 
@@ -21,6 +23,9 @@ export function ObservationItemCard({
   const [editing, setEditing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
 
   async function saveEdit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -48,6 +53,22 @@ export function ObservationItemCard({
     }
   }
 
+  async function handleConfirmDelete() {
+    setDeleting(true)
+    setDeleteError('')
+    try {
+      await softDeleteEntity('observation', item.id)
+      setDeleteOpen(false)
+      onChanged()
+    } catch (err) {
+      setDeleteError(errorMessage(err))
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  const excerpt = item.description.length > 90 ? `${item.description.slice(0, 90)}…` : item.description
+
   return (
     <article className="field-item-card" aria-label={item.description}>
       <div className="field-item-head">
@@ -58,16 +79,31 @@ export function ObservationItemCard({
           </span>
           {item.categoryLabel && <span className="meta-chip">{item.categoryLabel}</span>}
         </div>
-        {item.canEdit && !editing && (
+        {!editing && (
           <div className="form-actions">
-            <Link
-              className="button-secondary compact-btn"
-              to={`/projects/${encodeURIComponent(item.projectId)}/quantities?observationId=${encodeURIComponent(item.id)}`}
+            {item.canEdit && (
+              <>
+                <Link
+                  className="button-secondary compact-btn"
+                  to={`/projects/${encodeURIComponent(item.projectId)}/quantities?observationId=${encodeURIComponent(item.id)}`}
+                >
+                  إضافة مقاس / كمية
+                </Link>
+                <button type="button" className="button-secondary compact-btn" onClick={() => setEditing(true)}>
+                  تعديل البند
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              className="button-danger compact-btn"
+              onClick={() => {
+                setDeleteError('')
+                setDeleteOpen(true)
+              }}
+              aria-label={`حذف الملاحظة: ${excerpt}`}
             >
-              إضافة مقاس / كمية
-            </Link>
-            <button type="button" className="button-secondary compact-btn" onClick={() => setEditing(true)}>
-              تعديل البند
+              🗑️ حذف
             </button>
           </div>
         )}
@@ -140,6 +176,19 @@ export function ObservationItemCard({
         canEdit={item.canEdit}
         label={`صور البند: ${item.description}`}
         onChanged={onChanged}
+      />
+
+      <ConfirmDeleteModal
+        open={deleteOpen}
+        itemName={excerpt}
+        itemContext={item.categoryLabel ?? (item.location || 'ملاحظة ميدانية')}
+        requireCheckbox={false}
+        busy={deleting}
+        error={deleteError}
+        onConfirm={() => handleConfirmDelete()}
+        onCancel={() => {
+          if (!deleting) setDeleteOpen(false)
+        }}
       />
     </article>
   )

@@ -414,19 +414,28 @@ export function Sidebar({
                 )}
               </div>
 
-              {user.isAdmin && (
-                <div className="sidebar-group sidebar-group--divider">
+              <div className="sidebar-group sidebar-group--divider">
+                <Link
+                  className={`sidebar-link${pathname === '/trash' ? ' is-active' : ''}`}
+                  to="/trash"
+                  aria-current={pathname === '/trash' ? 'page' : undefined}
+                  title="سلة المحذوفات"
+                >
+                  <Icon name="archive" />
+                  {!collapsed && <span className="sidebar-link-label">سلة المحذوفات</span>}
+                </Link>
+                {user.isAdmin && (
                   <Link
                     className={`sidebar-link${pathname.startsWith('/admin') ? ' is-active' : ''}`}
                     to="/admin"
-                    title="لوحة المدير"
+                    title="إدارة النظام"
                   >
                     <Icon name="shield" />
-                    {!collapsed && <span className="sidebar-link-label">لوحة المدير</span>}
+                    {!collapsed && <span className="sidebar-link-label">إدارة النظام</span>}
                     {!collapsed && <span className="sidebar-role-badge">مدير</span>}
                   </Link>
-                </div>
-              )}
+                )}
+              </div>
             </>
           ) : (
             /* Association Level Navigation */
@@ -473,15 +482,24 @@ export function Sidebar({
                 <Icon name="calculator" />
                 {!collapsed && <span className="sidebar-link-label">الحاسبة الهندسية</span>}
               </Link>
+              <Link
+                className={`sidebar-link${pathname === '/trash' ? ' is-active' : ''}`}
+                to="/trash"
+                aria-current={pathname === '/trash' ? 'page' : undefined}
+                title="سلة المحذوفات"
+              >
+                <Icon name="archive" />
+                {!collapsed && <span className="sidebar-link-label">سلة المحذوفات</span>}
+              </Link>
               {user.isAdmin && (
                 <Link
                   className={`sidebar-link${pathname.startsWith('/admin') ? ' is-active' : ''}`}
                   to="/admin"
                   aria-current={pathname.startsWith('/admin') ? 'page' : undefined}
-                  title="لوحة المدير"
+                  title="إدارة النظام"
                 >
                   <Icon name="shield" />
-                  {!collapsed && <span className="sidebar-link-label">لوحة المدير</span>}
+                  {!collapsed && <span className="sidebar-link-label">إدارة النظام</span>}
                   {!collapsed && <span className="sidebar-role-badge">مدير</span>}
                 </Link>
               )}

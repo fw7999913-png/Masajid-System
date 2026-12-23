@@ -8,10 +8,12 @@ export function ProjectCard({
   project,
   manualPercent,
   onOpenQuickCard,
+  onDeleteProject,
 }: {
   project: Project
   manualPercent?: number | null
   onOpenQuickCard?: (project: Project) => void
+  onDeleteProject?: (project: Project) => void
 }) {
   const { search } = useLocation()
   const summary = deriveProjectPortalSummary(project, manualPercent)
@@ -93,6 +95,17 @@ export function ProjectCard({
           >
             <Icon name="info" />
             <span>بطاقة المسجد السريعة</span>
+          </button>
+        )}
+        {onDeleteProject && (
+          <button
+            type="button"
+            className="soft-delete-btn"
+            onClick={() => onDeleteProject(project)}
+            aria-label={`حذف مشروع ${project.name}`}
+            title="حذف المشروع"
+          >
+            🗑️
           </button>
         )}
         <Link

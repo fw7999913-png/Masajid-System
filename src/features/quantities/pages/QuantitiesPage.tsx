@@ -3,12 +3,14 @@ import { Link, useSearchParams } from 'react-router'
 import type { ObservationRecord } from '../../../../shared/field'
 import type { ProjectRecord } from '../../../../shared/projects'
 import type { MeasurementMethod, MeasurementRecord, MeasurementUnit, QuantityItemRecord } from '../../../../shared/quantities'
+import { ConfirmDeleteModal } from '../../../shared/components/ConfirmDeleteModal'
 import { EmptyState } from '../../../shared/components/EmptyState'
 import { Icon } from '../../../shared/components/Icon'
 import { SlideOverDrawer } from '../../../shared/components/SlideOverDrawer'
 import { api, errorMessage } from '../../../shared/lib/api'
 import { formatSaudiDateTime } from '../../../shared/lib/formatDateTime'
 import { formatNumber } from '../../../shared/lib/formatNumber'
+import { softDeleteEntity } from '../../../shared/lib/trashClient'
 import { createRequestId } from '../../field/domain/observationStatus'
 import {
   calculateMeasurement,
@@ -225,15 +227,26 @@ export function QuantitiesPage({
     }
   }
 
-  async function archiveItem(kind: 'measurements' | 'quantities', id: string) {
-    setBusyId(id)
+  const [deleteTarget, setDeleteTarget] = useState<{
+    entityType: 'measurement' | 'quantity_item'
+    id: string
+    title: string
+    context: string
+  } | null>(null)
+  const [deleteError, setDeleteError] = useState('')
+
+  async function handleConfirmDelete() {
+    if (!deleteTarget) return
+    setBusyId(deleteTarget.id)
+    setDeleteError('')
     setNotice('')
     try {
-      await api(`projects/${encodeURIComponent(project.id)}/${kind}/${encodeURIComponent(id)}/archive`, 'POST', {})
-      setNotice('تمت أرشفة السجل بنجاح.')
+      await softDeleteEntity(deleteTarget.entityType, deleteTarget.id)
+      setDeleteTarget(null)
+      setNotice('تم نقل البند إلى سلة المحذوفات.')
       onRefresh()
     } catch (err) {
-      setMError(errorMessage(err))
+      setDeleteError(errorMessage(err))
     } finally {
       setBusyId(null)
     }
@@ -284,20 +297,30 @@ export function QuantitiesPage({
                   </div>
                   <div className="form-actions">
                     {item.canEdit && (
-                      <>
-                        <button type="button" className="button-secondary compact-btn" onClick={() => openEditDrawer(item)}>
-                          تعديل
-                        </button>
-                        <button
-                          type="button"
-                          className="button-danger compact-btn"
-                          disabled={busyId === item.id}
-                          onClick={() => void archiveItem('quantities', item.id)}
-                        >
-                          أرشفة
-                        </button>
-                      </>
+                      <button type="button" className="button-secondary compact-btn" onClick={() => openEditDrawer(item)}>
+                        تعديل
+                      </button>
                     )}
+                    <button
+                      type="button"
+                      className="button-danger compact-btn"
+                      disabled={busyId === item.id}
+                      onClick={() => {
+                        setDeleteError('')
+                        const qtyLabel =
+                          item.resolvedQuantity !== null
+                            ? `${formatDecimalDisplay(item.resolvedQuantity, 4)} ${measurementUnitShort[item.unit]}`
+                            : measurementUnitShort[item.unit]
+                        setDeleteTarget({
+                          entityType: 'quantity_item',
+                          id: item.id,
+                          title: item.description,
+                          context: `${item.itemKey} · ${qtyLabel}`,
+                        })
+                      }}
+                    >
+                      🗑️ حذف
+                    </button>
                   </div>
                 </div>
 
@@ -346,16 +369,26 @@ export function QuantitiesPage({
                         : 'لم يُحدد'}
                     </span>
                   </div>
-                  {m.canEdit && (
-                    <button
-                      type="button"
-                      className="button-danger compact-btn"
-                      disabled={busyId === m.id}
-                      onClick={() => void archiveItem('measurements', m.id)}
-                    >
-                      أرشفة المقاس
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className="button-danger compact-btn"
+                    disabled={busyId === m.id}
+                    onClick={() => {
+                      setDeleteError('')
+                      const valLabel =
+                        m.computedQuantity !== null
+                          ? `${formatDecimalDisplay(m.computedQuantity, 4)} ${measurementUnitShort[m.unit]}`
+                          : measurementMethodLabels[m.method]
+                      setDeleteTarget({
+                        entityType: 'measurement',
+                        id: m.id,
+                        title: m.label || measurementMethodLabels[m.method],
+                        context: `${measurementMethodLabels[m.method]} · ${valLabel}`,
+                      })
+                    }}
+                  >
+                    🗑️ حذف المقاس
+                  </button>
                 </div>
                 {m.label && <h3 className="field-item-title">{m.label}</h3>}
                 <div className="dimension-chips">
@@ -573,6 +606,19 @@ export function QuantitiesPage({
           </form>
         )}
       </SlideOverDrawer>
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteTarget)}
+        itemName={deleteTarget?.title ?? ''}
+        itemContext={deleteTarget?.context}
+        requireCheckbox={false}
+        busy={Boolean(deleteTarget && busyId === deleteTarget.id)}
+        error={deleteError}
+        onConfirm={() => handleConfirmDelete()}
+        onCancel={() => {
+          if (!busyId) setDeleteTarget(null)
+        }}
+      />
     </div>
   )
 }

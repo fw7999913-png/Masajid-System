@@ -910,7 +910,7 @@ export class WorkspaceService {
                 v.created_by AS "createdBy", v.created_by_name AS "createdByName",
                 internal.edits_visit(v.id) AS "canEdit"
          FROM app.visits v
-         WHERE v.project_id = $1
+         WHERE v.project_id = $1 AND v.archived_at IS NULL
          ORDER BY v.occurred_at DESC, v.id DESC`,
         [pid],
       )

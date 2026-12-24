@@ -386,9 +386,12 @@ export function DailyFollowUpPage({
       )
 
       // Upload all compressed photos and collect ONLY real server attachment IDs (no base64)
-      const uploadedPhotoSections: Record<string, string[]> = {}
+      const existingPhotoSections = parseVisitToDailyV2(created).payload.photoSections
+      const uploadedPhotoSections: Record<string, string[]> = { ...existingPhotoSections }
       const labelBySectionId = new Map(allTags.map((t) => [t.id, t.label]))
-      let failedCount = 0
+      const succeededPhotos: PendingSectionPhoto[] = []
+      const failedPhotos: PendingSectionPhoto[] = []
+      let lastUploadError: unknown = null
 
       for (let i = 0; i < pendingPhotos.length; i++) {
         const item = pendingPhotos[i]!
@@ -402,12 +405,14 @@ export function DailyFollowUpPage({
             file: item.file,
           })
           uploadedPhotoSections[uploaded.id] = [item.sectionId]
-        } catch {
-          failedCount += 1
+          succeededPhotos.push(item)
+        } catch (uploadErr) {
+          failedPhotos.push(item)
+          lastUploadError = uploadErr
         }
       }
 
-      if (Object.keys(uploadedPhotoSections).length > 0) {
+      if (succeededPhotos.length > 0) {
         setSaveProgress('جارٍ ربط الصور بالأقسام وحفظ الزيارة…')
         const finalPayload: DailyVisitV2Payload = {
           ...initialPayload,
@@ -421,6 +426,20 @@ export function DailyFollowUpPage({
             followUpActions: serializeDailyVisitPayload(finalPayload, occurredAt),
           },
         )
+      }
+
+      if (failedPhotos.length > 0) {
+        for (const p of succeededPhotos) URL.revokeObjectURL(p.previewUrl)
+        setPendingPhotos(failedPhotos)
+        onRefresh(created.id)
+        const reason = errorMessage(lastUploadError)
+        const alertMsg =
+          succeededPhotos.length > 0
+            ? `تم حفظ الزيارة ورفع ${formatNumber(succeededPhotos.length)} صور، لكن تعذّر رفع ${formatNumber(failedPhotos.length)} صور (${reason}). أُبقيت الصور التي تعذّر رفعها لتتمكن من إعادة المحاولة دون إغلاق الزيارة.`
+            : `تم حفظ بيانات الزيارة، لكن فشل رفع ${formatNumber(failedPhotos.length)} صور (${reason}). لم تُغلق الزيارة وأُبقيت الصور لإعادة المحاولة.`
+        setNewVisitError(alertMsg)
+        showToast(`تعذّر رفع ${formatNumber(failedPhotos.length)} صور — راجع التنبيه وأعد المحاولة.`)
+        return
       }
 
       // Clean local draft & switch straight to Office Station with this visit selected
@@ -441,11 +460,7 @@ export function DailyFollowUpPage({
       setOfficeSectionFilter('all')
       setMainTab('office_log')
       onRefresh(created.id)
-      showToast(
-        failedCount > 0
-          ? `تم حفظ الزيارة وإرسالها لتجهيز رافد (تعذّر رفع ${failedCount} صور).`
-          : '✓ تم حفظ وإغلاق الزيارة وإرسالها لمحطة تجهيز رافد.',
-      )
+      showToast('✓ تم حفظ وإغلاق الزيارة وإرسالها لمحطة تجهيز رافد.')
     } catch (err) {
       setNewVisitError(errorMessage(err))
     } finally {
@@ -1136,6 +1151,7 @@ export function DailyFollowUpPage({
 
           {/* Bottom Internal Follow-Up Input + Save & Close Bar */}
           <footer className="dv-card dv-bottom-submit">
+            {newVisitError && <p className="field-error" role="alert">{newVisitError}</p>}
             <input
               type="text"
               maxLength={400}

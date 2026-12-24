@@ -1,5 +1,16 @@
 # سجل التغييرات
 
+## إصلاح عطل 500 عند رفع صور الزيارات على Railway وتحسين تسجيل الأخطاء وتنبيه الفشل — 24 ديسمبر 2026
+
+- **إصلاح السبب الجذري لخطأ 500 في الإنتاج (`server/assets/association-logo.png`, `server/services/reports/pdfRenderer.ts`, `server/services/watermark.ts`):**
+  - نسخ شعار الجمعية `association-logo.png` داخل `server/assets/` (لأن `Dockerfile` لا ينسخ مجلد `src/` إلى حاوية التشغيل الإنتاجية)، وتحديث `pdfRenderer.ts` لقراءته من `server/assets/` مع احتياطي لـ `src/assets/`، وتوفير `getEmbeddedFontBoldB64()` المستقل للعلامة المائية.
+  - نقل تحميل خط العلامة المائية داخل كتلة `try/catch` في `applyFieldPhotoWatermark` مع تسجيل تحذير آمن والعودة السلسة للصورة الأصلية عند أي تعذّر، بدل إسقاط طلب رفع الصورة بخطأ 500.
+- **حماية مسار التخزين وتسجيل تفاصيل أخطاء 500 الآمنة (`server/http/api.ts`):**
+  - تحديث المسار الافتراضي للتخزين في `createApi` ليقرأ `UPLOADS_DIR || STORAGE_DIR` قبل السقوط إلى `.local-data/attachments` (مع تأكيد تمرير `config.storageDir` صراحةً من `productionServer.ts`).
+  - تحديث معالج الأخطاء في `api.ts` ليطبع تفاصيل الخطأ الآمنة (`method`, `path`, `name`, `code`, و`message` بعد تنقيح أي بيانات حساسة محتملة) عند حدوث 500 بدل طباعة `error.name` فقط.
+- **منع الإغلاق الصامت للزيارة عند فشل رفع الصور (`src/features/field/pages/DailyFollowUpPage.tsx`):**
+  - الاحتفاظ بالصور التي فشل رفعها وعدم مسح المسودة أو إغلاق الزيارة، مع عرض تنبيه خطأ واضح للمستخدم (`role="alert"`) في أعلى النموذج وبجوار زر الحفظ يوضح عدد الصور التي تعذّر رفعها وسبب الفشل لإعادة المحاولة بأمان.
+
 ## جاهزية النشر على Railway، الجلسة طويلة الأمد (90 يومًا)، وتطبيق الجوال (PWA) — 23 ديسمبر 2026
 
 - **جاهزية Docker وRailway والـ Volume وقابلية النقل (`Dockerfile`, `docker/entrypoint.sh`, `railway.toml`, `docker-compose.yml`, `server/config/productionConfig.ts`, `server/config/pgPool.ts`, `server/http/productionServer.ts`):**

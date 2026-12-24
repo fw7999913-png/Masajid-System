@@ -168,10 +168,15 @@ function publicError(error: unknown, method?: string, reqPath?: string): [number
   return [500, 'تعذّر إكمال الطلب. حاول مجددًا.']
 }
 
+function resolveDefaultStorageDir(): string {
+  const raw = (process.env.UPLOADS_DIR ?? '').trim() || (process.env.STORAGE_DIR ?? '').trim() || '.local-data/attachments'
+  return path.resolve(raw)
+}
+
 export function createApi(
   pool: Pool,
   origin: string,
-  storage: StorageAdapter = new LocalDiskStorageAdapter(path.resolve('.local-data/attachments')),
+  storage?: StorageAdapter,
   options: ApiOptions = {},
 ) {
   const allowHttpLan = options.allowHttpLan === true
@@ -180,20 +185,21 @@ export function createApi(
   const forceCookieSecure = policy.primaryProtocol === 'https:' || options.cookieSecure === true
   const buildCookie = (cookieName: string, isSecure: boolean, token: string, age: number) =>
     `${cookieName}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${isSecure ? '; Secure' : ''}`
-  const storageDir = options.storageDir ?? path.resolve('.local-data/attachments')
+  const storageDir = options.storageDir ? path.resolve(options.storageDir) : resolveDefaultStorageDir()
+  const resolvedStorage = storage ?? new LocalDiskStorageAdapter(storageDir)
   const backupDir = options.backupDir ?? path.resolve(process.env.BACKUP_DIR || 'backups')
   const sessions = new Sessions(pool, options.sessionOptions)
   const admin = new AdminService(pool, storageDir, backupDir)
   const projects = new ProjectService(pool)
-  const field = new FieldService(pool, storage)
+  const field = new FieldService(pool, resolvedStorage)
   const quantities = new QuantitiesService(pool)
   const forms = new FormsService(pool)
-  const defects = new DefectsService(pool, storage)
-  const signatures = new SignaturesService(pool, storage)
-  const reports = new ReportsService(pool, storage)
-  const archive = new ArchiveService(pool, storage)
+  const defects = new DefectsService(pool, resolvedStorage)
+  const signatures = new SignaturesService(pool, resolvedStorage)
+  const reports = new ReportsService(pool, resolvedStorage)
+  const archive = new ArchiveService(pool, resolvedStorage)
   const trash = new TrashService(pool)
-  const workspace = new WorkspaceService(pool, storage)
+  const workspace = new WorkspaceService(pool, resolvedStorage)
 
   return async (req: IncomingMessage, res: ServerResponse) => {
     const requestSecure = isSecureRequest(req, policy.primaryProtocol, forceCookieSecure, trustProxy)
@@ -828,7 +834,22 @@ export function createApi(
         const retryAfter = error instanceof RateLimited ? error.retryAfterSeconds : 900
         res.setHeader('Retry-After', String(retryAfter))
       }
-      if (status === 500) console.error('API request failed', error instanceof Error ? error.name : 'UnknownError')
+      if (status === 500) {
+        const errName = error instanceof Error ? error.name : 'UnknownError'
+        const errCode = error && typeof error === 'object' && 'code' in error && error.code != null ? String(error.code) : undefined
+        const rawMessage = error instanceof Error ? error.message : ''
+        const safeMessage = rawMessage
+          .replace(/([a-z][a-z0-9+.-]*:\/\/[^:\s/]+:)[^@\s/]+@/gi, '$1[REDACTED]@')
+          .replace(/(password|passwd|secret|token|authorization|cookie)\s*[:=]\s*\S+/gi, '$1=[REDACTED]')
+          .slice(0, 300)
+        console.error('API request failed', {
+          method,
+          path: reqPath,
+          name: errName,
+          ...(errCode ? { code: errCode } : {}),
+          ...(safeMessage ? { message: safeMessage } : {}),
+        })
+      }
       send(status, { message })
     }
   }

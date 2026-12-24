@@ -2,7 +2,7 @@
 // and the shared offline Chromium instance (zero external network traffic, zero new npm deps).
 import type { AllowedImageMediaType } from '../../shared/field.ts'
 import { MAX_IMAGE_BYTES, validateImageBuffer } from '../storage/imageValidation.ts'
-import { formatSaudiDateTimeServer, getEmbeddedPdfAssets, getPdfBrowser } from './reports/pdfRenderer.ts'
+import { formatSaudiDateTimeServer, getEmbeddedFontBoldB64, getPdfBrowser } from './reports/pdfRenderer.ts'
 
 export interface WatermarkMeta {
   mosqueName: string
@@ -61,12 +61,12 @@ export async function applyFieldPhotoWatermark(
   }
 
   const labelLine = `${meta.mosqueName} — ${meta.projectName}  |  ${formatSaudiDateTimeServer(meta.capturedAt ?? new Date())}`
-  const assets = getEmbeddedPdfAssets()
   const inputDataUri = `data:${mediaType};base64,${data.toString('base64')}`
   const outputMime = mediaType === 'image/jpeg' ? 'image/jpeg' : mediaType === 'image/webp' ? 'image/webp' : 'image/png'
 
   let context: Awaited<ReturnType<Awaited<ReturnType<typeof getPdfBrowser>>['newContext']>> | null = null
   try {
+    const fontBoldB64 = getEmbeddedFontBoldB64()
     const browser = await getPdfBrowser()
     context = await browser.newContext({ locale: 'ar-SA', timezoneId: 'Asia/Riyadh' })
     const page = await context.newPage()
@@ -79,7 +79,7 @@ export async function applyFieldPhotoWatermark(
     const html = `<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8" /><style>
       @font-face {
         font-family: 'MasajidArabic';
-        src: url('data:font/ttf;base64,${assets.fontBoldB64}') format('truetype');
+        src: url('data:font/ttf;base64,${fontBoldB64}') format('truetype');
         font-weight: 700;
       }
       body { margin: 0; font-family: 'MasajidArabic', sans-serif; }
@@ -161,7 +161,11 @@ export async function applyFieldPhotoWatermark(
     }
     const verified = validateImageBuffer(outBuf, outputMime)
     return { data: outBuf, mediaType: verified.mediaType, watermarked: true }
-  } catch {
+  } catch (err) {
+    const code = err && typeof err === 'object' && 'code' in err ? String(err.code) : undefined
+    const name = err instanceof Error ? err.name : 'UnknownError'
+    const message = err instanceof Error ? err.message : ''
+    console.warn('Field photo watermark skipped', { name, code, message })
     return { data, mediaType, watermarked: false }
   } finally {
     if (context) await context.close()

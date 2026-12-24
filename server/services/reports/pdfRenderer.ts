@@ -4,18 +4,28 @@ import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import type { Browser } from 'playwright-core'
 
-const logoPath = fileURLToPath(new URL('../../../src/assets/association-logo.png', import.meta.url))
+const serverLogoPath = fileURLToPath(new URL('../../assets/association-logo.png', import.meta.url))
+const srcLogoPath = fileURLToPath(new URL('../../../src/assets/association-logo.png', import.meta.url))
 const fontRegularPath = fileURLToPath(new URL('../../assets/fonts/IBMPlexSansArabic-Regular.ttf', import.meta.url))
 const fontBoldPath = fileURLToPath(new URL('../../assets/fonts/IBMPlexSansArabic-Bold.ttf', import.meta.url))
 
 let cachedAssets: { logoDataUri: string; fontRegularB64: string; fontBoldB64: string } | null = null
+let cachedFontBoldB64: string | null = null
+
+export function getEmbeddedFontBoldB64(): string {
+  if (!cachedFontBoldB64) {
+    cachedFontBoldB64 = readFileSync(fontBoldPath).toString('base64')
+  }
+  return cachedFontBoldB64
+}
 
 export function getEmbeddedPdfAssets() {
   if (!cachedAssets) {
+    const resolvedLogoPath = existsSync(serverLogoPath) ? serverLogoPath : srcLogoPath
     cachedAssets = {
-      logoDataUri: `data:image/png;base64,${readFileSync(logoPath).toString('base64')}`,
+      logoDataUri: `data:image/png;base64,${readFileSync(resolvedLogoPath).toString('base64')}`,
       fontRegularB64: readFileSync(fontRegularPath).toString('base64'),
-      fontBoldB64: readFileSync(fontBoldPath).toString('base64'),
+      fontBoldB64: getEmbeddedFontBoldB64(),
     }
   }
   return cachedAssets

@@ -4,8 +4,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import {
+  DEFAULT_TRASH_RETENTION_DAYS,
   TRASH_ENTITY_LABELS,
   TRASH_FILTER_GROUPS,
+  trashDaysRemaining,
   trashEntityMatchesFilter,
   type TrashFilterGroup,
   type TrashItemRecord,
@@ -19,15 +21,20 @@ import {
   demoListTrash,
   demoPopTrashItem,
   listTrashEntities,
+  purgeAllTrash,
+  purgeTrashEntity,
   restoreTrashEntity,
 } from '../../../shared/lib/trashClient'
 import { demoRestoreFromTrash } from '../../workspace/data/demoWorkspaceStore'
 
 export function TrashPage({
   connected,
+  isAdmin = false,
   onProjectsChanged,
 }: {
   connected: boolean
+  /** Shows permanent-delete controls; the API and PostgreSQL re-check the role. */
+  isAdmin?: boolean
   onProjectsChanged?: () => void
 }) {
   const [items, setItems] = useState<TrashItemRecord[]>(() =>
@@ -43,6 +50,12 @@ export function TrashPage({
 
   // Hierarchical parent-deleted prompt state
   const [parentPromptItem, setParentPromptItem] = useState<TrashItemRecord | null>(null)
+
+  // Permanent deletion (administrator only)
+  const canPurge = connected && isAdmin
+  const [purgeTarget, setPurgeTarget] = useState<TrashItemRecord | 'all' | null>(null)
+  const [purging, setPurging] = useState(false)
+  const [purgeError, setPurgeError] = useState('')
 
   useEffect(() => {
     document.title = 'سلة المحذوفات | نظام مساجد'
@@ -136,6 +149,28 @@ export function TrashPage({
     }
   }
 
+  async function executePurge() {
+    if (!purgeTarget || purging) return
+    setPurging(true)
+    setPurgeError('')
+    try {
+      const res =
+        purgeTarget === 'all'
+          ? await purgeAllTrash()
+          : await purgeTrashEntity(purgeTarget.entityType, purgeTarget.entityId)
+      setPurgeTarget(null)
+      setNotice(
+        `تم الحذف النهائي لـ ${formatNumber(res.purged)} عنصر ومسح ${formatNumber(res.filesRemoved)} ملف من التخزين.`,
+      )
+      setReloadTick((t) => t + 1)
+      onProjectsChanged?.()
+    } catch (err) {
+      setPurgeError(errorMessage(err))
+    } finally {
+      setPurging(false)
+    }
+  }
+
   function handleRestoreClick(item: TrashItemRecord) {
     if (item.parentDeleted) {
       setParentPromptItem(item)
@@ -176,6 +211,18 @@ export function TrashPage({
             />
           </label>
           <span className="ws-count-pill">{formatNumber(filteredItems.length)} عنصر</span>
+          {canPurge && items.length > 0 && (
+            <button
+              type="button"
+              className="trash-purge-btn"
+              onClick={() => {
+                setPurgeError('')
+                setPurgeTarget('all')
+              }}
+            >
+              🗑 إفراغ السلة بالكامل
+            </button>
+          )}
         </div>
 
         <div className="ws-tag-bar" role="group" aria-label="تصفية المحذوفات حسب النوع">
@@ -244,6 +291,16 @@ export function TrashPage({
                     حذفه: <strong>{item.deletedByName || 'مستخدم النظام'}</strong> ·{' '}
                     {formatSaudiDateTime(item.deletedAt)}
                   </p>
+                  <p className="trash-item-remaining">
+                    {(() => {
+                      const days =
+                        item.daysRemaining ??
+                        trashDaysRemaining(item.deletedAt, DEFAULT_TRASH_RETENTION_DAYS)
+                      return days === 0
+                        ? 'يُحذف نهائيًا تلقائيًا في أقرب تنظيف'
+                        : `يُحذف نهائيًا تلقائيًا بعد ${formatNumber(days)} ${days === 1 ? 'يوم' : 'أيام'}`
+                    })()}
+                  </p>
                 </div>
 
                 <div className="trash-item-actions">
@@ -255,10 +312,70 @@ export function TrashPage({
                   >
                     {isBusy ? 'جارٍ الاستعادة…' : '↺ استعادة'}
                   </button>
+                  {canPurge && (
+                    <button
+                      type="button"
+                      className="trash-purge-btn"
+                      disabled={isBusy}
+                      onClick={() => {
+                        setPurgeError('')
+                        setPurgeTarget(item)
+                      }}
+                    >
+                      🗑 حذف نهائي
+                    </button>
+                  )}
                 </div>
               </article>
             )
           })}
+        </div>
+      )}
+
+      {/* Permanent deletion confirmation (administrator only) */}
+      {canPurge && purgeTarget && (
+        <div
+          className="cdm-backdrop"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="trash-purge-title"
+          onClick={() => !purging && setPurgeTarget(null)}
+        >
+          <div className="cdm-card" onClick={(e) => e.stopPropagation()}>
+            <div className="cdm-head">
+              <h2 id="trash-purge-title">
+                {purgeTarget === 'all' ? 'إفراغ السلة بالكامل' : 'حذف نهائي'}
+              </h2>
+            </div>
+            <p className="cdm-reassure">
+              {purgeTarget === 'all'
+                ? `سيتم حذف ${formatNumber(items.length)} ${items.length === 1 ? 'عنصر' : 'عناصر'} نهائيًا مع جميع صورها ومرفقاتها من التخزين. لا يمكن التراجع عن هذا الإجراء.`
+                : `سيتم حذف «${purgeTarget.title}» نهائيًا مع جميع صوره ومرفقاته من التخزين، وقد يشمل ذلك العناصر التابعة له. لا يمكن التراجع عن هذا الإجراء.`}
+            </p>
+            {purgeError && (
+              <p className="ws-alert ws-alert--error" role="alert">
+                {purgeError}
+              </p>
+            )}
+            <div className="cdm-actions">
+              <button
+                type="button"
+                className="cdm-cancel-btn"
+                disabled={purging}
+                onClick={() => setPurgeTarget(null)}
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                className="trash-purge-btn trash-purge-btn--confirm"
+                disabled={purging}
+                onClick={() => void executePurge()}
+              >
+                {purging ? 'جارٍ الحذف…' : 'تأكيد الحذف النهائي'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

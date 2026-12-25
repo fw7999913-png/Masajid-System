@@ -422,3 +422,47 @@
 .bcm-danger-btn:hover {
   background: #b91c1c;
 }
+
+/* أزرار التقريب والعدسة الواسعة (تظهر فقط عند دعم الجهاز) */
+.bcm-zoom-bar {
+  position: absolute;
+  inset-block-end: 14px;
+  inset-inline: 0;
+  margin-inline: auto;
+  inline-size: max-content;
+  display: flex;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(6px);
+  z-index: 3;
+}
+
+.bcm-zoom-btn {
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  padding-inline: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.bcm-zoom-btn.is-active {
+  background: #fbbf24;
+  border-color: #fbbf24;
+  color: #111827;
+}
+
+.bcm-zoom-btn:disabled {
+  opacity: 0.6;
+}
+
+.bcm-zoom-btn:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 2px;
+}

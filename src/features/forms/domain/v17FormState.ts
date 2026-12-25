@@ -381,6 +381,7 @@ export function initializeV17Payload(
         ? !rawV17?.batches && defaults?.submissionStatus === 'completed'
         : defaults?.submissionStatus === 'completed' || activeBatch.status === 'completed'
 
+  if (rawV17?.customization) out.customization = rawV17.customization
   out.batches = batches
   out.activeBatchId = activeBatch.id
   out.itemClosed = itemClosed

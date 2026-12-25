@@ -5,6 +5,13 @@ import {
   mapPortalStageToCategoryCode,
   summarizeV17Batches,
 } from '../../shared/engineeringFormsCatalog.ts'
+import {
+  applyV17Customization,
+  FIRST_EXTRA_ITEM_NUMBER,
+  LAST_EXTRA_ITEM_NUMBER,
+  MAX_CUSTOM_ITEM_TEXT,
+  MAX_EXTRA_ITEMS,
+} from '../../shared/v17Customization.ts'
 import type { AllowedImageMediaType, AttachmentRecord, AttachmentScope } from '../../shared/field.ts'
 import type {
   EngineeringFormCategoryCode,
@@ -21,6 +28,8 @@ import type {
   ProjectFormsCatalogResponse,
   V17BatchRecord,
   V17DayEntry,
+  V17ExtraItem,
+  V17FormCustomization,
   V17FormPayload,
   V17ItemData,
   V17MatrixData,
@@ -209,6 +218,51 @@ function validateV17MatricesMap(raw: unknown, prefix: string): Record<string, V1
   return cleanMatrices
 }
 
+function validateV17Customization(raw: unknown): V17FormCustomization | undefined {
+  if (typeof raw !== 'object' || Array.isArray(raw) || !raw) {
+    throw new ValidationError('payload.v17.customization: expected object')
+  }
+  const src = raw as Record<string, unknown>
+  const out: V17FormCustomization = {}
+  if (src.textOverrides !== undefined && src.textOverrides !== null) {
+    if (typeof src.textOverrides !== 'object' || Array.isArray(src.textOverrides)) {
+      throw new ValidationError('payload.v17.customization.textOverrides: expected object')
+    }
+    const clean: Record<string, string> = {}
+    for (const [key, value] of Object.entries(src.textOverrides as Record<string, unknown>)) {
+      if (!/^\d{1,3}$/.test(key)) throw new ValidationError('payload.v17.customization.textOverrides: invalid item number')
+      if (typeof value !== 'string') throw new ValidationError('payload.v17.customization.textOverrides: expected text')
+      const text = value.trim().slice(0, MAX_CUSTOM_ITEM_TEXT)
+      if (text) clean[key] = text
+    }
+    if (Object.keys(clean).length > 0) out.textOverrides = clean
+  }
+  if (src.extraItems !== undefined && src.extraItems !== null) {
+    if (!Array.isArray(src.extraItems)) {
+      throw new ValidationError('payload.v17.customization.extraItems: expected array')
+    }
+    const seen = new Set<number>()
+    const extras: V17ExtraItem[] = []
+    for (const rawItem of src.extraItems.slice(0, MAX_EXTRA_ITEMS)) {
+      if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) continue
+      const it = rawItem as Record<string, unknown>
+      const number = it.number
+      const sectionIndex = it.sectionIndex
+      const text = typeof it.text === 'string' ? it.text.trim().slice(0, MAX_CUSTOM_ITEM_TEXT) : ''
+      if (
+        typeof number !== 'number' || !Number.isInteger(number) ||
+        number < FIRST_EXTRA_ITEM_NUMBER || number > LAST_EXTRA_ITEM_NUMBER || seen.has(number) ||
+        typeof sectionIndex !== 'number' || !Number.isInteger(sectionIndex) || sectionIndex < 0 || sectionIndex > 99 ||
+        !text
+      ) continue
+      seen.add(number)
+      extras.push({ number, sectionIndex, text })
+    }
+    if (extras.length > 0) out.extraItems = extras
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
 function validateV17Payload(raw: unknown): V17FormPayload | undefined {
   if (raw === undefined || raw === null) return undefined
   if (typeof raw !== 'object' || Array.isArray(raw)) {
@@ -240,6 +294,11 @@ function validateV17Payload(raw: unknown): V17FormPayload | undefined {
   }
   if (typeof src.activeBatchId === 'string' && contextKeyPattern.test(src.activeBatchId.trim())) {
     out.activeBatchId = src.activeBatchId.trim()
+  }
+
+  if (src.customization !== undefined && src.customization !== null) {
+    const custom = validateV17Customization(src.customization)
+    if (custom) out.customization = custom
   }
 
   if (src.items !== undefined && src.items !== null) {
@@ -761,7 +820,10 @@ export class FormsService {
         templates,
         submissions: subRows.rows.map((r) => {
           const v17 = getV17FormByCode(r.templateCode)
-          const progress = computeV17SubmissionProgress(v17, r.payload)
+          const progress = computeV17SubmissionProgress(
+            v17 ? applyV17Customization(v17, r.payload?.v17?.customization) : v17,
+            r.payload,
+          )
           const batchInfo = summarizeV17Batches(r.templateCode, r.payload, r.status)
           return {
             id: r.id,

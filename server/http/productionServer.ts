@@ -9,6 +9,7 @@ import { buildPgPoolConfig } from '../config/pgPool.ts'
 import { validateProductionConfig, type ProductionRuntimeConfig } from '../config/productionConfig.ts'
 import { assertRuntimeRole } from '../data/session.ts'
 import { closePdfRenderer } from '../services/reports/pdfRenderer.ts'
+import { TrashService } from '../services/trash.ts'
 import { LocalDiskStorageAdapter } from '../storage/localStorage.ts'
 import { applySecurityHeaders, createApi } from './api.ts'
 import { isSecureRequest } from './originPolicy.ts'
@@ -123,6 +124,7 @@ export async function startProductionServer(
     allowHttpLan,
     allowedOrigins: config.allowedOrigins,
     trustProxy: config.trustProxy,
+    trashRetentionDays: config.trashRetentionDays,
     sessionOptions: {
       maxAccountAttempts: config.loginMaxAccountAttempts,
       maxIpAttempts: config.loginMaxIpAttempts,
@@ -147,7 +149,31 @@ export async function startProductionServer(
   server.listen(config.port, config.host)
   await once(server, 'listening')
 
+  // Automatic permanent cleanup of trash older than TRASH_RETENTION_DAYS: once at startup, then every 24h.
+  const trashCleaner = new TrashService(pool, storage, config.trashRetentionDays)
+  let cleaning = false
+  const runTrashCleanup = async () => {
+    if (cleaning) return
+    cleaning = true
+    try {
+      const result = await trashCleaner.purgeExpired()
+      if (result.purged > 0) {
+        console.info(`trash cleanup: permanently removed ${result.purged} item(s) and ${result.filesRemoved} file(s)`)
+      }
+    } catch (err) {
+      console.error('trash cleanup failed', err)
+    } finally {
+      cleaning = false
+    }
+  }
+  const startupCleanup = setTimeout(() => void runTrashCleanup(), 15_000)
+  const cleanupTimer = setInterval(() => void runTrashCleanup(), 24 * 60 * 60 * 1000)
+  startupCleanup.unref()
+  cleanupTimer.unref()
+
   const close = async () => {
+    clearTimeout(startupCleanup)
+    clearInterval(cleanupTimer)
     server.closeAllConnections()
     await new Promise<void>((resolve) => server.close(() => resolve()))
     await closePdfRenderer()

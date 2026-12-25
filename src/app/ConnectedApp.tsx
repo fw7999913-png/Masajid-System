@@ -566,7 +566,7 @@ function ConnectedWorkspace({
           element={
             <>
               <ContentTopBar breadcrumbs={[{ label: 'المشاريع', to: '/' }, { label: 'سلة المحذوفات' }]} />
-              <TrashPage connected onProjectsChanged={bumpProjects} />
+              <TrashPage connected isAdmin={user.isAdmin} onProjectsChanged={bumpProjects} />
             </>
           }
         />

@@ -321,3 +321,36 @@
   border-color: #ef4444;
   color: #991b1b;
 }
+
+/* الحذف النهائي (لمدير النظام فقط) */
+.trash-item-remaining {
+  margin: 0.25rem 0 0;
+  font-size: 0.85rem;
+  color: #92400e;
+}
+
+.trash-purge-btn {
+  min-block-size: 44px;
+  padding-inline: 1rem;
+  border: 1px solid #b91c1c;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #b91c1c;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.trash-purge-btn--confirm {
+  background: #b91c1c;
+  color: #ffffff;
+}
+
+.trash-purge-btn:disabled {
+  opacity: 0.6;
+}
+
+.trash-purge-btn:focus-visible {
+  outline: 3px solid #b91c1c;
+  outline-offset: 2px;
+}

@@ -57,6 +57,7 @@ export interface ApiOptions {
   allowedOrigins?: readonly string[]
   trustProxy?: boolean
   sessionOptions?: SessionOptions
+  trashRetentionDays?: number
 }
 
 class HttpError extends Error {
@@ -198,7 +199,7 @@ export function createApi(
   const signatures = new SignaturesService(pool, resolvedStorage)
   const reports = new ReportsService(pool, resolvedStorage)
   const archive = new ArchiveService(pool, resolvedStorage)
-  const trash = new TrashService(pool)
+  const trash = new TrashService(pool, resolvedStorage, options.trashRetentionDays)
   const workspace = new WorkspaceService(pool, resolvedStorage)
 
   return async (req: IncomingMessage, res: ServerResponse) => {
@@ -610,6 +611,13 @@ export function createApi(
       }
       if (reqPath === '/api/trash/restore' && method === 'POST') {
         return send(200, await trash.restore(actor, await body(req)))
+      }
+      // Permanent deletion is administrator-only (re-checked inside PostgreSQL).
+      if (reqPath === '/api/trash/purge' && method === 'POST') {
+        return send(200, await trash.purgeEntity(actor, await body(req)))
+      }
+      if (reqPath === '/api/trash/purge-all' && method === 'POST') {
+        return send(200, await trash.purgeAll(actor))
       }
 
       // Workspace Summary (Notebook, Documents Vault, Open Issues counts)

@@ -15,6 +15,7 @@ export interface ProductionRuntimeConfig {
   storageDir: string
   backupDir: string
   sessionTtlDays: number
+  trashRetentionDays: number
   loginMaxAccountAttempts: number
   loginMaxIpAttempts: number
   loginWindowSeconds: number
@@ -119,6 +120,11 @@ export function validateProductionConfig(env: NodeJS.ProcessEnv = process.env): 
     throw new Error('SESSION_TTL_DAYS must not exceed 365 days')
   }
 
+  const trashRetentionDays = parsePositiveInt(env.TRASH_RETENTION_DAYS, 30, 'TRASH_RETENTION_DAYS')
+  if (trashRetentionDays > 3650) {
+    throw new Error('TRASH_RETENTION_DAYS must not exceed 3650 days')
+  }
+
   return {
     nodeEnv,
     host,
@@ -131,6 +137,7 @@ export function validateProductionConfig(env: NodeJS.ProcessEnv = process.env): 
     storageDir: path.resolve(rawStorageDir),
     backupDir: path.resolve((env.BACKUP_DIR ?? '').trim() || 'backups'),
     sessionTtlDays,
+    trashRetentionDays,
     loginMaxAccountAttempts: parsePositiveInt(env.LOGIN_MAX_ATTEMPTS_ACCOUNT, 12, 'LOGIN_MAX_ATTEMPTS_ACCOUNT'),
     loginMaxIpAttempts: parsePositiveInt(env.LOGIN_MAX_ATTEMPTS_IP, 60, 'LOGIN_MAX_ATTEMPTS_IP'),
     loginWindowSeconds: parsePositiveInt(env.LOGIN_WINDOW_SECONDS, 900, 'LOGIN_WINDOW_SECONDS'),

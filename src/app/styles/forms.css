@@ -3278,3 +3278,65 @@
     display: table-header-group;
   }
 }
+
+/* ===== تخصيص بنود الاستمارة (لهذه الاستمارة والمسجد فقط) ===== */
+.fe-item-edit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block: 0.5rem 0;
+}
+.fe-item-edit-btn,
+.fe-add-item-btn {
+  min-block-size: 44px;
+  padding-inline: 1rem;
+  border: 1px solid #0f766e;
+  border-radius: 10px;
+  background: #fff;
+  color: #0f766e;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.fe-item-edit-btn:focus-visible,
+.fe-add-item-btn:focus-visible,
+.fe-item-edit-input:focus-visible {
+  outline: 3px solid #0f766e;
+  outline-offset: 2px;
+}
+.fe-item-edit-btn--danger {
+  border-color: #b91c1c;
+  color: #b91c1c;
+}
+.fe-item-edit-btn:disabled {
+  opacity: 0.5;
+}
+.fe-add-item-btn {
+  inline-size: 100%;
+  margin-block-start: 0.75rem;
+  border-style: dashed;
+}
+.fe-add-item-form {
+  margin-block-start: 0.75rem;
+}
+.fe-item-edit-input {
+  inline-size: 100%;
+  box-sizing: border-box;
+  padding: 0.6rem;
+  border: 1px solid #94a3b8;
+  border-radius: 10px;
+  font: inherit;
+  min-block-size: 44px;
+}
+.fe-item-badge {
+  font-size: 0.8em;
+  font-weight: 500;
+  color: #0f766e;
+}
+@media print {
+  .fe-item-edit-actions,
+  .fe-add-item-btn,
+  .fe-add-item-form {
+    display: none !important;
+  }
+}

@@ -1,6 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import {
+  applyV17Customization,
+  hasV17Customization,
+  isExtraItem,
+  MAX_CUSTOM_ITEM_TEXT,
+  MAX_EXTRA_ITEMS,
+  nextExtraItemNumber,
+} from '../../../../shared/v17Customization'
+import {
   getV17FormByCode,
   isDefaultMultiBatchForm,
 } from '../../../../shared/engineeringFormsCatalog'
@@ -11,6 +19,7 @@ import type {
   FormSubmissionStatus,
   FormTemplateDetail,
   V17BatchRecord,
+  V17FormCustomization,
   V17FormItem,
   V17FormPayload,
   V17FormTemplate,
@@ -143,7 +152,7 @@ export function FormSubmissionPage({
   const canEdit = submission ? submission.canEdit : project.assigned
   const draftKey = formDraftKey(project.id, templateDetail.id, submission?.id)
 
-  const form: V17FormTemplate = useMemo(
+  const baseForm: V17FormTemplate = useMemo(
     () => getV17FormByCode(templateDetail.code) ?? buildFallbackV17Template(templateDetail),
     [templateDetail],
   )
@@ -173,7 +182,7 @@ export function FormSubmissionPage({
 
   const [title, setTitle] = useState(() => initialDraft?.title ?? submission?.title ?? '')
   const [stageName, setStageName] = useState(
-    () => initialDraft?.stageName ?? submission?.stageName ?? form.portalStageName,
+    () => initialDraft?.stageName ?? submission?.stageName ?? baseForm.portalStageName,
   )
   const [stageStartDate, setStageStartDate] = useState(
     () => initialDraft?.stageStartDate ?? submission?.stageStartDate ?? '',
@@ -186,11 +195,17 @@ export function FormSubmissionPage({
     () => initialDraft?.generalNotes ?? submission?.generalNotes ?? '',
   )
   const [v17, setV17] = useState<V17FormPayload>(() =>
-    initializeV17Payload(form, initialDraft?.payload ?? submission?.payload, {
+    initializeV17Payload(baseForm, initialDraft?.payload ?? submission?.payload, {
       supervisorName: submission?.createdByName || user.name,
       projectCode: `MSJ-${project.id.slice(0, 6).toUpperCase()}`,
       submissionStatus: submission?.status,
     }),
+  )
+
+  // النسخة الفعلية للاستمارة = القالب الأصلي (دون تعديل) + تخصيص هذه الاستمارة فقط.
+  const form: V17FormTemplate = useMemo(
+    () => applyV17Customization(baseForm, v17.customization),
+    [baseForm, v17.customization],
   )
 
   const [photoDensity, setPhotoDensity] = useState<12 | 16>(() =>
@@ -332,6 +347,71 @@ export function FormSubmissionPage({
       })
     })
     markDirty()
+  }
+
+  function mutateCustomization(updater: (c: V17FormCustomization) => V17FormCustomization) {
+    if (!canEdit) return
+    setV17((prev) => {
+      const next = updater(prev.customization ?? {})
+      const compact: V17FormCustomization = {}
+      if (next.textOverrides && Object.keys(next.textOverrides).length > 0) {
+        compact.textOverrides = next.textOverrides
+      }
+      if (next.extraItems && next.extraItems.length > 0) compact.extraItems = next.extraItems
+      const { customization: _drop, ...rest } = prev
+      void _drop
+      return hasV17Customization(compact) ? { ...rest, customization: compact } : rest
+    })
+    markDirty()
+  }
+
+  function editItemText(itemNumber: number, text: string) {
+    const trimmed = text.trim().slice(0, MAX_CUSTOM_ITEM_TEXT)
+    if (!trimmed) return
+    mutateCustomization((c) => {
+      const extra = c.extraItems?.find((e) => e.number === itemNumber)
+      if (extra) {
+        return {
+          ...c,
+          extraItems: (c.extraItems ?? []).map((e) =>
+            e.number === itemNumber ? { ...e, text: trimmed } : e,
+          ),
+        }
+      }
+      const original = baseForm.sections
+        ?.flatMap((sec) => sec.items)
+        .find((it) => it.number === itemNumber)?.text
+      const overrides = { ...(c.textOverrides ?? {}) }
+      if (trimmed === original) delete overrides[String(itemNumber)]
+      else overrides[String(itemNumber)] = trimmed
+      return { ...c, textOverrides: overrides }
+    })
+  }
+
+  function addCustomItem(sectionIndex: number, text: string) {
+    const trimmed = text.trim().slice(0, MAX_CUSTOM_ITEM_TEXT)
+    if (!trimmed) return
+    const extras = v17.customization?.extraItems ?? []
+    if (extras.length >= MAX_EXTRA_ITEMS) {
+      setError('بلغت الحد الأقصى للبنود المخصصة في هذه الاستمارة.')
+      return
+    }
+    const number = nextExtraItemNumber(baseForm, v17.customization)
+    if (number === null) {
+      setError('تعذّرت إضافة بند جديد: استُنفدت أرقام البنود المخصصة.')
+      return
+    }
+    mutateCustomization((c) => ({
+      ...c,
+      extraItems: [...(c.extraItems ?? []), { number, sectionIndex, text: trimmed }],
+    }))
+  }
+
+  function removeCustomItem(itemNumber: number) {
+    mutateCustomization((c) => ({
+      ...c,
+      extraItems: (c.extraItems ?? []).filter((e) => e.number !== itemNumber),
+    }))
   }
 
   function updateItem(itemNumber: number, updater: (prev: V17ItemData) => V17ItemData) {
@@ -1431,6 +1511,10 @@ export function FormSubmissionPage({
                               days: removeDayEntry(prev.days, dayId),
                             }))
                           }
+                          isCustom={Boolean(isExtraItem(v17.customization, item.number))}
+                          isTextEdited={Boolean(v17.customization?.textOverrides?.[String(item.number)])}
+                          onEditText={(text) => editItemText(item.number, text)}
+                          onRemoveCustom={() => removeCustomItem(item.number)}
                           onCameraPhoto={() => triggerPhotoPicker(item.number, 'camera')}
                           onGalleryPhoto={() => triggerPhotoPicker(item.number, 'gallery')}
                           onPreviewPhoto={openPhotoLightbox}
@@ -1439,6 +1523,12 @@ export function FormSubmissionPage({
                       )
                     })}
                   </div>
+                  {canEdit && (
+                    <AddCustomItemRow
+                      sectionNumber={secIdx + 1}
+                      onAdd={(text) => addCustomItem(secIdx, text)}
+                    />
+                  )}
                 </section>
               ))}
             </div>
@@ -1796,6 +1886,61 @@ export function FormSubmissionPage({
   )
 }
 
+function AddCustomItemRow({
+  sectionNumber,
+  onAdd,
+}: {
+  sectionNumber: number
+  onAdd: (text: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [text, setText] = useState('')
+  if (!open) {
+    return (
+      <button type="button" className="fe-add-item-btn" onClick={() => setOpen(true)}>
+        + إضافة بند جديد
+      </button>
+    )
+  }
+  return (
+    <div className="fe-add-item-form">
+      <textarea
+        className="fe-item-edit-input"
+        aria-label={`نص البند الجديد في القسم ${sectionNumber}`}
+        value={text}
+        maxLength={MAX_CUSTOM_ITEM_TEXT}
+        rows={2}
+        placeholder="اكتب نص البند الجديد (يظهر في هذه الاستمارة فقط)"
+        onChange={(e) => setText(e.target.value)}
+      />
+      <div className="fe-item-edit-actions">
+        <button
+          type="button"
+          className="fe-item-edit-btn"
+          disabled={!text.trim()}
+          onClick={() => {
+            onAdd(text)
+            setText('')
+            setOpen(false)
+          }}
+        >
+          إضافة
+        </button>
+        <button
+          type="button"
+          className="fe-item-edit-btn"
+          onClick={() => {
+            setText('')
+            setOpen(false)
+          }}
+        >
+          إلغاء
+        </button>
+      </div>
+    </div>
+  )
+}
+
 function V17ItemCard({
   item,
   data,
@@ -1808,6 +1953,10 @@ function V17ItemCard({
   onAddDay,
   onToggleFixedDay,
   onRemoveDay,
+  isCustom,
+  isTextEdited,
+  onEditText,
+  onRemoveCustom,
   onCameraPhoto,
   onGalleryPhoto,
   onPreviewPhoto,
@@ -1824,11 +1973,17 @@ function V17ItemCard({
   onAddDay: () => void
   onToggleFixedDay: (dayId: string) => void
   onRemoveDay: (dayId: string) => void
+  isCustom: boolean
+  isTextEdited: boolean
+  onEditText: (text: string) => void
+  onRemoveCustom: () => void
   onCameraPhoto: () => void
   onGalleryPhoto: () => void
   onPreviewPhoto: (photo: IndexedPdfPhoto) => void
   onDeletePhoto: (photo: IndexedPdfPhoto) => void
 }) {
+  const [editing, setEditing] = useState(false)
+  const [draftText, setDraftText] = useState(item.text)
   const isFixedDays = item.itemType === 'multi_day' && Boolean(item.dayLabels && item.dayLabels.length > 0)
   const multiSummary = item.itemType === 'multi_day' ? getMultiDaySummary(item, data) : null
 
@@ -1838,8 +1993,75 @@ function V17ItemCard({
       <div className="fe-item-head">
         <div className="fe-item-title-wrap">
           <span className="fe-item-num">{formatNumber(item.number)}</span>
-          <h3 className="fe-item-text">{item.text}</h3>
+          {editing ? (
+            <textarea
+              className="fe-item-edit-input"
+              aria-label={`تعديل نص البند ${item.number}`}
+              value={draftText}
+              maxLength={MAX_CUSTOM_ITEM_TEXT}
+              rows={2}
+              onChange={(e) => setDraftText(e.target.value)}
+            />
+          ) : (
+            <h3 className="fe-item-text">
+              {item.text}
+              {isCustom && <span className="fe-item-badge"> (بند مخصص)</span>}
+              {!isCustom && isTextEdited && <span className="fe-item-badge"> (معدّل)</span>}
+            </h3>
+          )}
         </div>
+        {canEdit && (
+          <div className="fe-item-edit-actions">
+            {editing ? (
+              <>
+                <button
+                  type="button"
+                  className="fe-item-edit-btn"
+                  onClick={() => {
+                    onEditText(draftText)
+                    setEditing(false)
+                  }}
+                >
+                  حفظ النص
+                </button>
+                <button
+                  type="button"
+                  className="fe-item-edit-btn"
+                  onClick={() => {
+                    setDraftText(item.text)
+                    setEditing(false)
+                  }}
+                >
+                  إلغاء
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="fe-item-edit-btn"
+                  aria-label={`تعديل نص البند ${item.number}`}
+                  onClick={() => {
+                    setDraftText(item.text)
+                    setEditing(true)
+                  }}
+                >
+                  ✎ تعديل
+                </button>
+                {isCustom && (
+                  <button
+                    type="button"
+                    className="fe-item-edit-btn fe-item-edit-btn--danger"
+                    aria-label={`حذف البند المخصص ${item.number}`}
+                    onClick={onRemoveCustom}
+                  >
+                    🗑 حذف
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        )}
 
         <button
           type="button"

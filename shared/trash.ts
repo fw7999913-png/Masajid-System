@@ -112,6 +112,28 @@ export interface TrashItemRecord {
   deletedAt: string
   deletedBy: string | null
   deletedByName: string
+  /** ISO time of the automatic permanent deletion (deletedAt + retention days). */
+  purgeAt?: string
+  /** Whole days left before automatic permanent deletion (0 = due at the next cleanup run). */
+  daysRemaining?: number
+}
+
+export const DEFAULT_TRASH_RETENTION_DAYS = 30
+export const TRASH_PURGE_CONFIRM_TEXT = 'إفراغ السلة بالكامل'
+
+export function trashDaysRemaining(
+  deletedAtIso: string,
+  retentionDays: number,
+  now: Date = new Date(),
+): number {
+  const purgeMs = new Date(deletedAtIso).getTime() + retentionDays * 86_400_000
+  if (!Number.isFinite(purgeMs)) return retentionDays
+  return Math.max(0, Math.ceil((purgeMs - now.getTime()) / 86_400_000))
+}
+
+export interface PurgeResponse {
+  purged: number
+  filesRemoved: number
 }
 
 export interface SoftDeleteResponse {

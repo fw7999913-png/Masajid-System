@@ -93,8 +93,23 @@ export interface V17BatchRecord {
   photoCaptions?: Record<string, string>
 }
 
+/** بند مخصص مضاف داخل استمارة واحدة فقط (لا يمس القالب الأصلي). */
+export interface V17ExtraItem {
+  number: number
+  sectionIndex: number
+  text: string
+}
+
+/** تخصيص مستقل لكل استمارة مرتبطة بمشروع/مسجد؛ يُخزَّن داخل payload JSONB. */
+export interface V17FormCustomization {
+  /** نص بديل لبند أصلي مفتاحه رقم البند. */
+  textOverrides?: Record<string, string>
+  extraItems?: V17ExtraItem[]
+}
+
 export interface V17FormPayload {
   schemaVersion: 17
+  customization?: V17FormCustomization
   stageNumber?: string
   visitDate?: string
   projectCode?: string

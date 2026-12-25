@@ -26,12 +26,39 @@ interface CapturedShot {
 
 type CameraStatus = 'starting' | 'ready' | 'fallback'
 
+interface ZoomRange {
+  min: number
+  max: number
+  step?: number
+}
+
 interface ExtendedTrackCapabilities extends MediaTrackCapabilities {
   torch?: boolean
+  zoom?: ZoomRange
 }
 
 interface ExtendedConstraintSet extends MediaTrackConstraintSet {
   torch?: boolean
+  zoom?: number
+}
+
+type LensKind = 'main' | 'wide'
+
+const WIDE_LENS_LABEL = /ultra|wide|0\.5|عريض/i
+const FRONT_LENS_LABEL = /front|user|selfie|أمام/i
+const NATIVE_WIDE_ZOOM_MAX_MIN = 0.55
+
+function readZoomRange(track: MediaStreamTrack | undefined): ZoomRange | null {
+  if (!track || typeof track.getCapabilities !== 'function') return null
+  try {
+    const zoom = (track.getCapabilities() as ExtendedTrackCapabilities).zoom
+    if (zoom && Number.isFinite(zoom.min) && Number.isFinite(zoom.max) && zoom.max > zoom.min) {
+      return zoom
+    }
+  } catch {
+    // Unsupported capability inspection
+  }
+  return null
 }
 
 function makeShotId(): string {
@@ -104,6 +131,14 @@ function BurstCameraDialog({
   const [confirming, setConfirming] = useState(false)
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false)
   const [captureError, setCaptureError] = useState('')
+  const [zoomLevels, setZoomLevels] = useState<number[]>([])
+  const [activeZoom, setActiveZoom] = useState(1)
+  const [switchingLens, setSwitchingLens] = useState(false)
+  const mountedRef = useRef(true)
+  const mainDeviceIdRef = useRef<string | null>(null)
+  const wideDeviceIdRef = useRef<string | null>(null)
+  const lensRef = useRef<LensKind>('main')
+  const zoomRangeRef = useRef<ZoomRange | null>(null)
 
   const stopStream = useCallback(() => {
     const active = streamRef.current
@@ -149,11 +184,128 @@ function BurstCameraDialog({
     }
   }, [])
 
+  const inspectTrack = useCallback((stream: MediaStream) => {
+    const videoTrack = stream.getVideoTracks()[0]
+    zoomRangeRef.current = readZoomRange(videoTrack)
+    if (videoTrack && typeof videoTrack.getCapabilities === 'function') {
+      try {
+        const caps = videoTrack.getCapabilities() as ExtendedTrackCapabilities
+        setTorchSupported(Boolean(caps?.torch))
+      } catch {
+        setTorchSupported(false)
+      }
+    } else {
+      setTorchSupported(false)
+    }
+  }, [])
+
+  // Detect 0.5x / 1x / 2x support silently; any failure simply leaves the buttons hidden.
+  const detectZoomLevels = useCallback(async (stream: MediaStream) => {
+    try {
+      const track = stream.getVideoTracks()[0]
+      const range = readZoomRange(track)
+      mainDeviceIdRef.current = track?.getSettings?.().deviceId ?? null
+      wideDeviceIdRef.current = null
+      const nativeWide = Boolean(range && range.min <= NATIVE_WIDE_ZOOM_MAX_MIN)
+      if (!nativeWide && navigator.mediaDevices?.enumerateDevices) {
+        const devices = await navigator.mediaDevices.enumerateDevices()
+        const wide = devices.find(
+          (d) =>
+            d.kind === 'videoinput' &&
+            Boolean(d.deviceId) &&
+            d.deviceId !== mainDeviceIdRef.current &&
+            WIDE_LENS_LABEL.test(d.label) &&
+            !FRONT_LENS_LABEL.test(d.label),
+        )
+        wideDeviceIdRef.current = wide?.deviceId ?? null
+      }
+      const hasWide = nativeWide || wideDeviceIdRef.current !== null
+      const hasTele = Boolean(range && range.max >= 2)
+      const levels = [hasWide ? 0.5 : null, 1, hasTele ? 2 : null].filter(
+        (v): v is number => v !== null,
+      )
+      if (mountedRef.current) setZoomLevels(levels.length >= 2 ? levels : [])
+    } catch {
+      if (mountedRef.current) setZoomLevels([])
+    }
+  }, [])
+
+  async function applyNativeZoom(level: number) {
+    const track = streamRef.current?.getVideoTracks()[0]
+    const range = zoomRangeRef.current
+    if (!track || !range) throw new Error('zoom unsupported')
+    const value = Math.min(range.max, Math.max(range.min, level))
+    const constraint: ExtendedConstraintSet = { zoom: value }
+    await track.applyConstraints({ advanced: [constraint] })
+  }
+
+  // Swap lens by opening the new stream first; the old stream stays live until the swap succeeds.
+  async function switchLens(target: LensKind) {
+    const deviceId = target === 'wide' ? wideDeviceIdRef.current : mainDeviceIdRef.current
+    if (!deviceId) throw new Error('lens unavailable')
+    const next = await navigator.mediaDevices.getUserMedia({
+      video: { deviceId: { exact: deviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+      audio: false,
+    })
+    if (!mountedRef.current) {
+      for (const track of next.getTracks()) track.stop()
+      return
+    }
+    const previous = streamRef.current
+    streamRef.current = next
+    const videoEl = videoRef.current
+    if (videoEl) {
+      videoEl.srcObject = next
+      try {
+        await videoEl.play()
+      } catch {
+        // Autoplay may resolve asynchronously on mobile browsers
+      }
+    }
+    if (previous) {
+      for (const track of previous.getTracks()) {
+        try {
+          track.stop()
+        } catch {
+          // Ignore already stopped tracks
+        }
+      }
+    }
+    lensRef.current = target
+    setTorchOn(false)
+    inspectTrack(next)
+  }
+
+  async function handleSelectZoom(level: number) {
+    if (switchingLens || status !== 'ready' || level === activeZoom) return
+    setSwitchingLens(true)
+    try {
+      const range = zoomRangeRef.current
+      if (level === 0.5) {
+        if (lensRef.current === 'main' && range && range.min <= NATIVE_WIDE_ZOOM_MAX_MIN) {
+          await applyNativeZoom(0.5)
+        } else {
+          await switchLens('wide')
+        }
+      } else {
+        if (lensRef.current === 'wide') await switchLens('main')
+        if (zoomRangeRef.current) await applyNativeZoom(level)
+      }
+      if (mountedRef.current) setActiveZoom(level)
+    } catch {
+      // Unsupported on this device/browser: quietly drop the button, keep normal shooting alive.
+      if (mountedRef.current) setZoomLevels((prev) => prev.filter((l) => l !== level))
+    } finally {
+      if (mountedRef.current) setSwitchingLens(false)
+    }
+  }
+
   // Start rear camera stream on mount; guarantee cleanup on unmount/visibilitychange/pagehide
   useEffect(() => {
     if (initialCheck.status === 'fallback') return
 
     let cancelled = false
+    mountedRef.current = true
 
     function handleLeavePage() {
       stopStream()
@@ -201,18 +353,9 @@ function BurstCameraDialog({
           }
         }
 
-        // Detect torch/flash capability safely
-        const videoTrack = stream.getVideoTracks()[0]
-        if (videoTrack && typeof videoTrack.getCapabilities === 'function') {
-          try {
-            const caps = videoTrack.getCapabilities() as ExtendedTrackCapabilities
-            setTorchSupported(Boolean(caps?.torch))
-          } catch {
-            setTorchSupported(false)
-          }
-        } else {
-          setTorchSupported(false)
-        }
+        // Detect torch/flash and zoom/wide-lens capability safely
+        inspectTrack(stream)
+        void detectZoomLevels(stream)
 
         setStatus('ready')
       } catch (err) {
@@ -226,12 +369,13 @@ function BurstCameraDialog({
 
     return () => {
       cancelled = true
+      mountedRef.current = false
       window.removeEventListener('pagehide', handleLeavePage)
       document.removeEventListener('visibilitychange', handleVisibilityChange)
       stopStream()
       revokeAllCaptures()
     }
-  }, [initialCheck.status, stopStream, revokeAllCaptures])
+  }, [initialCheck.status, stopStream, revokeAllCaptures, inspectTrack, detectZoomLevels])
 
   // Escape key closes modal (with discard confirmation if shots exist)
   useEffect(() => {
@@ -465,6 +609,24 @@ function BurstCameraDialog({
                 إغلاق
               </button>
             </div>
+          </div>
+        )}
+
+        {status === 'ready' && zoomLevels.length >= 2 && (
+          <div className="bcm-zoom-bar" role="group" aria-label="التقريب وعدسة الكاميرا">
+            {zoomLevels.map((level) => (
+              <button
+                key={level}
+                type="button"
+                className={`bcm-zoom-btn${activeZoom === level ? ' is-active' : ''}`}
+                aria-pressed={activeZoom === level}
+                aria-label={level === 0.5 ? 'عدسة واسعة 0.5x' : `تقريب ${level}x`}
+                disabled={switchingLens || capturing || confirming}
+                onClick={() => void handleSelectZoom(level)}
+              >
+                {level === 0.5 ? '0.5' : String(level)}x
+              </button>
+            ))}
           </div>
         )}
 

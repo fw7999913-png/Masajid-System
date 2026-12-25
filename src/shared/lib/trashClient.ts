@@ -1,6 +1,7 @@
 // Client helper for unified Soft Delete & Trash Bin (/api/trash*)
 // Plus localStorage-backed demo trash store for Masajid-Preview.html offline mode.
 import type {
+  PurgeResponse,
   RestoreResponse,
   SoftDeleteResponse,
   TrashEntityType,
@@ -32,6 +33,19 @@ export async function restoreTrashEntity(
     entityId,
     restoreParent,
   })
+}
+
+/** Administrator only (re-checked by the API and PostgreSQL). */
+export async function purgeTrashEntity(
+  entityType: TrashEntityType,
+  entityId: string,
+): Promise<PurgeResponse> {
+  return api<PurgeResponse>('trash/purge', 'POST', { entityType, entityId })
+}
+
+/** Administrator only (re-checked by the API and PostgreSQL). */
+export async function purgeAllTrash(): Promise<PurgeResponse> {
+  return api<PurgeResponse>('trash/purge-all', 'POST', {})
 }
 
 // ============================================================================

@@ -155,6 +155,16 @@ export interface InvOperationItemDto {
   sortOrder: number
 }
 
+export interface InvOperationAuditEntryDto {
+  id: string
+  action: string
+  actorId: string | null
+  actorName: string | null
+  actorRole: string | null
+  details: Record<string, unknown>
+  createdAt: string
+}
+
 export interface InvOperationDto {
   id: string
   operationCode: string
@@ -177,8 +187,10 @@ export interface InvOperationDto {
   createdBy: string | null
   createdByName: string | null
   approvedBy: string | null
+  approvedByName: string | null
   approvedAt: string | null
   receivedConfirmedBy: string | null
+  receivedConfirmedByName: string | null
   receivedConfirmedAt: string | null
   receiptMethod: string | null
   rejectionReason: string | null
@@ -186,6 +198,7 @@ export interface InvOperationDto {
   updatedAt: string
   items: InvOperationItemDto[]
   attachments: InvAttachmentDto[]
+  decisionTrail: InvOperationAuditEntryDto[]
 }
 
 export interface InvOperationsListResponse {
@@ -195,6 +208,7 @@ export interface InvOperationsListResponse {
 }
 
 export interface InvCreateOperationLinePayload {
+  id?: string | null
   itemId?: string | null
   categoryId?: string | null
   categoryCode?: string | null
@@ -222,6 +236,22 @@ export interface InvCreateOperationPayload {
   items: InvCreateOperationLinePayload[]
 }
 
+export interface InvUpdateOperationPayload {
+  dispenseScope?: InvDispenseScope | null
+  mosqueName?: string | null
+  district?: string | null
+  imamName?: string | null
+  imamPhone?: string | null
+  delivererName?: string | null
+  receiverName?: string | null
+  receiverIdNumber?: string | null
+  registryNumber?: string | null
+  operationDate?: string | null
+  notes?: string | null
+  formTemplateKey?: string | null
+  items?: InvCreateOperationLinePayload[]
+}
+
 export interface InvFormTemplateOption {
   key: string
   labelAr: string
@@ -243,10 +273,21 @@ export const INV_FORM_TEMPLATES: readonly InvFormTemplateOption[] = [
 
 export const INV_OPERATION_STATUS_LABELS: Record<InvOperationStatus, string> = {
   pending_approval: 'قيد اعتماد المدير',
-  pending_edit_approval: 'قيد اعتماد التعديل',
-  awaiting_receipt: 'بانتظار تأكيد الاستلام',
-  completed: 'مكتملة ومستلمة',
+  pending_edit_approval: 'موافقة تعديل',
+  awaiting_receipt: 'بانتظار الاستلام',
+  completed: 'مكتملة',
   rejected: 'مرفوضة',
+}
+
+export const INV_AUDIT_ACTION_LABELS: Record<string, string> = {
+  operation_created: 'إنشاء الطلب',
+  operation_approved: 'اعتماد المدير',
+  operation_rejected: 'رفض الطلب',
+  operation_edited: 'تعديل بيانات أو بنود الطلب',
+  operation_restored: 'استرداد إلى الاعتماد',
+  operation_receipt_confirmed: 'تأكيد الاستلام وإتمام الصرف',
+  attachment_uploaded: 'رفع مرفق',
+  attachment_archived: 'أرشفة مرفق',
 }
 
 export type InvTabKey = 'board' | 'operations' | 'approvals' | 'forms' | 'log' | 'excel'
@@ -321,6 +362,19 @@ const EN_NUMBER_FORMATTER = new Intl.NumberFormat('en-US', {
 export function formatInvNumber(value: number): string {
   if (!Number.isFinite(value)) return '0'
   return EN_NUMBER_FORMATTER.format(value)
+}
+
+/** Formats an ISO timestamp strictly using English digits (YYYY-MM-DD HH:mm). */
+export function formatInvDateTime(value: string | null | undefined): string {
+  if (!value) return '—'
+  const dt = new Date(value)
+  if (Number.isNaN(dt.getTime())) return value
+  const y = dt.getFullYear()
+  const m = String(dt.getMonth() + 1).padStart(2, '0')
+  const d = String(dt.getDate()).padStart(2, '0')
+  const hh = String(dt.getHours()).padStart(2, '0')
+  const mm = String(dt.getMinutes()).padStart(2, '0')
+  return `${y}-${m}-${d} ${hh}:${mm}`
 }
 
 /** Formats byte size strictly using English digits (0-9). */

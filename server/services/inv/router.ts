@@ -4,6 +4,10 @@ import type { Pool } from 'pg'
 import type { AuthenticatedSessionUser } from '../../auth/sessions.ts'
 import { ValidationError } from '../../contracts/validation.ts'
 import type { TrustedSession } from '../../data/session.ts'
+import {
+  InvApprovalsService,
+  type InvUpdateOperationInput,
+} from './approvalsService.ts'
 import { InvAttachmentsService, readInvAttachmentUpload } from './attachments.ts'
 import {
   InvOperationsService,
@@ -50,7 +54,7 @@ function parseOptionalYearParam(raw: string | null): number | undefined {
 
 function parseUuidParam(raw: string): string {
   if (!UUID_PATTERN.test(raw)) {
-    throw new InvHttpError(400, 'معرّف الصنف غير صالح.')
+    throw new InvHttpError(400, 'المعرّف المطلوب غير صالح.')
   }
   return raw
 }
@@ -269,6 +273,101 @@ function parseCreateOperationBody(raw: unknown): InvCreateOperationInput {
   }
 }
 
+function parseUpdateOperationBody(raw: unknown): InvUpdateOperationInput {
+  const obj = requireJsonObject(raw)
+  const out: InvUpdateOperationInput = {}
+
+  if (obj.dispenseScope !== undefined) {
+    if (obj.dispenseScope === null || obj.dispenseScope === '') {
+      out.dispenseScope = null
+    } else if (typeof obj.dispenseScope === 'string') {
+      const clean = obj.dispenseScope.trim()
+      if (clean !== 'internal' && clean !== 'external') {
+        throw new InvHttpError(400, 'نطاق الصرف يجب أن يكون داخلياً (internal) أو خارجياً (external).')
+      }
+      out.dispenseScope = clean
+    } else {
+      throw new InvHttpError(400, 'نطاق الصرف غير صالح.')
+    }
+  }
+
+  if (obj.mosqueName !== undefined) {
+    out.mosqueName = parseOptionalNullableText(obj.mosqueName, 'اسم المسجد / الجهة', 300) ?? null
+  }
+  if (obj.district !== undefined) {
+    out.district = parseOptionalNullableText(obj.district, 'الحي', 200) ?? null
+  }
+  if (obj.imamName !== undefined) {
+    out.imamName = parseOptionalNullableText(obj.imamName, 'اسم الإمام / المسؤول', 200) ?? null
+  }
+  if (obj.imamPhone !== undefined) {
+    out.imamPhone = parseOptionalNullableText(obj.imamPhone, 'جوال الإمام / المستلم', 64) ?? null
+  }
+  if (obj.delivererName !== undefined) {
+    out.delivererName = parseOptionalNullableText(obj.delivererName, 'اسم المسلِّم', 200) ?? null
+  }
+  if (obj.receiverName !== undefined) {
+    out.receiverName = parseOptionalNullableText(obj.receiverName, 'اسم المستلم', 200) ?? null
+  }
+  if (obj.receiverIdNumber !== undefined) {
+    out.receiverIdNumber = parseOptionalNullableText(obj.receiverIdNumber, 'رقم الهوية', 64) ?? null
+  }
+  if (obj.registryNumber !== undefined) {
+    out.registryNumber = parseOptionalNullableText(obj.registryNumber, 'رقم السجل / الطلب', 64) ?? null
+  }
+  if (obj.operationDate !== undefined) {
+    out.operationDate = parseOptionalIsoDate(obj.operationDate, 'تاريخ العملية')
+  }
+  if (obj.notes !== undefined) {
+    out.notes = parseOptionalNullableText(obj.notes, 'الملاحظات', 2000) ?? null
+  }
+  if (obj.formTemplateKey !== undefined) {
+    out.formTemplateKey = parseOptionalNullableText(obj.formTemplateKey, 'المحضر الرسمي', 100) ?? null
+  }
+
+  if (obj.items !== undefined) {
+    if (!Array.isArray(obj.items) || obj.items.length === 0) {
+      throw new InvHttpError(400, 'يجب إضافة بند واحد على الأقل للعملية.')
+    }
+    out.items = obj.items.map((entry, idx) => {
+      const row = requireJsonObject(entry)
+      return {
+        id: parseOptionalUuid(row.id, `معرّف السطر (${idx + 1})`),
+        itemId: parseOptionalUuid(row.itemId, `معرّف الصنف (السطر ${idx + 1})`),
+        categoryId: parseOptionalUuid(row.categoryId, `معرّف القسم (السطر ${idx + 1})`),
+        categoryCode: parseOptionalNullableText(row.categoryCode, `رمز القسم (السطر ${idx + 1})`, 64) ?? null,
+        customItemName: parseOptionalNullableText(row.customItemName, `اسم البند الخارجي (السطر ${idx + 1})`, 300) ?? null,
+        quantity: parseFiniteNumber(row.quantity, `الكمية (السطر ${idx + 1})`, { disallowZero: true }),
+        unit: parseOptionalNullableText(row.unit, `الوحدة (السطر ${idx + 1})`, 64) ?? null,
+        notes: parseOptionalNullableText(row.notes, `ملاحظات السطر ${idx + 1}`, 500) ?? null,
+      }
+    })
+  }
+
+  if (Object.keys(out).length === 0) {
+    throw new InvHttpError(400, 'لم تُرسل أي بيانات لتعديل العملية.')
+  }
+
+  return out
+}
+
+function parseRejectOperationBody(raw: unknown): { rejectionReason: string } {
+  const obj = requireJsonObject(raw)
+  return {
+    rejectionReason: parseRequiredText(obj.rejectionReason, 'سبب الرفض', 2000),
+  }
+}
+
+function parseRestoreOperationBody(raw: unknown): { reason: string | null } {
+  if (raw === undefined || raw === null) {
+    return { reason: null }
+  }
+  const obj = requireJsonObject(raw)
+  return {
+    reason: parseOptionalNullableText(obj.reason, 'سبب الاسترداد', 2000) ?? null,
+  }
+}
+
 function resolveInvStorageRoot(ctx: InventoryRouteContext): string {
   if (ctx.storageDir && ctx.storageDir.trim()) {
     return path.resolve(ctx.storageDir)
@@ -281,6 +380,18 @@ async function readJson(ctx: InventoryRouteContext): Promise<unknown> {
   if (!ctx.readBody) {
     throw new InvHttpError(500, 'قارئ بيانات الطلب غير مهيأ.')
   }
+  try {
+    return await ctx.readBody()
+  } catch (error) {
+    if (error instanceof ValidationError) {
+      throw new InvHttpError(400, 'صيغة JSON غير صالحة.')
+    }
+    throw error
+  }
+}
+
+async function readOptionalJson(ctx: InventoryRouteContext): Promise<unknown> {
+  if (!ctx.readBody) return undefined
   try {
     return await ctx.readBody()
   } catch (error) {
@@ -307,6 +418,7 @@ export async function handleInventoryRequest(
 
   const service = new InventoryService(pool)
   const operationsService = new InvOperationsService(pool)
+  const approvalsService = new InvApprovalsService(pool)
   const attachmentsService = new InvAttachmentsService(pool, resolveInvStorageRoot(ctx))
 
   try {
@@ -408,6 +520,29 @@ export async function handleInventoryRequest(
       return true
     }
 
+    const opApproveMatch = reqPath.match(/^\/api\/inventory\/operations\/([^/]+)\/approve$/)
+    if (opApproveMatch && method === 'POST') {
+      const operationId = parseUuidParam(opApproveMatch[1]!)
+      send(200, await approvalsService.approveOperation(actor, operationId, user.name))
+      return true
+    }
+
+    const opRejectMatch = reqPath.match(/^\/api\/inventory\/operations\/([^/]+)\/reject$/)
+    if (opRejectMatch && method === 'POST') {
+      const operationId = parseUuidParam(opRejectMatch[1]!)
+      const { rejectionReason } = parseRejectOperationBody(await readJson(ctx))
+      send(200, await approvalsService.rejectOperation(actor, operationId, rejectionReason, user.name))
+      return true
+    }
+
+    const opRestoreMatch = reqPath.match(/^\/api\/inventory\/operations\/([^/]+)\/restore$/)
+    if (opRestoreMatch && method === 'POST') {
+      const operationId = parseUuidParam(opRestoreMatch[1]!)
+      const { reason } = parseRestoreOperationBody(await readOptionalJson(ctx))
+      send(200, await approvalsService.restoreOperation(actor, operationId, reason, user.name))
+      return true
+    }
+
     const opAttachmentsMatch = reqPath.match(/^\/api\/inventory\/operations\/([^/]+)\/attachments$/)
     if (opAttachmentsMatch && method === 'POST') {
       const operationId = parseUuidParam(opAttachmentsMatch[1]!)
@@ -424,6 +559,13 @@ export async function handleInventoryRequest(
     if (opDetailMatch && method === 'GET') {
       const operationId = parseUuidParam(opDetailMatch[1]!)
       send(200, await operationsService.getOperationById(actor, operationId, user.name))
+      return true
+    }
+
+    if (opDetailMatch && method === 'PATCH') {
+      const operationId = parseUuidParam(opDetailMatch[1]!)
+      const input = parseUpdateOperationBody(await readJson(ctx))
+      send(200, await approvalsService.updateOperation(actor, operationId, input, user.name))
       return true
     }
 

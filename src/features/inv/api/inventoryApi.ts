@@ -11,6 +11,7 @@ import type {
   InvOperationsListResponse,
   InvStockAdjustmentDto,
   InvUpdateItemPayload,
+  InvUpdateOperationPayload,
   InvUserProfile,
 } from '../domain/contracts'
 import type { InvAttachmentType } from '../domain/types'
@@ -151,6 +152,43 @@ export function createInventoryOperation(
   payload: InvCreateOperationPayload,
 ): Promise<InvOperationDto> {
   return invRequest<InvOperationDto>('operations', { method: 'POST', body: payload })
+}
+
+export function approveInventoryOperation(operationId: string): Promise<InvOperationDto> {
+  return invRequest<InvOperationDto>(`operations/${encodeURIComponent(operationId)}/approve`, {
+    method: 'POST',
+    body: {},
+  })
+}
+
+export function rejectInventoryOperation(
+  operationId: string,
+  rejectionReason: string,
+): Promise<InvOperationDto> {
+  return invRequest<InvOperationDto>(`operations/${encodeURIComponent(operationId)}/reject`, {
+    method: 'POST',
+    body: { rejectionReason },
+  })
+}
+
+export function updateInventoryOperation(
+  operationId: string,
+  payload: InvUpdateOperationPayload,
+): Promise<InvOperationDto> {
+  return invRequest<InvOperationDto>(`operations/${encodeURIComponent(operationId)}`, {
+    method: 'PATCH',
+    body: payload,
+  })
+}
+
+export function restoreInventoryOperation(
+  operationId: string,
+  reason?: string | null,
+): Promise<InvOperationDto> {
+  return invRequest<InvOperationDto>(`operations/${encodeURIComponent(operationId)}/restore`, {
+    method: 'POST',
+    body: reason ? { reason } : {},
+  })
 }
 
 export async function uploadInventoryAttachment(

@@ -1,7 +1,7 @@
 import type { Pool, PoolClient } from 'pg'
 import { withActor, type TrustedSession } from '../../data/session.ts'
 import { mapAttachmentRow, type InvAttachmentDto } from './attachments.ts'
-import { resolveInventoryUser, type InvUserProfile } from './permissions.ts'
+import { resolveInventoryUser } from './permissions.ts'
 import { InvHttpError, type InvYearRow } from './service.ts'
 
 export type InvOpType = 'dispense' | 'supply'
@@ -12,6 +12,16 @@ export type InvOperationStatus =
   | 'awaiting_receipt'
   | 'completed'
   | 'rejected'
+
+export interface InvOperationAuditEntryDto {
+  id: string
+  action: string
+  actorId: string | null
+  actorName: string | null
+  actorRole: string | null
+  details: Record<string, unknown>
+  createdAt: string
+}
 
 export interface InvOperationItemDto {
   id: string
@@ -52,8 +62,10 @@ export interface InvOperationDto {
   createdBy: string | null
   createdByName: string | null
   approvedBy: string | null
+  approvedByName: string | null
   approvedAt: string | null
   receivedConfirmedBy: string | null
+  receivedConfirmedByName: string | null
   receivedConfirmedAt: string | null
   receiptMethod: string | null
   rejectionReason: string | null
@@ -61,6 +73,7 @@ export interface InvOperationDto {
   updatedAt: string
   items: InvOperationItemDto[]
   attachments: InvAttachmentDto[]
+  decisionTrail: InvOperationAuditEntryDto[]
 }
 
 export interface InvOperationsListResponse {
@@ -70,6 +83,7 @@ export interface InvOperationsListResponse {
 }
 
 export interface InvCreateOperationLineInput {
+  id?: string | null
   itemId: string | null
   categoryId: string | null
   categoryCode: string | null
@@ -77,6 +91,17 @@ export interface InvCreateOperationLineInput {
   quantity: number
   unit: string | null
   notes: string | null
+}
+
+export interface PreparedOperationLine {
+  id: string | null
+  itemId: string | null
+  categoryId: string | null
+  customItemName: string | null
+  quantity: number
+  unit: string
+  notes: string | null
+  sortOrder: number
 }
 
 export interface InvCreateOperationInput {
@@ -97,7 +122,7 @@ export interface InvCreateOperationInput {
   items: InvCreateOperationLineInput[]
 }
 
-interface RawOperationRow {
+export interface RawOperationRow {
   id: string
   operation_code: string
   year_id: string
@@ -119,8 +144,10 @@ interface RawOperationRow {
   created_by: string | null
   created_by_name: string | null
   approved_by: string | null
+  approved_by_name: string | null
   approved_at: Date | string | null
   received_confirmed_by: string | null
+  received_confirmed_by_name: string | null
   received_confirmed_at: Date | string | null
   receipt_method: string | null
   rejection_reason: string | null
@@ -155,6 +182,56 @@ interface RawAttachmentRow {
   uploaded_by: string | null
   created_at: Date | string
 }
+
+interface RawAuditLogRow {
+  id: string
+  entity_id: string
+  action: string
+  actor_id: string | null
+  actor_name: string | null
+  actor_role: string | null
+  details: Record<string, unknown> | null
+  created_at: Date | string
+}
+
+export const OPERATION_SELECT_SQL = `
+  SELECT
+    o.id,
+    o.operation_code,
+    o.year_id,
+    y.year_number,
+    o.op_type,
+    o.dispense_scope,
+    o.status,
+    o.mosque_name,
+    o.district,
+    o.imam_name,
+    o.imam_phone,
+    o.deliverer_name,
+    o.receiver_name,
+    o.receiver_id_number,
+    o.registry_number,
+    o.operation_date,
+    o.notes,
+    o.form_template_key,
+    o.created_by,
+    uc.display_name AS created_by_name,
+    o.approved_by,
+    ua.display_name AS approved_by_name,
+    o.approved_at,
+    o.received_confirmed_by,
+    ur.display_name AS received_confirmed_by_name,
+    o.received_confirmed_at,
+    o.receipt_method,
+    o.rejection_reason,
+    o.created_at,
+    o.updated_at
+  FROM app.inv_operations o
+  JOIN app.inv_years y ON y.id = o.year_id
+  LEFT JOIN app.users uc ON uc.id = o.created_by
+  LEFT JOIN app.users ua ON ua.id = o.approved_by
+  LEFT JOIN app.users ur ON ur.id = o.received_confirmed_by
+`
 
 const VALID_STATUSES = new Set<InvOperationStatus>([
   'pending_approval',
@@ -210,10 +287,23 @@ function mapOperationItemRow(row: RawOperationItemRow): InvOperationItemDto {
   }
 }
 
+function mapAuditRow(row: RawAuditLogRow): InvOperationAuditEntryDto {
+  return {
+    id: row.id,
+    action: row.action,
+    actorId: row.actor_id,
+    actorName: row.actor_name,
+    actorRole: row.actor_role,
+    details: row.details && typeof row.details === 'object' ? row.details : {},
+    createdAt: toIsoString(row.created_at),
+  }
+}
+
 function mapOperationRow(
   row: RawOperationRow,
   items: InvOperationItemDto[],
   attachments: InvAttachmentDto[],
+  decisionTrail: InvOperationAuditEntryDto[],
 ): InvOperationDto {
   return {
     id: row.id,
@@ -237,8 +327,10 @@ function mapOperationRow(
     createdBy: row.created_by,
     createdByName: row.created_by_name,
     approvedBy: row.approved_by,
+    approvedByName: row.approved_by_name,
     approvedAt: toNullableIsoString(row.approved_at),
     receivedConfirmedBy: row.received_confirmed_by,
+    receivedConfirmedByName: row.received_confirmed_by_name,
     receivedConfirmedAt: toNullableIsoString(row.received_confirmed_at),
     receiptMethod: row.receipt_method,
     rejectionReason: row.rejection_reason,
@@ -246,12 +338,13 @@ function mapOperationRow(
     updatedAt: toIsoString(row.updated_at),
     items,
     attachments,
+    decisionTrail,
   }
 }
 
-async function writeOperationAuditLog(
+export async function writeOperationAuditLog(
   client: PoolClient,
-  actor: InvUserProfile,
+  actor: { id: string | null; fullName: string; invRole: string },
   operationId: string,
   action: string,
   details: Record<string, unknown>,
@@ -265,14 +358,14 @@ async function writeOperationAuditLog(
   )
 }
 
-async function hydrateOperations(
+export async function hydrateOperations(
   client: PoolClient,
   opRows: RawOperationRow[],
 ): Promise<InvOperationDto[]> {
   if (opRows.length === 0) return []
   const opIds = opRows.map((o) => o.id)
 
-  const [itemsRes, attachmentsRes] = await Promise.all([
+  const [itemsRes, attachmentsRes, auditRes] = await Promise.all([
     client.query<RawOperationItemRow>(
       `
       SELECT
@@ -317,6 +410,24 @@ async function hydrateOperations(
       `,
       [opIds],
     ),
+    client.query<RawAuditLogRow>(
+      `
+      SELECT
+        id,
+        entity_id,
+        action,
+        actor_id,
+        actor_name,
+        actor_role,
+        details,
+        created_at
+      FROM app.inv_audit_logs
+      WHERE entity_type = 'inv_operation'
+        AND entity_id = ANY($1::text[])
+      ORDER BY created_at ASC, id ASC
+      `,
+      [opIds],
+    ),
   ])
 
   const itemsByOp = new Map<string, InvOperationItemDto[]>()
@@ -333,9 +444,184 @@ async function hydrateOperations(
     attachmentsByOp.set(row.operation_id, list)
   }
 
+  const trailByOp = new Map<string, InvOperationAuditEntryDto[]>()
+  for (const row of auditRes.rows) {
+    const list = trailByOp.get(row.entity_id) ?? []
+    list.push(mapAuditRow(row))
+    trailByOp.set(row.entity_id, list)
+  }
+
   return opRows.map((op) =>
-    mapOperationRow(op, itemsByOp.get(op.id) ?? [], attachmentsByOp.get(op.id) ?? []),
+    mapOperationRow(
+      op,
+      itemsByOp.get(op.id) ?? [],
+      attachmentsByOp.get(op.id) ?? [],
+      trailByOp.get(op.id) ?? [],
+    ),
   )
+}
+
+export async function fetchOperationByIdTx(
+  client: PoolClient,
+  operationId: string,
+): Promise<InvOperationDto | null> {
+  const res = await client.query<RawOperationRow>(
+    `${OPERATION_SELECT_SQL} WHERE o.id = $1 AND o.deleted_at IS NULL`,
+    [operationId],
+  )
+  const row = res.rows[0]
+  if (!row) return null
+  const hydrated = await hydrateOperations(client, [row])
+  return hydrated[0] ?? null
+}
+
+export async function validateAndPrepareOperationLines(
+  client: PoolClient,
+  params: {
+    yearId: string
+    yearNumber: number
+    opType: InvOpType
+    dispenseScope: InvDispenseScope | null
+    items: InvCreateOperationLineInput[]
+  },
+): Promise<PreparedOperationLine[]> {
+  if (!params.items || params.items.length === 0) {
+    throw new InvHttpError(400, 'يجب إضافة بند واحد على الأقل للعملية.')
+  }
+  if (params.items.length > 100) {
+    throw new InvHttpError(400, 'الحد الأقصى للبنود في العملية الواحدة هو 100 بند.')
+  }
+
+  const referencedItemIds = Array.from(
+    new Set(params.items.map((l) => l.itemId).filter((id): id is string => Boolean(id))),
+  )
+
+  const itemsMap = new Map<
+    string,
+    { id: string; category_id: string; unit: string; name_ar: string }
+  >()
+
+  if (referencedItemIds.length > 0) {
+    const itemsRes = await client.query<{
+      id: string
+      category_id: string
+      unit: string
+      name_ar: string
+    }>(
+      `
+      SELECT id, category_id, unit, name_ar
+      FROM app.inv_items
+      WHERE id = ANY($1::uuid[])
+        AND year_id = $2
+        AND deleted_at IS NULL
+        AND is_active = true
+      `,
+      [referencedItemIds, params.yearId],
+    )
+    for (const row of itemsRes.rows) {
+      itemsMap.set(row.id, row)
+    }
+  }
+
+  const catsRes = await client.query<{ id: string; code: string }>(
+    'SELECT id, code FROM app.inv_categories',
+  )
+  const catById = new Map<string, string>()
+  const catByCode = new Map<string, string>()
+  for (const c of catsRes.rows) {
+    catById.set(c.id, c.id)
+    catByCode.set(c.code, c.id)
+  }
+
+  const preparedLines: PreparedOperationLine[] = []
+  const isExternal = params.opType === 'dispense' && params.dispenseScope === 'external'
+
+  for (let index = 0; index < params.items.length; index++) {
+    const line = params.items[index]!
+    const lineNum = index + 1
+
+    if (!Number.isFinite(line.quantity) || line.quantity <= 0) {
+      throw new InvHttpError(400, `الكمية في السطر رقم ${lineNum} يجب أن تكون أكبر من صفر.`)
+    }
+
+    if (!isExternal) {
+      if (!line.itemId) {
+        throw new InvHttpError(
+          400,
+          `السطر رقم ${lineNum} يجب أن يرتبط بصنف مسجّل في المستودع.`,
+        )
+      }
+      const matchedItem = itemsMap.get(line.itemId)
+      if (!matchedItem) {
+        throw new InvHttpError(
+          400,
+          `الصنف المحدد في السطر رقم ${lineNum} غير موجود أو غير مفعّل في السنة المالية ${params.yearNumber}.`,
+        )
+      }
+      preparedLines.push({
+        id: line.id ?? null,
+        itemId: matchedItem.id,
+        categoryId: matchedItem.category_id,
+        customItemName: null,
+        quantity: Number(line.quantity.toFixed(2)),
+        unit: (line.unit?.trim() || matchedItem.unit || 'عدد').slice(0, 64),
+        notes: line.notes,
+        sortOrder: lineNum,
+      })
+    } else if (line.itemId) {
+      const matchedItem = itemsMap.get(line.itemId)
+      if (!matchedItem) {
+        throw new InvHttpError(
+          400,
+          `الصنف المحدد في السطر رقم ${lineNum} غير موجود أو غير مفعّل في السنة المالية ${params.yearNumber}.`,
+        )
+      }
+      preparedLines.push({
+        id: line.id ?? null,
+        itemId: matchedItem.id,
+        categoryId: matchedItem.category_id,
+        customItemName: null,
+        quantity: Number(line.quantity.toFixed(2)),
+        unit: (line.unit?.trim() || matchedItem.unit || 'عدد').slice(0, 64),
+        notes: line.notes,
+        sortOrder: lineNum,
+      })
+    } else {
+      const customName = line.customItemName?.trim() ?? ''
+      if (!customName) {
+        throw new InvHttpError(
+          400,
+          `في الصرف الخارجي (السطر رقم ${lineNum}) يجب اختيار صنف مسجّل أو كتابة اسم البند الخارجي.`,
+        )
+      }
+      let resolvedCategoryId: string | null = null
+      if (line.categoryId) {
+        if (!catById.has(line.categoryId)) {
+          throw new InvHttpError(400, `القسم المحدد في السطر رقم ${lineNum} غير صالح.`)
+        }
+        resolvedCategoryId = line.categoryId
+      } else if (line.categoryCode) {
+        const found = catByCode.get(line.categoryCode)
+        if (!found) {
+          throw new InvHttpError(400, `القسم المحدد في السطر رقم ${lineNum} غير صالح.`)
+        }
+        resolvedCategoryId = found
+      }
+
+      preparedLines.push({
+        id: line.id ?? null,
+        itemId: null,
+        categoryId: resolvedCategoryId,
+        customItemName: customName.slice(0, 300),
+        quantity: Number(line.quantity.toFixed(2)),
+        unit: (line.unit?.trim() || 'عدد').slice(0, 64),
+        notes: line.notes,
+        sortOrder: lineNum,
+      })
+    }
+  }
+
+  return preparedLines
 }
 
 async function generateNextOperationCode(
@@ -421,146 +707,13 @@ export class InvOperationsService {
         )
       }
 
-      // Preload referenced registered items and categories for strict validation
-      const referencedItemIds = Array.from(
-        new Set(input.items.map((l) => l.itemId).filter((id): id is string => Boolean(id))),
-      )
-
-      const itemsMap = new Map<
-        string,
-        { id: string; category_id: string; unit: string; name_ar: string }
-      >()
-
-      if (referencedItemIds.length > 0) {
-        const itemsRes = await client.query<{
-          id: string
-          category_id: string
-          unit: string
-          name_ar: string
-        }>(
-          `
-          SELECT id, category_id, unit, name_ar
-          FROM app.inv_items
-          WHERE id = ANY($1::uuid[])
-            AND year_id = $2
-            AND deleted_at IS NULL
-            AND is_active = true
-          `,
-          [referencedItemIds, yearRow.id],
-        )
-        for (const row of itemsRes.rows) {
-          itemsMap.set(row.id, row)
-        }
-      }
-
-      const catsRes = await client.query<{ id: string; code: string }>(
-        'SELECT id, code FROM app.inv_categories',
-      )
-      const catById = new Map<string, string>()
-      const catByCode = new Map<string, string>()
-      for (const c of catsRes.rows) {
-        catById.set(c.id, c.id)
-        catByCode.set(c.code, c.id)
-      }
-
-      // Validate every line item according to operation type and scope
-      const preparedLines: Array<{
-        itemId: string | null
-        categoryId: string | null
-        customItemName: string | null
-        quantity: number
-        unit: string
-        notes: string | null
-        sortOrder: number
-      }> = []
-
-      for (let index = 0; index < input.items.length; index++) {
-        const line = input.items[index]!
-        const lineNum = index + 1
-
-        if (!Number.isFinite(line.quantity) || line.quantity <= 0) {
-          throw new InvHttpError(400, `الكمية في السطر رقم ${lineNum} يجب أن تكون أكبر من صفر.`)
-        }
-
-        const isExternal = opType === 'dispense' && dispenseScope === 'external'
-
-        if (!isExternal) {
-          // Internal dispense OR supply: MUST link to a valid active item in the same fiscal year
-          if (!line.itemId) {
-            throw new InvHttpError(
-              400,
-              `السطر رقم ${lineNum} يجب أن يرتبط بصنف مسجّل في المستودع.`,
-            )
-          }
-          const matchedItem = itemsMap.get(line.itemId)
-          if (!matchedItem) {
-            throw new InvHttpError(
-              400,
-              `الصنف المحدد في السطر رقم ${lineNum} غير موجود أو غير مفعّل في السنة المالية ${yearRow.year_number}.`,
-            )
-          }
-          preparedLines.push({
-            itemId: matchedItem.id,
-            categoryId: matchedItem.category_id,
-            customItemName: null,
-            quantity: Number(line.quantity.toFixed(2)),
-            unit: (line.unit?.trim() || matchedItem.unit || 'عدد').slice(0, 64),
-            notes: line.notes,
-            sortOrder: lineNum,
-          })
-        } else {
-          // External dispense: allows registered item OR free custom item (never deducts stock)
-          if (line.itemId) {
-            const matchedItem = itemsMap.get(line.itemId)
-            if (!matchedItem) {
-              throw new InvHttpError(
-                400,
-                `الصنف المحدد في السطر رقم ${lineNum} غير موجود أو غير مفعّل في السنة المالية ${yearRow.year_number}.`,
-              )
-            }
-            preparedLines.push({
-              itemId: matchedItem.id,
-              categoryId: matchedItem.category_id,
-              customItemName: null,
-              quantity: Number(line.quantity.toFixed(2)),
-              unit: (line.unit?.trim() || matchedItem.unit || 'عدد').slice(0, 64),
-              notes: line.notes,
-              sortOrder: lineNum,
-            })
-          } else {
-            const customName = line.customItemName?.trim() ?? ''
-            if (!customName) {
-              throw new InvHttpError(
-                400,
-                `في الصرف الخارجي (السطر رقم ${lineNum}) يجب اختيار صنف مسجّل أو كتابة اسم البند الخارجي.`,
-              )
-            }
-            let resolvedCategoryId: string | null = null
-            if (line.categoryId) {
-              if (!catById.has(line.categoryId)) {
-                throw new InvHttpError(400, `القسم المحدد في السطر رقم ${lineNum} غير صالح.`)
-              }
-              resolvedCategoryId = line.categoryId
-            } else if (line.categoryCode) {
-              const found = catByCode.get(line.categoryCode)
-              if (!found) {
-                throw new InvHttpError(400, `القسم المحدد في السطر رقم ${lineNum} غير صالح.`)
-              }
-              resolvedCategoryId = found
-            }
-
-            preparedLines.push({
-              itemId: null,
-              categoryId: resolvedCategoryId,
-              customItemName: customName.slice(0, 300),
-              quantity: Number(line.quantity.toFixed(2)),
-              unit: (line.unit?.trim() || 'عدد').slice(0, 64),
-              notes: line.notes,
-              sortOrder: lineNum,
-            })
-          }
-        }
-      }
+      const preparedLines = await validateAndPrepareOperationLines(client, {
+        yearId: yearRow.id,
+        yearNumber: Number(yearRow.year_number),
+        opType,
+        dispenseScope,
+        items: input.items,
+      })
 
       // Server-enforced auto-fill from active user's account display_name
       const activeUserName = actor.fullName
@@ -664,47 +817,11 @@ export class InvOperationsService {
         mosqueName: input.mosqueName,
       })
 
-      const createdRowRes = await client.query<RawOperationRow>(
-        `
-        SELECT
-          o.id,
-          o.operation_code,
-          o.year_id,
-          y.year_number,
-          o.op_type,
-          o.dispense_scope,
-          o.status,
-          o.mosque_name,
-          o.district,
-          o.imam_name,
-          o.imam_phone,
-          o.deliverer_name,
-          o.receiver_name,
-          o.receiver_id_number,
-          o.registry_number,
-          o.operation_date,
-          o.notes,
-          o.form_template_key,
-          o.created_by,
-          u.display_name AS created_by_name,
-          o.approved_by,
-          o.approved_at,
-          o.received_confirmed_by,
-          o.received_confirmed_at,
-          o.receipt_method,
-          o.rejection_reason,
-          o.created_at,
-          o.updated_at
-        FROM app.inv_operations o
-        JOIN app.inv_years y ON y.id = o.year_id
-        LEFT JOIN app.users u ON u.id = o.created_by
-        WHERE o.id = $1 AND o.deleted_at IS NULL
-        `,
-        [opId],
-      )
-
-      const hydrated = await hydrateOperations(client, createdRowRes.rows)
-      return hydrated[0]!
+      const created = await fetchOperationByIdTx(client, opId)
+      if (!created) {
+        throw new InvHttpError(500, 'تعذّر استرجاع العملية بعد إنشائها.')
+      }
+      return created
     })
   }
 
@@ -789,43 +906,12 @@ export class InvOperationsService {
 
       const limitClause =
         options.limit !== undefined && options.limit > 0
-          ? `LIMIT ${Math.min(200, Math.floor(options.limit))}`
-          : 'LIMIT 200'
+          ? `LIMIT ${Math.min(500, Math.floor(options.limit))}`
+          : 'LIMIT 500'
 
       const opsRes = await client.query<RawOperationRow>(
         `
-        SELECT
-          o.id,
-          o.operation_code,
-          o.year_id,
-          y.year_number,
-          o.op_type,
-          o.dispense_scope,
-          o.status,
-          o.mosque_name,
-          o.district,
-          o.imam_name,
-          o.imam_phone,
-          o.deliverer_name,
-          o.receiver_name,
-          o.receiver_id_number,
-          o.registry_number,
-          o.operation_date,
-          o.notes,
-          o.form_template_key,
-          o.created_by,
-          u.display_name AS created_by_name,
-          o.approved_by,
-          o.approved_at,
-          o.received_confirmed_by,
-          o.received_confirmed_at,
-          o.receipt_method,
-          o.rejection_reason,
-          o.created_at,
-          o.updated_at
-        FROM app.inv_operations o
-        JOIN app.inv_years y ON y.id = o.year_id
-        LEFT JOIN app.users u ON u.id = o.created_by
+        ${OPERATION_SELECT_SQL}
         WHERE ${conditions.join(' AND ')}
         ORDER BY o.created_at DESC, o.operation_code DESC
         ${limitClause}
@@ -850,52 +936,11 @@ export class InvOperationsService {
     return withActor(this.pool, session, async (client) => {
       await resolveInventoryUser(client, session.userId, fallbackDisplayName)
 
-      const opRes = await client.query<RawOperationRow>(
-        `
-        SELECT
-          o.id,
-          o.operation_code,
-          o.year_id,
-          y.year_number,
-          o.op_type,
-          o.dispense_scope,
-          o.status,
-          o.mosque_name,
-          o.district,
-          o.imam_name,
-          o.imam_phone,
-          o.deliverer_name,
-          o.receiver_name,
-          o.receiver_id_number,
-          o.registry_number,
-          o.operation_date,
-          o.notes,
-          o.form_template_key,
-          o.created_by,
-          u.display_name AS created_by_name,
-          o.approved_by,
-          o.approved_at,
-          o.received_confirmed_by,
-          o.received_confirmed_at,
-          o.receipt_method,
-          o.rejection_reason,
-          o.created_at,
-          o.updated_at
-        FROM app.inv_operations o
-        JOIN app.inv_years y ON y.id = o.year_id
-        LEFT JOIN app.users u ON u.id = o.created_by
-        WHERE o.id = $1 AND o.deleted_at IS NULL
-        `,
-        [operationId],
-      )
-
-      const row = opRes.rows[0]
-      if (!row) {
+      const op = await fetchOperationByIdTx(client, operationId)
+      if (!op) {
         throw new InvHttpError(404, 'العملية المطلوبة غير موجودة.')
       }
-
-      const hydrated = await hydrateOperations(client, [row])
-      return hydrated[0]!
+      return op
     })
   }
 }

@@ -26,6 +26,8 @@ export type InvIconName =
   | 'lock'
   | 'chevronDown'
   | 'externalLink'
+  | 'rotateCcw'
+  | 'xCircle'
 
 export function InvIcon({
   name,
@@ -277,6 +279,21 @@ export function InvIcon({
           <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
           <polyline points="15 3 21 3 21 9" />
           <line x1="10" y1="14" x2="21" y2="3" />
+        </svg>
+      )
+    case 'rotateCcw':
+      return (
+        <svg {...common}>
+          <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+          <path d="M3 3v5h5" />
+        </svg>
+      )
+    case 'xCircle':
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="12" r="9" />
+          <path d="M15 9l-6 6" />
+          <path d="M9 9l6 6" />
         </svg>
       )
   }

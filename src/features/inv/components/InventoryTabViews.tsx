@@ -3,6 +3,7 @@ import {
   type InvBootstrapResponse,
   type InvTabKey,
 } from '../domain/contracts'
+import { ApprovalsView } from './ApprovalsView'
 import { InventoryBoardView } from './InventoryBoardView'
 import { InvIcon } from './InvIcons'
 import { OperationsView } from './OperationsView'
@@ -16,9 +17,8 @@ export function InventoryTabView({
   bootstrap: InvBootstrapResponse
   onRefreshBootstrap?: () => void
 }) {
-  const { user, activeYear, counts } = bootstrap
+  const { activeYear, counts } = bootstrap
   const yearLabel = activeYear ? formatInvNumber(activeYear.year_number) : '2026'
-  const { permissions } = user
 
   switch (tab) {
     case 'board':
@@ -34,49 +34,10 @@ export function InventoryTabView({
 
     case 'approvals':
       return (
-        <>
-          <section className="inv-bento-hero" aria-label="قسم الاعتماد">
-            <div className="inv-bento-hero-text">
-              <h1>الاعتماد</h1>
-              <p>مراجعة طلبات الصرف والتوريد وطلبات التعديل واتخاذ قرار القبول أو الرفض أو الاسترداد.</p>
-            </div>
-            <div className="inv-hero-meta">
-              <span
-                className={`inv-status-pill${permissions.canApprove ? '' : ' inv-status-pill--neutral'}`}
-              >
-                <InvIcon name="approvals" size={16} />
-                <span>
-                  {permissions.canApprove ? 'لديك صلاحية الاعتماد' : 'صلاحية الاعتماد مخصصة للمدير'}
-                </span>
-              </span>
-            </div>
-          </section>
-
-          <section className="inv-bento-card">
-            <div className="inv-card-header">
-              <h2 className="inv-card-title">
-                <InvIcon name="clock" size={20} />
-                <span>الطلبات المعلّقة للاعتماد</span>
-              </h2>
-              <span className="inv-status-pill inv-status-pill--neutral">
-                <span className="inv-num">{formatInvNumber(counts.pendingApprovalCount)}</span>
-                <span>معلّق</span>
-              </span>
-            </div>
-            <div className="inv-empty-box">
-              <span className="inv-empty-icon">
-                <InvIcon name="approvals" size={24} />
-              </span>
-              <h3>
-                لا توجد طلبات معلّقة للاعتماد (<span className="inv-num">{formatInvNumber(counts.pendingApprovalCount)}</span>)
-              </h3>
-              <p>
-                ستظهر هنا طلبات الصرف والتوريد وطلبات التعديل فور إرسالها من تبويب «الصرف والتوريد» مع
-                تفعيل أدوات القبول والرفض والاسترداد في الدفعات القادمة.
-              </p>
-            </div>
-          </section>
-        </>
+        <ApprovalsView
+          bootstrap={bootstrap}
+          onRefreshBootstrap={onRefreshBootstrap}
+        />
       )
 
     case 'forms':

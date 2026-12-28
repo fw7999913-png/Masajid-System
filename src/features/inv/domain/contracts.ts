@@ -1,4 +1,12 @@
-import type { InvCategory, InvRole, InvYear } from './types'
+import type {
+  InvAttachmentType,
+  InvCategory,
+  InvDispenseScope,
+  InvOperationStatus,
+  InvOpType,
+  InvRole,
+  InvYear,
+} from './types'
 
 export interface InvPermissions {
   invRole: InvRole
@@ -118,6 +126,129 @@ export interface InvAdjustItemPayload {
   reason: string
 }
 
+export interface InvAttachmentDto {
+  id: string
+  operationId: string
+  attachmentType: InvAttachmentType
+  fileName: string
+  mimeType: string | null
+  fileSize: number | null
+  uploadedBy: string | null
+  createdAt: string
+  fileUrl: string
+}
+
+export interface InvOperationItemDto {
+  id: string
+  operationId: string
+  itemId: string | null
+  itemCode: string | null
+  itemNameAr: string
+  categoryId: string | null
+  categoryCode: string | null
+  categoryNameAr: string | null
+  customItemName: string | null
+  isCustomItem: boolean
+  quantity: number
+  unit: string
+  notes: string | null
+  sortOrder: number
+}
+
+export interface InvOperationDto {
+  id: string
+  operationCode: string
+  yearId: string
+  yearNumber: number
+  opType: InvOpType
+  dispenseScope: InvDispenseScope | null
+  status: InvOperationStatus
+  mosqueName: string | null
+  district: string | null
+  imamName: string | null
+  imamPhone: string | null
+  delivererName: string | null
+  receiverName: string | null
+  receiverIdNumber: string | null
+  registryNumber: string | null
+  operationDate: string | null
+  notes: string | null
+  formTemplateKey: string | null
+  createdBy: string | null
+  createdByName: string | null
+  approvedBy: string | null
+  approvedAt: string | null
+  receivedConfirmedBy: string | null
+  receivedConfirmedAt: string | null
+  receiptMethod: string | null
+  rejectionReason: string | null
+  createdAt: string
+  updatedAt: string
+  items: InvOperationItemDto[]
+  attachments: InvAttachmentDto[]
+}
+
+export interface InvOperationsListResponse {
+  year: InvYear | null
+  operations: InvOperationDto[]
+  totalCount: number
+}
+
+export interface InvCreateOperationLinePayload {
+  itemId?: string | null
+  categoryId?: string | null
+  categoryCode?: string | null
+  customItemName?: string | null
+  quantity: number
+  unit?: string | null
+  notes?: string | null
+}
+
+export interface InvCreateOperationPayload {
+  yearNumber: number
+  opType: InvOpType
+  dispenseScope?: InvDispenseScope | null
+  mosqueName?: string | null
+  district?: string | null
+  imamName?: string | null
+  imamPhone?: string | null
+  delivererName?: string | null
+  receiverName?: string | null
+  receiverIdNumber?: string | null
+  registryNumber?: string | null
+  operationDate?: string | null
+  notes?: string | null
+  formTemplateKey?: string | null
+  items: InvCreateOperationLinePayload[]
+}
+
+export interface InvFormTemplateOption {
+  key: string
+  labelAr: string
+  recommendedFor: 'dispense' | 'supply' | 'both'
+}
+
+/** The 9 official inventory form templates */
+export const INV_FORM_TEMPLATES: readonly InvFormTemplateOption[] = [
+  { key: 'quran_delivery', labelAr: '1. محضر تسليم مصاحف ودواليب', recommendedFor: 'dispense' },
+  { key: 'maintenance_delivery', labelAr: '2. محضر تسليم أدوات صيانة', recommendedFor: 'dispense' },
+  { key: 'care_delivery', labelAr: '3. محضر تسليم أدوات عناية ونظافة', recommendedFor: 'dispense' },
+  { key: 'fragrance_delivery', labelAr: '4. محضر تسليم أجهزة وعطور أروماتك', recommendedFor: 'dispense' },
+  { key: 'shattaf_delivery', labelAr: '5. محضر تسليم شطافات حلزونية', recommendedFor: 'dispense' },
+  { key: 'assets_custody', labelAr: '6. محضر تسليم وعهدة موجودات الجمعية', recommendedFor: 'dispense' },
+  { key: 'general_dispense', labelAr: '7. محضر صرف وتسليم مواد عام', recommendedFor: 'dispense' },
+  { key: 'external_dispense', labelAr: '8. محضر صرف خارجي (خارج المستودع)', recommendedFor: 'dispense' },
+  { key: 'supply_receipt', labelAr: '9. محضر وإقرار توريد للمستودع', recommendedFor: 'supply' },
+] as const
+
+export const INV_OPERATION_STATUS_LABELS: Record<InvOperationStatus, string> = {
+  pending_approval: 'قيد اعتماد المدير',
+  pending_edit_approval: 'قيد اعتماد التعديل',
+  awaiting_receipt: 'بانتظار تأكيد الاستلام',
+  completed: 'مكتملة ومستلمة',
+  rejected: 'مرفوضة',
+}
+
 export type InvTabKey = 'board' | 'operations' | 'approvals' | 'forms' | 'log' | 'excel'
 
 export interface InvTabDefinition {
@@ -190,4 +321,12 @@ const EN_NUMBER_FORMATTER = new Intl.NumberFormat('en-US', {
 export function formatInvNumber(value: number): string {
   if (!Number.isFinite(value)) return '0'
   return EN_NUMBER_FORMATTER.format(value)
+}
+
+/** Formats byte size strictly using English digits (0-9). */
+export function formatInvFileSize(bytes: number | null | undefined): string {
+  if (bytes === null || bytes === undefined || !Number.isFinite(bytes) || bytes < 0) return '0 B'
+  if (bytes < 1024) return `${Math.round(bytes)} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
 }

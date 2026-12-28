@@ -1,7 +1,17 @@
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import path from 'node:path'
 import type { Pool } from 'pg'
 import type { AuthenticatedSessionUser } from '../../auth/sessions.ts'
 import { ValidationError } from '../../contracts/validation.ts'
 import type { TrustedSession } from '../../data/session.ts'
+import { InvAttachmentsService, readInvAttachmentUpload } from './attachments.ts'
+import {
+  InvOperationsService,
+  type InvCreateOperationInput,
+  type InvCreateOperationLineInput,
+  type InvDispenseScope,
+  type InvOpType,
+} from './operationsService.ts'
 import {
   InvHttpError,
   InventoryService,
@@ -18,9 +28,13 @@ export interface InventoryRouteContext {
   user: AuthenticatedSessionUser
   send: (status: number, value?: unknown) => void
   readBody?: () => Promise<unknown>
+  req?: IncomingMessage
+  res?: ServerResponse
+  storageDir?: string
 }
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 
 function parseOptionalYearParam(raw: string | null): number | undefined {
   if (raw === null || raw.trim() === '') return undefined
@@ -173,6 +187,96 @@ function parseAdjustItemBody(raw: unknown): InvAdjustItemInput {
   }
 }
 
+function parseOptionalUuid(value: unknown, labelAr: string): string | null {
+  if (value === undefined || value === null || value === '') return null
+  if (typeof value !== 'string' || !UUID_PATTERN.test(value.trim())) {
+    throw new InvHttpError(400, `قيمة «${labelAr}» ليست معرّفاً صالحاً.`)
+  }
+  return value.trim()
+}
+
+function parseOptionalIsoDate(value: unknown, labelAr: string): string | null {
+  if (value === undefined || value === null || value === '') return null
+  if (typeof value !== 'string' || !ISO_DATE_PATTERN.test(value.trim())) {
+    throw new InvHttpError(400, `صيغة «${labelAr}» يجب أن تكون YYYY-MM-DD.`)
+  }
+  const clean = value.trim()
+  const dt = new Date(`${clean}T00:00:00Z`)
+  if (Number.isNaN(dt.getTime()) || dt.toISOString().slice(0, 10) !== clean) {
+    throw new InvHttpError(400, `تاريخ «${labelAr}» غير صالح.`)
+  }
+  return clean
+}
+
+function parseCreateOperationBody(raw: unknown): InvCreateOperationInput {
+  const obj = requireJsonObject(raw)
+
+  const yearNumber = obj.yearNumber !== undefined
+    ? parseFiniteNumber(obj.yearNumber, 'السنة المالية')
+    : 2026
+  if (!Number.isInteger(yearNumber) || yearNumber < 2000 || yearNumber > 2200) {
+    throw new InvHttpError(400, 'السنة المالية خارج النطاق المدعوم.')
+  }
+
+  const rawOpType = typeof obj.opType === 'string' ? obj.opType.trim() : ''
+  if (rawOpType !== 'dispense' && rawOpType !== 'supply') {
+    throw new InvHttpError(400, 'نوع العملية يجب أن يكون صرفاً (dispense) أو توريداً (supply).')
+  }
+  const opType: InvOpType = rawOpType
+
+  let dispenseScope: InvDispenseScope | null = null
+  if (opType === 'dispense') {
+    const rawScope = typeof obj.dispenseScope === 'string' ? obj.dispenseScope.trim() : ''
+    if (rawScope !== 'internal' && rawScope !== 'external') {
+      throw new InvHttpError(400, 'نطاق الصرف يجب أن يكون داخلياً (internal) أو خارجياً (external).')
+    }
+    dispenseScope = rawScope
+  }
+
+  if (!Array.isArray(obj.items) || obj.items.length === 0) {
+    throw new InvHttpError(400, 'يجب إضافة بند واحد على الأقل للعملية.')
+  }
+
+  const items: InvCreateOperationLineInput[] = obj.items.map((entry, idx) => {
+    const row = requireJsonObject(entry)
+    return {
+      itemId: parseOptionalUuid(row.itemId, `معرّف الصنف (السطر ${idx + 1})`),
+      categoryId: parseOptionalUuid(row.categoryId, `معرّف القسم (السطر ${idx + 1})`),
+      categoryCode: parseOptionalNullableText(row.categoryCode, `رمز القسم (السطر ${idx + 1})`, 64) ?? null,
+      customItemName: parseOptionalNullableText(row.customItemName, `اسم البند الخارجي (السطر ${idx + 1})`, 300) ?? null,
+      quantity: parseFiniteNumber(row.quantity, `الكمية (السطر ${idx + 1})`, { disallowZero: true }),
+      unit: parseOptionalNullableText(row.unit, `الوحدة (السطر ${idx + 1})`, 64) ?? null,
+      notes: parseOptionalNullableText(row.notes, `ملاحظات السطر ${idx + 1}`, 500) ?? null,
+    }
+  })
+
+  return {
+    yearNumber,
+    opType,
+    dispenseScope,
+    mosqueName: parseOptionalNullableText(obj.mosqueName, 'اسم المسجد / الجهة', 300) ?? null,
+    district: parseOptionalNullableText(obj.district, 'الحي', 200) ?? null,
+    imamName: parseOptionalNullableText(obj.imamName, 'اسم الإمام / المسؤول', 200) ?? null,
+    imamPhone: parseOptionalNullableText(obj.imamPhone, 'جوال الإمام / المستلم', 64) ?? null,
+    delivererName: parseOptionalNullableText(obj.delivererName, 'اسم المسلِّم', 200) ?? null,
+    receiverName: parseOptionalNullableText(obj.receiverName, 'اسم المستلم', 200) ?? null,
+    receiverIdNumber: parseOptionalNullableText(obj.receiverIdNumber, 'رقم الهوية', 64) ?? null,
+    registryNumber: parseOptionalNullableText(obj.registryNumber, 'رقم السجل / الطلب', 64) ?? null,
+    operationDate: parseOptionalIsoDate(obj.operationDate, 'تاريخ العملية'),
+    notes: parseOptionalNullableText(obj.notes, 'الملاحظات', 2000) ?? null,
+    formTemplateKey: parseOptionalNullableText(obj.formTemplateKey, 'المحضر الرسمي', 100) ?? null,
+    items,
+  }
+}
+
+function resolveInvStorageRoot(ctx: InventoryRouteContext): string {
+  if (ctx.storageDir && ctx.storageDir.trim()) {
+    return path.resolve(ctx.storageDir)
+  }
+  const raw = (process.env.UPLOADS_DIR ?? '').trim() || (process.env.STORAGE_DIR ?? '').trim() || '.local-data/attachments'
+  return path.resolve(raw)
+}
+
 async function readJson(ctx: InventoryRouteContext): Promise<unknown> {
   if (!ctx.readBody) {
     throw new InvHttpError(500, 'قارئ بيانات الطلب غير مهيأ.')
@@ -202,6 +306,8 @@ export async function handleInventoryRequest(
   }
 
   const service = new InventoryService(pool)
+  const operationsService = new InvOperationsService(pool)
+  const attachmentsService = new InvAttachmentsService(pool, resolveInvStorageRoot(ctx))
 
   try {
     if (reqPath === '/api/inventory/health' && method === 'GET') {
@@ -271,6 +377,79 @@ export async function handleInventoryRequest(
       // Logical soft-archive only (UPDATE deleted_at, deleted_by, is_active = false)
       const itemId = parseUuidParam(itemMatch[1]!)
       send(200, await service.archiveItem(actor, itemId, user.name))
+      return true
+    }
+
+    // ---- Operations ----
+    if (reqPath === '/api/inventory/operations' && method === 'GET') {
+      const yearNumber = parseOptionalYearParam(parsedUrl.searchParams.get('year'))
+      const status = parsedUrl.searchParams.get('status') ?? undefined
+      const opType = parsedUrl.searchParams.get('opType') ?? undefined
+      const scope = parsedUrl.searchParams.get('scope') ?? undefined
+      const limitRaw = parsedUrl.searchParams.get('limit')
+      const limit = limitRaw && /^\d+$/.test(limitRaw) ? Number(limitRaw) : undefined
+      send(
+        200,
+        await operationsService.listOperations(actor, {
+          yearNumber,
+          status,
+          opType,
+          scope,
+          limit,
+          fallbackDisplayName: user.name,
+        }),
+      )
+      return true
+    }
+
+    if (reqPath === '/api/inventory/operations' && method === 'POST') {
+      const input = parseCreateOperationBody(await readJson(ctx))
+      send(201, await operationsService.createOperation(actor, input, user.name))
+      return true
+    }
+
+    const opAttachmentsMatch = reqPath.match(/^\/api\/inventory\/operations\/([^/]+)\/attachments$/)
+    if (opAttachmentsMatch && method === 'POST') {
+      const operationId = parseUuidParam(opAttachmentsMatch[1]!)
+      if (!ctx.req) {
+        throw new InvHttpError(500, 'تدفق الطلب غير متاح لرفع المرفقات.')
+      }
+      const uploaded = await readInvAttachmentUpload(ctx.req)
+      const dto = await attachmentsService.uploadForOperation(actor, operationId, uploaded, user.name)
+      send(201, dto)
+      return true
+    }
+
+    const opDetailMatch = reqPath.match(/^\/api\/inventory\/operations\/([^/]+)$/)
+    if (opDetailMatch && method === 'GET') {
+      const operationId = parseUuidParam(opDetailMatch[1]!)
+      send(200, await operationsService.getOperationById(actor, operationId, user.name))
+      return true
+    }
+
+    // ---- Attachments ----
+    const attFileMatch = reqPath.match(/^\/api\/inventory\/attachments\/([^/]+)\/file$/)
+    if (attFileMatch && method === 'GET') {
+      const attachmentId = parseUuidParam(attFileMatch[1]!)
+      if (!ctx.res) {
+        throw new InvHttpError(500, 'كائن الاستجابة غير متاح لتقديم الملف.')
+      }
+      const forceDownload = parsedUrl.searchParams.get('download') === '1'
+      const file = await attachmentsService.readAttachmentFile(actor, attachmentId, forceDownload, user.name)
+      ctx.res.statusCode = 200
+      ctx.res.setHeader('Content-Type', file.mimeType)
+      ctx.res.setHeader('Content-Length', String(file.data.length))
+      ctx.res.setHeader('X-Content-Type-Options', 'nosniff')
+      ctx.res.setHeader('Content-Disposition', file.contentDisposition)
+      ctx.res.setHeader('Cache-Control', 'private, no-store')
+      ctx.res.end(file.data)
+      return true
+    }
+
+    const attArchiveMatch = reqPath.match(/^\/api\/inventory\/attachments\/([^/]+)\/archive$/)
+    if (attArchiveMatch && method === 'POST') {
+      const attachmentId = parseUuidParam(attArchiveMatch[1]!)
+      send(200, await attachmentsService.archiveAttachment(actor, attachmentId, user.name))
       return true
     }
 

@@ -5,13 +5,16 @@ import {
 } from '../domain/contracts'
 import { InventoryBoardView } from './InventoryBoardView'
 import { InvIcon } from './InvIcons'
+import { OperationsView } from './OperationsView'
 
 export function InventoryTabView({
   tab,
   bootstrap,
+  onRefreshBootstrap,
 }: {
   tab: InvTabKey
   bootstrap: InvBootstrapResponse
+  onRefreshBootstrap?: () => void
 }) {
   const { user, activeYear, counts } = bootstrap
   const yearLabel = activeYear ? formatInvNumber(activeYear.year_number) : '2026'
@@ -23,52 +26,10 @@ export function InventoryTabView({
 
     case 'operations':
       return (
-        <>
-          <section className="inv-bento-hero" aria-label="قسم الصرف والتوريد">
-            <div className="inv-bento-hero-text">
-              <h1>الصرف والتوريد</h1>
-              <p>
-                إنشاء طلبات الصرف (الداخلي والخارجي) وسلة الصرف وطلبات التوريد للسنة المالية{' '}
-                <strong className="inv-num">{yearLabel}</strong>.
-              </p>
-            </div>
-            <div className="inv-hero-meta">
-              <span className="inv-status-pill">
-                <InvIcon name="checkCircle" size={16} />
-                <span>
-                  {permissions.canCreateOperations ? 'مصرح بإنشاء العمليات وتأكيد الاستلام' : 'عرض فقط'}
-                </span>
-              </span>
-            </div>
-          </section>
-
-          <section className="inv-bento-card">
-            <div className="inv-empty-box">
-              <span className="inv-empty-icon">
-                <InvIcon name="operations" size={24} />
-              </span>
-              <h3>واجهة الصرف والتوريد جاهزة للدفعات القادمة</h3>
-              <p>
-                سيتم ربط اسم المسلِّم تلقائياً بحسابك الحالي (<strong>{user.fullName}</strong>) وتفعيل سلة
-                الصرف وتوثيق التوريد وتأكيد الاستلام الإلكتروني واليدوي في الدفعات القادمة.
-              </p>
-            </div>
-            <div className="inv-checklist-grid">
-              <div className="inv-info-tile">
-                <strong>بانتظار الاعتماد حالياً</strong>
-                <span>
-                  <strong className="inv-num">{formatInvNumber(counts.pendingApprovalCount)}</strong> طلب
-                </span>
-              </div>
-              <div className="inv-info-tile">
-                <strong>بانتظار تأكيد الاستلام</strong>
-                <span>
-                  <strong className="inv-num">{formatInvNumber(counts.awaitingReceiptCount)}</strong> عملية
-                </span>
-              </div>
-            </div>
-          </section>
-        </>
+        <OperationsView
+          bootstrap={bootstrap}
+          onOperationCreated={onRefreshBootstrap}
+        />
       )
 
     case 'approvals':

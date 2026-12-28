@@ -1,14 +1,19 @@
 import type {
   InvAdjustItemPayload,
+  InvAttachmentDto,
   InvBootstrapResponse,
   InvCreateItemPayload,
+  InvCreateOperationPayload,
   InvHealthResponse,
   InvItemDto,
   InvItemsListResponse,
+  InvOperationDto,
+  InvOperationsListResponse,
   InvStockAdjustmentDto,
   InvUpdateItemPayload,
   InvUserProfile,
 } from '../domain/contracts'
+import type { InvAttachmentType } from '../domain/types'
 
 export class InventoryApiError extends Error {
   readonly status: number
@@ -119,4 +124,78 @@ export function archiveInventoryItem(itemId: string): Promise<{ id: string; arch
     `items/${encodeURIComponent(itemId)}/archive`,
     { method: 'POST', body: {} },
   )
+}
+
+export function fetchInventoryOperations(
+  params: { year?: number; status?: string; opType?: string; scope?: string; limit?: number },
+  signal?: AbortSignal,
+): Promise<InvOperationsListResponse> {
+  const query = new URLSearchParams()
+  if (params.year !== undefined) query.set('year', String(params.year))
+  if (params.status && params.status !== 'all') query.set('status', params.status)
+  if (params.opType && params.opType !== 'all') query.set('opType', params.opType)
+  if (params.scope && params.scope !== 'all') query.set('scope', params.scope)
+  if (params.limit !== undefined) query.set('limit', String(params.limit))
+  const suffix = query.toString() ? `?${query.toString()}` : ''
+  return invRequest<InvOperationsListResponse>(`operations${suffix}`, { signal })
+}
+
+export function fetchInventoryOperation(
+  operationId: string,
+  signal?: AbortSignal,
+): Promise<InvOperationDto> {
+  return invRequest<InvOperationDto>(`operations/${encodeURIComponent(operationId)}`, { signal })
+}
+
+export function createInventoryOperation(
+  payload: InvCreateOperationPayload,
+): Promise<InvOperationDto> {
+  return invRequest<InvOperationDto>('operations', { method: 'POST', body: payload })
+}
+
+export async function uploadInventoryAttachment(
+  operationId: string,
+  file: File,
+  attachmentType: InvAttachmentType,
+): Promise<InvAttachmentDto> {
+  const formData = new FormData()
+  formData.append('attachmentType', attachmentType)
+  formData.append('file', file, file.name)
+
+  const response = await fetch(
+    `/api/inventory/operations/${encodeURIComponent(operationId)}/attachments`,
+    {
+      method: 'POST',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      body: formData,
+    },
+  )
+
+  if (!response.ok) {
+    if (response.status === 401) {
+      window.dispatchEvent(new Event('masajid-session-ended'))
+    }
+    const parsed = (await response.json().catch(() => null)) as { message?: string } | null
+    throw new InventoryApiError(
+      response.status,
+      parsed?.message ?? 'تعذّر رفع المرفق. تحقق من نوع وحجم الملف وحاول مجدداً.',
+    )
+  }
+
+  return (await response.json()) as InvAttachmentDto
+}
+
+export function archiveInventoryAttachment(
+  attachmentId: string,
+): Promise<{ id: string; archived: true }> {
+  return invRequest<{ id: string; archived: true }>(
+    `attachments/${encodeURIComponent(attachmentId)}/archive`,
+    { method: 'POST', body: {} },
+  )
+}
+
+export function getInventoryAttachmentFileUrl(attachmentId: string, download = false): string {
+  const base = `/api/inventory/attachments/${encodeURIComponent(attachmentId)}/file`
+  return download ? `${base}?download=1` : base
 }

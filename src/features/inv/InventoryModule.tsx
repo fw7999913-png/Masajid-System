@@ -265,7 +265,11 @@ export default function InventoryModule({ fallbackUser }: InventoryModuleProps) 
               <p>جارٍ تحميل بيانات قسم المخزون والسنة المالية…</p>
             </section>
           ) : bootstrap ? (
-            <InventoryTabView tab={activeTab} bootstrap={bootstrap} />
+            <InventoryTabView
+              tab={activeTab}
+              bootstrap={bootstrap}
+              onRefreshBootstrap={handleRetry}
+            />
           ) : null}
         </main>
       </div>

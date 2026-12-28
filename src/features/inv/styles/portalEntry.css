@@ -1,0 +1,79 @@
+/* Isolated Portal Entry Card for Inventory Module */
+
+.inv-portal-entry-wrap {
+  width: min(1280px, calc(100% - 28px));
+  margin-inline: auto;
+  margin-block: 14px 4px;
+}
+
+.inv-portal-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 14px 18px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #ecfdf5 0%, #ffffff 65%);
+  border: 1px solid #a7f3d0;
+  box-shadow: 0 2px 8px rgba(6, 78, 59, 0.06);
+  color: #064e3b;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.inv-portal-entry:hover {
+  border-color: #10b981;
+  box-shadow: 0 6px 18px rgba(6, 78, 59, 0.1);
+}
+
+.inv-portal-entry-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-inline-size: 0;
+}
+
+.inv-portal-entry-icon {
+  inline-size: 44px;
+  block-size: 44px;
+  border-radius: 12px;
+  background: #0a564a;
+  color: #ecfdf5;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.inv-portal-entry-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-inline-size: 0;
+}
+
+.inv-portal-entry-copy strong {
+  font-size: 1rem;
+  font-weight: 700;
+  color: #064e3b;
+}
+
+.inv-portal-entry-copy span {
+  font-size: 0.84rem;
+  color: #475569;
+}
+
+.inv-portal-entry-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-block-size: 44px;
+  padding-inline: 16px;
+  border-radius: 12px;
+  background: #0a564a;
+  color: #ffffff;
+  font-size: 0.88rem;
+  font-weight: 700;
+  white-space: nowrap;
+}

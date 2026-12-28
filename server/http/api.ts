@@ -14,6 +14,7 @@ import { ArchiveService } from '../services/archive/archiveService.ts'
 import { TrashConflictError, TrashService } from '../services/trash.ts'
 import { WorkspaceService, type BinaryContentResult } from '../services/workspace.ts'
 import { parseReportFormat, ReportsService, type GeneratedReport } from '../services/reports/reportsService.ts'
+import { handleInventoryRequest } from '../services/inv/router.ts'
 import { ForbiddenError } from '../domain/authorization.ts'
 import { NotFoundError } from '../domain/errors.ts'
 import { ValidationError } from '../contracts/validation.ts'
@@ -277,6 +278,7 @@ export function createApi(
         res.setHeader('Set-Cookie', cookie('', 0))
         return send(204)
       }
+      if (reqPath.startsWith('/api/inventory') && await handleInventoryRequest(pool, { reqPath, method, parsedUrl, actor, user, send })) return
       if (reqPath === '/api/project-files' && method === 'GET') return send(200, await projects.fileChoices(actor))
       if (reqPath === '/api/observation-categories' && method === 'GET') return send(200, await field.listCategories(actor))
       if (reqPath === '/api/projects' && method === 'GET') return send(200, await projects.list(actor))

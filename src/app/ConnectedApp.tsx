@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router'
 import type { ProjectArchiveSummary } from '../../shared/archive'
 import type { ProjectDefectsResponse } from '../../shared/defects'
@@ -28,6 +28,7 @@ import { DocumentsVaultPage } from '../features/workspace/pages/DocumentsVaultPa
 import { ProjectIssuesPage } from '../features/workspace/pages/ProjectIssuesPage'
 import { LessonsBankPage } from '../features/workspace/pages/LessonsBankPage'
 import { TrashPage } from '../features/trash/pages/TrashPage'
+import { InventoryPortalEntry } from '../features/inv/components/InventoryPortalEntry'
 import { ContentTopBar } from '../shared/components/ContentTopBar'
 import { ReadOnlyBanner } from '../shared/components/ReadOnlyBanner'
 import { RemoteData } from '../shared/components/RemoteData'
@@ -37,6 +38,7 @@ import { UnsavedChangesProvider } from '../shared/components/UnsavedChangesProvi
 import { AppShell } from './AppShell'
 import { Sidebar } from './Sidebar'
 
+const InventoryModule = lazy(() => import('../features/inv/InventoryModule'))
 const SIDEBAR_STORAGE_KEY = 'masajid:sidebar-collapsed'
 
 function ConnectedDetail({ onProjectsChanged }: { user: Person; onProjectsChanged: () => void }) {
@@ -524,6 +526,14 @@ function ConnectedWorkspace({
     setProjectsTick((t) => t + 1)
   }, [])
 
+  if (pathname === '/inv' || pathname.startsWith('/inv/')) {
+    return (
+      <Suspense fallback={<div style={{ padding: '2rem', textAlign: 'center' }} role="status">جارٍ تحميل قسم المخزون…</div>}>
+        <InventoryModule fallbackUser={{ id: user.id, name: user.name }} />
+      </Suspense>
+    )
+  }
+
   return (
     <AppShell
       connected
@@ -547,16 +557,19 @@ function ConnectedWorkspace({
         <Route
           path="/"
           element={
-            <RemoteData<ProjectRecord[]> key={`projects-home:${projectsTick}`} path="projects">
-              {(projects) => (
-                <ProjectsPage
-                  projects={projects}
-                  supervisor={user}
-                  connected
-                  onProjectsChanged={bumpProjects}
-                />
-              )}
-            </RemoteData>
+            <>
+              <InventoryPortalEntry />
+              <RemoteData<ProjectRecord[]> key={`projects-home:${projectsTick}`} path="projects">
+                {(projects) => (
+                  <ProjectsPage
+                    projects={projects}
+                    supervisor={user}
+                    connected
+                    onProjectsChanged={bumpProjects}
+                  />
+                )}
+              </RemoteData>
+            </>
           }
         />
         <Route path="/notebook" element={<NotebookPage project={null} connected />} />

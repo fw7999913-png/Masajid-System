@@ -278,7 +278,7 @@ export function createApi(
         res.setHeader('Set-Cookie', cookie('', 0))
         return send(204)
       }
-      if (reqPath.startsWith('/api/inventory') && await handleInventoryRequest(pool, { reqPath, method, parsedUrl, actor, user, send })) return
+      if (reqPath.startsWith('/api/inventory') && await handleInventoryRequest(pool, { reqPath, method, parsedUrl, actor, user, send, readBody: () => body(req) })) return
       if (reqPath === '/api/project-files' && method === 'GET') return send(200, await projects.fileChoices(actor))
       if (reqPath === '/api/observation-categories' && method === 'GET') return send(200, await field.listCategories(actor))
       if (reqPath === '/api/projects' && method === 'GET') return send(200, await projects.list(actor))

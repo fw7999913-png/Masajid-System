@@ -3,6 +3,7 @@ import {
   type InvBootstrapResponse,
   type InvTabKey,
 } from '../domain/contracts'
+import { InventoryBoardView } from './InventoryBoardView'
 import { InvIcon } from './InvIcons'
 
 export function InventoryTabView({
@@ -12,116 +13,13 @@ export function InventoryTabView({
   tab: InvTabKey
   bootstrap: InvBootstrapResponse
 }) {
-  const { user, activeYear, categories, counts } = bootstrap
+  const { user, activeYear, counts } = bootstrap
   const yearLabel = activeYear ? formatInvNumber(activeYear.year_number) : '2026'
   const { permissions } = user
 
   switch (tab) {
     case 'board':
-      return (
-        <>
-          <section className="inv-bento-hero" aria-label="ملخص لوحة الجرد">
-            <div className="inv-bento-hero-text">
-              <h1>لوحة الجرد السنوي</h1>
-              <p>
-                متابعة أرصدة المستودع وأقسام الجمعية الستة للسنة المالية{' '}
-                <strong className="inv-num">{yearLabel}</strong>.
-              </p>
-            </div>
-            <div className="inv-hero-meta">
-              <span className="inv-status-pill">
-                <InvIcon name="shield" size={16} />
-                <span>
-                  {permissions.canEditInventory
-                    ? 'وضع الإدارة الكاملة (تعديل واعتماد)'
-                    : 'وضع أمين المستودع (عرض وصرف واستلام)'}
-                </span>
-              </span>
-              {activeYear?.is_closed && (
-                <span className="inv-status-pill inv-status-pill--amber">سنة مغلقة للقراءة فقط</span>
-              )}
-            </div>
-          </section>
-
-          <section className="inv-kpi-grid" aria-label="المؤشرات الابتدائية من قاعدة البيانات">
-            <article className="inv-kpi-card inv-kpi-card--highlight">
-              <span className="inv-kpi-label">الأصناف النشطة</span>
-              <strong className="inv-kpi-value inv-num">{formatInvNumber(counts.itemsCount)}</strong>
-              <span className="inv-kpi-sub">السنة المالية {yearLabel}</span>
-            </article>
-            <article className="inv-kpi-card">
-              <span className="inv-kpi-label">بانتظار الاعتماد</span>
-              <strong className="inv-kpi-value inv-num">{formatInvNumber(counts.pendingApprovalCount)}</strong>
-              <span className="inv-kpi-sub">طلبات صرف وتوريد</span>
-            </article>
-            <article className="inv-kpi-card">
-              <span className="inv-kpi-label">بانتظار الاستلام</span>
-              <strong className="inv-kpi-value inv-num">{formatInvNumber(counts.awaitingReceiptCount)}</strong>
-              <span className="inv-kpi-sub">تأكيد الاستلام</span>
-            </article>
-            <article className="inv-kpi-card">
-              <span className="inv-kpi-label">عمليات السجل المكتملة</span>
-              <strong className="inv-kpi-value inv-num">{formatInvNumber(counts.completedCount)}</strong>
-              <span className="inv-kpi-sub">موثّقة بالكامل</span>
-            </article>
-            <article className="inv-kpi-card">
-              <span className="inv-kpi-label">الاستبيانات</span>
-              <strong className="inv-kpi-value inv-num">{formatInvNumber(counts.surveysCount)}</strong>
-              <span className="inv-kpi-sub">استبيان رضا المستفيد</span>
-            </article>
-          </section>
-
-          <section className="inv-bento-card" aria-label="أقسام المخزون الستة">
-            <div className="inv-card-header">
-              <h2 className="inv-card-title">
-                <InvIcon name="category" size={20} />
-                <span>أقسام المخزون المعتمدة</span>
-              </h2>
-              <span className="inv-status-pill inv-status-pill--neutral">
-                <span className="inv-num">{formatInvNumber(categories.length)}</span>
-                <span>أقسام رئيسية</span>
-              </span>
-            </div>
-
-            {categories.length === 0 ? (
-              <div className="inv-empty-box">
-                <span className="inv-empty-icon">
-                  <InvIcon name="category" size={24} />
-                </span>
-                <h3>لم تُضف أقسام مخزون بعد</h3>
-                <p>سيتم عرض الأقسام المعتمدة تلقائياً فور تهيئة بيانات القاعدة.</p>
-              </div>
-            ) : (
-              <div className="inv-categories-grid">
-                {categories.map((cat) => (
-                  <article key={cat.id} className="inv-category-tile">
-                    <div className="inv-category-tile-main">
-                      <span className="inv-category-order inv-num">
-                        {formatInvNumber(cat.sort_order)}
-                      </span>
-                      <div>
-                        <div className="inv-category-name">{cat.name_ar}</div>
-                        <div className="inv-category-code">{cat.code}</div>
-                      </div>
-                    </div>
-                  </article>
-                ))}
-              </div>
-            )}
-
-            <div className="inv-empty-box">
-              <span className="inv-empty-icon">
-                <InvIcon name="board" size={24} />
-              </span>
-              <h3>بنية لوحة الجرد جاهزة</h3>
-              <p>
-                سيُفعَّل جدول الأصناف الكامل والبحث وتنبيهات الانخفاض (أقل من{' '}
-                <span className="inv-num">10</span>) وتسوية العجز والزيادة والتدوير السنوي في الدفعة القادمة.
-              </p>
-            </div>
-          </section>
-        </>
-      )
+      return <InventoryBoardView bootstrap={bootstrap} />
 
     case 'operations':
       return (

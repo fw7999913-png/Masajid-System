@@ -44,22 +44,71 @@ export function normalizeArabicName(raw: string): string {
     .replace(/(^|\s)عبد\s+/g, '$1عبد')
 }
 
+function nameTokens(raw: string): string[] {
+  return normalizeArabicName(raw)
+    .split(' ')
+    .filter((token) => token.length > 0 && token !== 'بن' && token !== 'بن.' && token !== 'ابن')
+}
+
+function matchesNameVariant(
+  raw: string,
+  exactSet: Set<string>,
+  firstLastPairs: ReadonlyArray<readonly [string, string]>,
+): boolean {
+  const normalized = normalizeArabicName(raw)
+  if (!normalized) return false
+  if (exactSet.has(normalized)) return true
+
+  const tokens = nameTokens(normalized)
+  if (tokens.length < 2) return false
+  const first = tokens[0]!
+  const last = tokens[tokens.length - 1]!
+  return firstLastPairs.some(([f, l]) => first === f && last === l)
+}
+
 const MANAGER_NAMES = new Set<string>([
   normalizeArabicName('عبدالرحمن سليمان الدويش'),
+  normalizeArabicName('عبدالرحمن الدويش'),
+  normalizeArabicName('عبد الرحمن سليمان الدويش'),
+  normalizeArabicName('عبد الرحمن الدويش'),
 ])
+
+const MANAGER_PAIRS: ReadonlyArray<readonly [string, string]> = [
+  [normalizeArabicName('عبدالرحمن'), normalizeArabicName('الدويش')],
+]
 
 const FULL_ACCESS_NAMES = new Set<string>([
   normalizeArabicName('محمد الترجمي'),
 ])
+
+const FULL_ACCESS_PAIRS: ReadonlyArray<readonly [string, string]> = [
+  [normalizeArabicName('محمد'), normalizeArabicName('الترجمي')],
+]
+
+const KNOWN_KEEPER_NAMES = new Set<string>([
+  normalizeArabicName('أحمد المغذوي'),
+  normalizeArabicName('أحمد عبدالعزيز الرحيلي'),
+  normalizeArabicName('فيصل عبدالله الحازمي'),
+  normalizeArabicName('خالد هلال العلوي'),
+  normalizeArabicName('مشعل هديبان السهلي'),
+])
+
+const KNOWN_KEEPER_PAIRS: ReadonlyArray<readonly [string, string]> = [
+  [normalizeArabicName('احمد'), normalizeArabicName('المغذوي')],
+  [normalizeArabicName('احمد'), normalizeArabicName('الرحيلي')],
+  [normalizeArabicName('فيصل'), normalizeArabicName('الحازمي')],
+  [normalizeArabicName('خالد'), normalizeArabicName('العلوي')],
+  [normalizeArabicName('مشعل'), normalizeArabicName('السهلي')],
+]
 
 function isValidInvRole(value: unknown): value is InvRole {
   return value === 'manager' || value === 'full_access' || value === 'keeper'
 }
 
 export function resolveDefaultInvRoleByName(displayName: string): InvRole {
-  const normalized = normalizeArabicName(displayName)
-  if (MANAGER_NAMES.has(normalized)) return 'manager'
-  if (FULL_ACCESS_NAMES.has(normalized)) return 'full_access'
+  if (matchesNameVariant(displayName, MANAGER_NAMES, MANAGER_PAIRS)) return 'manager'
+  if (matchesNameVariant(displayName, FULL_ACCESS_NAMES, FULL_ACCESS_PAIRS)) return 'full_access'
+  if (matchesNameVariant(displayName, KNOWN_KEEPER_NAMES, KNOWN_KEEPER_PAIRS)) return 'keeper'
   return 'keeper'
 }
 

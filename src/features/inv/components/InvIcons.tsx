@@ -12,6 +12,15 @@ export type InvIconName =
   | 'clock'
   | 'category'
   | 'arrowLeft'
+  | 'search'
+  | 'plus'
+  | 'edit'
+  | 'trash'
+  | 'scale'
+  | 'close'
+  | 'alert'
+  | 'check'
+  | 'location'
 
 export function InvIcon({
   name,
@@ -159,6 +168,75 @@ export function InvIcon({
         <svg {...common}>
           <path d="M19 12H5" />
           <path d="M11 6l-6 6 6 6" />
+        </svg>
+      )
+    case 'search':
+      return (
+        <svg {...common}>
+          <circle cx="11" cy="11" r="7" />
+          <path d="M21 21l-4.35-4.35" />
+        </svg>
+      )
+    case 'plus':
+      return (
+        <svg {...common}>
+          <path d="M12 5v14" />
+          <path d="M5 12h14" />
+        </svg>
+      )
+    case 'edit':
+      return (
+        <svg {...common}>
+          <path d="M12 20h9" />
+          <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+        </svg>
+      )
+    case 'trash':
+      return (
+        <svg {...common}>
+          <path d="M3 6h18" />
+          <path d="M8 6V4h8v2" />
+          <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+          <path d="M10 11v6" />
+          <path d="M14 11v6" />
+        </svg>
+      )
+    case 'scale':
+      return (
+        <svg {...common}>
+          <path d="M12 3v18" />
+          <path d="M5 7h14" />
+          <path d="M5 7l-3 7h6l-3-7Z" />
+          <path d="M19 7l-3 7h6l-3-7Z" />
+          <path d="M8 21h8" />
+        </svg>
+      )
+    case 'close':
+      return (
+        <svg {...common}>
+          <path d="M18 6L6 18" />
+          <path d="M6 6l12 12" />
+        </svg>
+      )
+    case 'alert':
+      return (
+        <svg {...common}>
+          <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
+          <path d="M12 9v4" />
+          <path d="M12 17h.01" />
+        </svg>
+      )
+    case 'check':
+      return (
+        <svg {...common}>
+          <path d="M20 6L9 17l-5-5" />
+        </svg>
+      )
+    case 'location':
+      return (
+        <svg {...common}>
+          <path d="M12 21s-6-5.33-6-10a6 6 0 1 1 12 0c0 4.67-6 10-6 10Z" />
+          <circle cx="12" cy="11" r="2.5" />
         </svg>
       )
   }

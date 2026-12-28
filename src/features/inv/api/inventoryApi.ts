@@ -1,6 +1,12 @@
 import type {
+  InvAdjustItemPayload,
   InvBootstrapResponse,
+  InvCreateItemPayload,
   InvHealthResponse,
+  InvItemDto,
+  InvItemsListResponse,
+  InvStockAdjustmentDto,
+  InvUpdateItemPayload,
   InvUserProfile,
 } from '../domain/contracts'
 
@@ -69,4 +75,48 @@ export function fetchInventoryBootstrap(
 
 export function fetchInventoryHealth(signal?: AbortSignal): Promise<InvHealthResponse> {
   return invRequest<InvHealthResponse>('health', { signal })
+}
+
+export function fetchInventoryItems(
+  params: { year?: number; category?: string; subGroup?: string; search?: string },
+  signal?: AbortSignal,
+): Promise<InvItemsListResponse> {
+  const query = new URLSearchParams()
+  if (params.year !== undefined) query.set('year', String(params.year))
+  if (params.category && params.category !== 'all') query.set('category', params.category)
+  if (params.subGroup && params.subGroup !== 'all') query.set('subGroup', params.subGroup)
+  if (params.search?.trim()) query.set('search', params.search.trim())
+  const suffix = query.toString() ? `?${query.toString()}` : ''
+  return invRequest<InvItemsListResponse>(`items${suffix}`, { signal })
+}
+
+export function createInventoryItem(payload: InvCreateItemPayload): Promise<InvItemDto> {
+  return invRequest<InvItemDto>('items', { method: 'POST', body: payload })
+}
+
+export function updateInventoryItem(
+  itemId: string,
+  payload: InvUpdateItemPayload,
+): Promise<InvItemDto> {
+  return invRequest<InvItemDto>(`items/${encodeURIComponent(itemId)}`, {
+    method: 'PATCH',
+    body: payload,
+  })
+}
+
+export function adjustInventoryItem(
+  itemId: string,
+  payload: InvAdjustItemPayload,
+): Promise<{ item: InvItemDto; adjustment: InvStockAdjustmentDto }> {
+  return invRequest<{ item: InvItemDto; adjustment: InvStockAdjustmentDto }>(
+    `items/${encodeURIComponent(itemId)}/adjust`,
+    { method: 'POST', body: payload },
+  )
+}
+
+export function archiveInventoryItem(itemId: string): Promise<{ id: string; archived: true }> {
+  return invRequest<{ id: string; archived: true }>(
+    `items/${encodeURIComponent(itemId)}/archive`,
+    { method: 'POST', body: {} },
+  )
 }

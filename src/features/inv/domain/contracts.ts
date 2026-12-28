@@ -42,6 +42,82 @@ export interface InvHealthResponse {
   timestamp: string
 }
 
+export interface InvItemDto {
+  id: string
+  yearId: string
+  yearNumber: number
+  categoryId: string
+  categoryCode: string
+  categoryNameAr: string
+  itemCode: string | null
+  nameAr: string
+  subGroup: string | null
+  unit: string
+  openingBalance: number
+  suppliedQty: number
+  dispensedQty: number
+  adjustmentQty: number
+  totalQty: number
+  remainingQty: number
+  isLowStock: boolean
+  notes: string | null
+  sortOrder: number
+  isActive: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface InvItemsListResponse {
+  year: InvYear | null
+  items: InvItemDto[]
+  totalCount: number
+  filteredCount: number
+}
+
+export interface InvStockAdjustmentDto {
+  id: string
+  yearId: string
+  itemId: string
+  deltaQty: number
+  reason: string
+  createdBy: string | null
+  createdAt: string
+}
+
+export interface InvCreateItemPayload {
+  yearNumber: number
+  categoryCode: string
+  itemCode?: string | null
+  nameAr: string
+  subGroup?: string | null
+  unit: string
+  openingBalance: number
+  suppliedQty: number
+  dispensedQty: number
+  adjustmentQty: number
+  notes?: string | null
+  sortOrder?: number
+}
+
+export interface InvUpdateItemPayload {
+  categoryCode?: string
+  itemCode?: string | null
+  nameAr?: string
+  subGroup?: string | null
+  unit?: string
+  openingBalance?: number
+  suppliedQty?: number
+  dispensedQty?: number
+  adjustmentQty?: number
+  notes?: string | null
+  sortOrder?: number
+}
+
+export interface InvAdjustItemPayload {
+  deltaQty: number
+  reason: string
+}
+
 export type InvTabKey = 'board' | 'operations' | 'approvals' | 'forms' | 'log' | 'excel'
 
 export interface InvTabDefinition {

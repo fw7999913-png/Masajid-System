@@ -70,8 +70,12 @@ function formatSignedDelta(value: number): string {
 
 export function InventoryBoardView({ bootstrap }: { bootstrap: InvBootstrapResponse }) {
   const { user, activeYear, categories } = bootstrap
-  const yearNumber = activeYear?.year_number ?? 2026
-  const yearLabel = formatInvNumber(yearNumber)
+  const rawYear = activeYear?.year_number
+  const yearNumber =
+    typeof rawYear === 'number' && Number.isInteger(rawYear) && rawYear >= 2000 && rawYear <= 2200
+      ? rawYear
+      : 2026
+  const yearLabel = String(yearNumber)
   const canEdit = Boolean(user.permissions.canEditInventory && activeYear && !activeYear.is_closed)
 
   const [selectedCategory, setSelectedCategory] = useState<string>('all')
@@ -395,53 +399,34 @@ export function InventoryBoardView({ bootstrap }: { bootstrap: InvBootstrapRespo
   }, [archiveTarget])
 
   return (
-    <>
-      {/* Hero Header */}
-      <section className="inv-bento-hero" aria-label="ملخص لوحة الجرد">
-        <div className="inv-bento-hero-text">
-          <h1>لوحة الجرد السنوي</h1>
-          <p>
-            متابعة أصناف وأرصدة المستودع للسنة المالية <strong className="inv-num">{yearLabel}</strong>.
-          </p>
-        </div>
-        <div className="inv-hero-meta">
-          <span className="inv-status-pill">
-            <InvIcon name="shield" size={16} />
-            <span>
-              {canEdit ? 'وضع الإدارة الكاملة (تعديل واعتماد)' : 'عرض وبحث فقط'}
-            </span>
+    <div className="inv-board-stack">
+      {/* Closed Year Notice (only when closed) */}
+      {activeYear?.is_closed && (
+        <div className="inv-ops-alert" role="status">
+          <InvIcon name="alert" size={18} />
+          <span>
+            أنت تستعرض أرشيف سنة <strong className="inv-num">{yearLabel}</strong> (للقراءة فقط).
           </span>
-          {activeYear?.is_closed && (
-            <span className="inv-status-pill inv-status-pill--amber">سنة مغلقة للقراءة فقط</span>
-          )}
         </div>
-      </section>
+      )}
 
-      {/* Single KPI Card ONLY: إجمالي الأصناف */}
-      <section className="inv-kpi-single-wrap" aria-label="إحصائية لوحة الجرد">
-        <article className="inv-kpi-card inv-kpi-card--highlight inv-kpi-card--single">
-          <div className="inv-kpi-single-row">
-            <div>
-              <span className="inv-kpi-label">إجمالي الأصناف</span>
-              <div className="inv-kpi-value-row">
-                <strong className="inv-kpi-value inv-num">{formatInvNumber(totalCount)}</strong>
-                <span className="inv-kpi-unit">صنف مسجّل</span>
-              </div>
-              <span className="inv-kpi-sub">
-                السنة المالية <span className="inv-num">{yearLabel}</span>
-                {selectedCategory !== 'all' || debouncedSearch ? (
-                  <>
-                    {' '}
-                    · المعروض حالياً: <strong className="inv-num">{formatInvNumber(items.length)}</strong>
-                  </>
-                ) : null}
-              </span>
-            </div>
-            <span className="inv-kpi-single-icon" aria-hidden="true">
-              <InvIcon name="category" size={26} />
-            </span>
-          </div>
-        </article>
+      {/* Single KPI Card ONLY: إجمالي الأصناف (Matches inventory_preview.html) */}
+      <section className="inv-kpi-bar" aria-label="إحصائية لوحة الجرد">
+        <div className="inv-kpi-bar-info">
+          <span className="inv-kpi-bar-label">إجمالي الأصناف</span>
+          <span className="inv-kpi-bar-sub">
+            السنة المالية <span className="inv-num">{yearLabel}</span>
+            {selectedCategory !== 'all' || debouncedSearch ? (
+              <>
+                {' '}
+                • المعروض حالياً: <strong className="inv-num">{formatInvNumber(items.length)}</strong>
+              </>
+            ) : null}
+          </span>
+        </div>
+        <div className="inv-kpi-bar-right">
+          <strong className="inv-kpi-bar-value inv-num">{formatInvNumber(totalCount)}</strong>
+        </div>
       </section>
 
       {/* Feedback Banner */}
@@ -462,17 +447,16 @@ export function InventoryBoardView({ bootstrap }: { bootstrap: InvBootstrapRespo
         </div>
       )}
 
-      {/* Main Board Card: Search, Filters, Controls & Data */}
-      <section className="inv-bento-card" aria-label="جدول أصناف الجرد">
-        {/* Toolbar: Search + Admin Action Buttons */}
+      {/* Search, Admin Controls & Category Filter Pills Card */}
+      <section className="inv-board-controls-card" aria-label="البحث وتصفية أصناف الجرد">
         <div className="inv-board-toolbar">
           <label className="inv-search-box" htmlFor="inv-board-search">
-            <InvIcon name="search" size={18} />
+            <InvIcon name="search" size={16} />
             <input
               id="inv-board-search"
               type="search"
               className="inv-search-input"
-              placeholder="ابحث باسم الصنف أو الكود (مثال: INV-QRN-01)…"
+              placeholder="ابحث باسم الصنف أو الكود أو المكان..."
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
             />
@@ -499,22 +483,22 @@ export function InventoryBoardView({ bootstrap }: { bootstrap: InvBootstrapRespo
                   setInlineDrafts({})
                 }}
               >
-                <InvIcon name="edit" size={17} />
-                <span>التعديل المباشر</span>
+                <InvIcon name="edit" size={15} />
+                <span>{inlineMode ? 'إنهاء التعديل المباشر ✓' : 'تعديل مباشر'}</span>
               </button>
               <button
                 type="button"
                 className="inv-btn inv-btn--primary"
                 onClick={openCreateModal}
               >
-                <InvIcon name="plus" size={17} />
+                <InvIcon name="plus" size={15} />
                 <span>إضافة بند جديد</span>
               </button>
             </div>
           )}
         </div>
 
-        {/* Category Filter Chips */}
+        {/* Category Filter Pills */}
         <div className="inv-filter-bar" role="tablist" aria-label="تصفية حسب القسم">
           {categoryTabs.map((cat) => {
             const active = selectedCategory === cat.code
@@ -557,473 +541,468 @@ export function InventoryBoardView({ bootstrap }: { bootstrap: InvBootstrapRespo
             })}
           </div>
         )}
+      </section>
 
-        {/* Data States */}
-        {error ? (
-          <div className="inv-state-card inv-state-card--error" role="alert">
-            <h3>تعذّر تحميل أصناف الجرد</h3>
-            <p>{error}</p>
-            <button
-              type="button"
-              className="inv-retry-btn"
-              onClick={() => setReloadTick((t) => t + 1)}
-            >
-              <InvIcon name="refresh" size={17} />
-              <span>إعادة المحاولة</span>
-            </button>
-          </div>
-        ) : loading && items.length === 0 ? (
-          <div className="inv-state-card" role="status" aria-live="polite">
-            <div className="inv-skeleton-bar" style={{ inlineSize: '60%' }} />
-            <div className="inv-skeleton-bar" style={{ inlineSize: '85%' }} />
-            <div className="inv-skeleton-bar" style={{ inlineSize: '50%' }} />
-            <p>جارٍ تحميل أصناف لوحة الجرد…</p>
-          </div>
-        ) : items.length === 0 ? (
+      {/* Data States */}
+      {error ? (
+        <div className="inv-state-card inv-state-card--error" role="alert">
+          <h3>تعذّر تحميل أصناف الجرد</h3>
+          <p>{error}</p>
+          <button
+            type="button"
+            className="inv-retry-btn"
+            onClick={() => setReloadTick((t) => t + 1)}
+          >
+            <InvIcon name="refresh" size={16} />
+            <span>إعادة المحاولة</span>
+          </button>
+        </div>
+      ) : loading && items.length === 0 ? (
+        <div className="inv-state-card" role="status" aria-live="polite">
+          <div className="inv-skeleton-bar" style={{ inlineSize: '60%' }} />
+          <div className="inv-skeleton-bar" style={{ inlineSize: '85%' }} />
+          <div className="inv-skeleton-bar" style={{ inlineSize: '50%' }} />
+          <p>جارٍ تحميل أصناف لوحة الجرد…</p>
+        </div>
+      ) : items.length === 0 ? (
+        <section className="inv-bento-card">
           <div className="inv-empty-box">
             <span className="inv-empty-icon">
-              <InvIcon name="search" size={24} />
+              <InvIcon name="search" size={22} />
             </span>
             <h3>لا توجد أصناف مطابقة</h3>
             <p>جرّب تعديل نص البحث أو اختيار قسم آخر لعرض الأصناف المسجّلة.</p>
           </div>
-        ) : (
-          <>
-            {/* Desktop Table */}
-            <div className="inv-table-wrap">
-              <table className="inv-table">
-                <thead>
-                  <tr>
-                    <th scope="col">الصنف</th>
-                    {showAssetsView ? (
-                      <>
-                        <th scope="col">العدد</th>
-                        <th scope="col">المكان</th>
-                      </>
-                    ) : (
-                      <>
-                        <th scope="col">أول الفترة</th>
-                        <th scope="col">المورّد</th>
-                        <th scope="col">الإجمالي</th>
-                        <th scope="col">المنصرف</th>
-                        <th scope="col">العجز/الزيادة</th>
-                        <th scope="col">المتبقي</th>
-                      </>
-                    )}
-                    {canEdit && <th scope="col">الإجراءات</th>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {items.map((item) => {
-                    const draft = getInlineDraft(item)
-                    const isAsset = item.categoryCode === 'assets'
-                    const isSavingRow = savingInlineId === item.id
-                    return (
-                      <tr key={item.id} className={item.isLowStock ? 'is-low-stock' : ''}>
-                        <td>
-                          <div className="inv-item-cell">
-                            <span className="inv-item-name">{item.nameAr}</span>
-                            <div className="inv-item-meta">
-                              {item.itemCode && (
-                                <span className="inv-code-tag inv-num">{item.itemCode}</span>
-                              )}
-                              <span className="inv-meta-text">{item.unit}</span>
-                              {selectedCategory === 'all' && (
-                                <span className="inv-meta-cat">{item.categoryNameAr}</span>
-                              )}
-                              {item.subGroup && SUB_GROUP_LABELS[item.subGroup] && (
-                                <span className={`inv-subtag inv-subtag--${item.subGroup}`}>
-                                  {SUB_GROUP_LABELS[item.subGroup]}
-                                </span>
-                              )}
-                              {isAsset && !showAssetsView && item.notes && (
-                                <span className="inv-location-tag">
-                                  <InvIcon name="location" size={12} />
-                                  <span>{item.notes}</span>
-                                </span>
-                              )}
-                            </div>
+        </section>
+      ) : (
+        <>
+          {/* Desktop Table (Standalone white rounded-2xl card matching reference) */}
+          <div className="inv-table-wrap">
+            <table className="inv-table">
+              <thead>
+                <tr>
+                  <th scope="col">ت</th>
+                  <th scope="col" className="is-start">الصنف</th>
+                  <th scope="col">الوحدة</th>
+                  {showAssetsView ? (
+                    <>
+                      <th scope="col">العدد</th>
+                      <th scope="col" className="is-start">المكان</th>
+                    </>
+                  ) : (
+                    <>
+                      <th scope="col">أول الفترة</th>
+                      <th scope="col">المورّد</th>
+                      <th scope="col">الإجمالي</th>
+                      <th scope="col">المنصرف</th>
+                      <th scope="col" className="is-remaining-col">المتبقي</th>
+                      <th scope="col">العجز / الزيادة</th>
+                    </>
+                  )}
+                  {canEdit && <th scope="col">إجراءات</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((item, idx) => {
+                  const draft = getInlineDraft(item)
+                  const isAsset = item.categoryCode === 'assets'
+                  const isSavingRow = savingInlineId === item.id
+                  return (
+                    <tr key={item.id} className={item.isLowStock ? 'is-low-stock' : ''}>
+                      <td className="inv-row-seq inv-num">{idx + 1}</td>
+                      <td className="is-start">
+                        <div className="inv-item-cell">
+                          <span className="inv-item-name">{item.nameAr}</span>
+                          <div className="inv-item-meta">
+                            {selectedCategory === 'all' && (
+                              <span className="inv-meta-cat">{item.categoryNameAr}</span>
+                            )}
+                            {item.itemCode && (
+                              <span className="inv-code-tag inv-num">{item.itemCode}</span>
+                            )}
+                            {item.subGroup && SUB_GROUP_LABELS[item.subGroup] && (
+                              <span className={`inv-subtag inv-subtag--${item.subGroup}`}>
+                                {SUB_GROUP_LABELS[item.subGroup]}
+                              </span>
+                            )}
+                            {isAsset && !showAssetsView && item.notes && (
+                              <span className="inv-location-tag">
+                                <InvIcon name="location" size={12} />
+                                <span>{item.notes}</span>
+                              </span>
+                            )}
                           </div>
-                        </td>
+                        </div>
+                      </td>
+                      <td className="inv-meta-text">{item.unit}</td>
 
-                        {showAssetsView ? (
-                          <>
-                            <td>
-                              {canEdit && inlineMode ? (
-                                <input
-                                  type="number"
-                                  min="0"
-                                  step="any"
-                                  className="inv-inline-input inv-num"
-                                  aria-label={`العدد للصنف ${item.nameAr}`}
-                                  value={draft.openingBalance}
-                                  onChange={(e) =>
-                                    updateInlineField(item, 'openingBalance', e.target.value)
-                                  }
-                                />
-                              ) : (
-                                <span className="inv-num inv-qty-strong">
-                                  {formatInvNumber(item.remainingQty)}
-                                </span>
-                              )}
-                            </td>
-                            <td>
-                              {canEdit && inlineMode ? (
-                                <input
-                                  type="text"
-                                  className="inv-inline-input inv-inline-input--text"
-                                  aria-label={`المكان للصنف ${item.nameAr}`}
-                                  value={draft.notes}
-                                  onChange={(e) =>
-                                    updateInlineField(item, 'notes', e.target.value)
-                                  }
-                                />
-                              ) : (
-                                <span className="inv-location-cell">
-                                  <InvIcon name="location" size={14} />
-                                  <span>{item.notes || 'مقر الجمعية'}</span>
-                                </span>
-                              )}
-                            </td>
-                          </>
-                        ) : (
-                          <>
-                            <td>
-                              {canEdit && inlineMode ? (
-                                <input
-                                  type="number"
-                                  min="0"
-                                  step="any"
-                                  className="inv-inline-input inv-num"
-                                  aria-label={`أول الفترة للصنف ${item.nameAr}`}
-                                  value={draft.openingBalance}
-                                  onChange={(e) =>
-                                    updateInlineField(item, 'openingBalance', e.target.value)
-                                  }
-                                />
-                              ) : (
-                                <span className="inv-num">{formatInvNumber(item.openingBalance)}</span>
-                              )}
-                            </td>
-                            <td>
-                              {canEdit && inlineMode ? (
-                                <input
-                                  type="number"
-                                  min="0"
-                                  step="any"
-                                  className="inv-inline-input inv-num"
-                                  aria-label={`المورّد للصنف ${item.nameAr}`}
-                                  value={draft.suppliedQty}
-                                  onChange={(e) =>
-                                    updateInlineField(item, 'suppliedQty', e.target.value)
-                                  }
-                                />
-                              ) : (
-                                <span className="inv-num">{formatInvNumber(item.suppliedQty)}</span>
-                              )}
-                            </td>
-                            <td>
-                              <span className="inv-num inv-qty-total">
-                                {formatInvNumber(item.totalQty)}
-                              </span>
-                            </td>
-                            <td>
-                              {canEdit && inlineMode ? (
-                                <input
-                                  type="number"
-                                  min="0"
-                                  step="any"
-                                  className="inv-inline-input inv-num"
-                                  aria-label={`المنصرف للصنف ${item.nameAr}`}
-                                  value={draft.dispensedQty}
-                                  onChange={(e) =>
-                                    updateInlineField(item, 'dispensedQty', e.target.value)
-                                  }
-                                />
-                              ) : (
-                                <span className="inv-num">{formatInvNumber(item.dispensedQty)}</span>
-                              )}
-                            </td>
-                            <td>
-                              <span
-                                className={`inv-num inv-adj ${
-                                  item.adjustmentQty > 0
-                                    ? 'is-plus'
-                                    : item.adjustmentQty < 0
-                                      ? 'is-minus'
-                                      : ''
-                                }`}
-                              >
-                                {formatSignedDelta(item.adjustmentQty)}
-                              </span>
-                            </td>
-                            <td>
-                              <div className="inv-remaining-cell">
-                                <span className="inv-num inv-qty-remaining">
-                                  {formatInvNumber(item.remainingQty)}
-                                </span>
-                                {item.isLowStock && (
-                                  <span className="inv-low-badge" title="الرصيد أقل من 10">
-                                    <InvIcon name="alert" size={12} />
-                                    <span>منخفض</span>
-                                  </span>
-                                )}
-                              </div>
-                            </td>
-                          </>
-                        )}
-
-                        {canEdit && (
+                      {showAssetsView ? (
+                        <>
                           <td>
-                            <div className="inv-row-actions">
-                              {inlineMode && (
-                                <button
-                                  type="button"
-                                  className="inv-act-btn inv-act-btn--save"
-                                  onClick={() => void handleSaveInline(item)}
-                                  disabled={isSavingRow}
-                                  title="حفظ التعديل المباشر"
-                                >
-                                  <InvIcon name="check" size={15} />
-                                  <span>{isSavingRow ? 'جارٍ…' : 'حفظ'}</span>
-                                </button>
+                            {canEdit && inlineMode ? (
+                              <input
+                                type="number"
+                                min="0"
+                                step="any"
+                                className="inv-inline-input inv-num"
+                                aria-label={`العدد للصنف ${item.nameAr}`}
+                                value={draft.openingBalance}
+                                onChange={(e) =>
+                                  updateInlineField(item, 'openingBalance', e.target.value)
+                                }
+                              />
+                            ) : (
+                              <span className="inv-num inv-qty-strong">
+                                {formatInvNumber(item.remainingQty)}
+                              </span>
+                            )}
+                          </td>
+                          <td className="is-start">
+                            {canEdit && inlineMode ? (
+                              <input
+                                type="text"
+                                className="inv-inline-input inv-inline-input--text"
+                                aria-label={`المكان للصنف ${item.nameAr}`}
+                                value={draft.notes}
+                                onChange={(e) =>
+                                  updateInlineField(item, 'notes', e.target.value)
+                                }
+                              />
+                            ) : (
+                              <span className="inv-location-cell">
+                                <InvIcon name="location" size={14} />
+                                <span>{item.notes || 'مقر الجمعية'}</span>
+                              </span>
+                            )}
+                          </td>
+                        </>
+                      ) : (
+                        <>
+                          <td>
+                            {canEdit && inlineMode ? (
+                              <input
+                                type="number"
+                                min="0"
+                                step="any"
+                                className="inv-inline-input inv-num"
+                                aria-label={`أول الفترة للصنف ${item.nameAr}`}
+                                value={draft.openingBalance}
+                                onChange={(e) =>
+                                  updateInlineField(item, 'openingBalance', e.target.value)
+                                }
+                              />
+                            ) : (
+                              <span className="inv-num">{formatInvNumber(item.openingBalance)}</span>
+                            )}
+                          </td>
+                          <td>
+                            {canEdit && inlineMode ? (
+                              <input
+                                type="number"
+                                min="0"
+                                step="any"
+                                className="inv-inline-input inv-num"
+                                aria-label={`المورّد للصنف ${item.nameAr}`}
+                                value={draft.suppliedQty}
+                                onChange={(e) =>
+                                  updateInlineField(item, 'suppliedQty', e.target.value)
+                                }
+                              />
+                            ) : (
+                              <span className="inv-num inv-qty-supplied">
+                                {formatInvNumber(item.suppliedQty)}
+                              </span>
+                            )}
+                          </td>
+                          <td>
+                            <span className="inv-num inv-qty-total">
+                              {formatInvNumber(item.totalQty)}
+                            </span>
+                          </td>
+                          <td>
+                            {canEdit && inlineMode ? (
+                              <input
+                                type="number"
+                                min="0"
+                                step="any"
+                                className="inv-inline-input inv-num"
+                                aria-label={`المنصرف للصنف ${item.nameAr}`}
+                                value={draft.dispensedQty}
+                                onChange={(e) =>
+                                  updateInlineField(item, 'dispensedQty', e.target.value)
+                                }
+                              />
+                            ) : (
+                              <span className="inv-num inv-qty-dispensed">
+                                {formatInvNumber(item.dispensedQty)}
+                              </span>
+                            )}
+                          </td>
+                          <td className="is-remaining-cell">
+                            <div className="inv-remaining-cell">
+                              <span className="inv-num inv-qty-remaining">
+                                {formatInvNumber(item.remainingQty)}
+                              </span>
+                              {item.isLowStock && (
+                                <span className="inv-low-badge" title="الرصيد أقل من 10">
+                                  <InvIcon name="alert" size={11} />
+                                  <span>منخفض</span>
+                                </span>
                               )}
-                              <button
-                                type="button"
-                                className="inv-act-btn"
-                                onClick={() => openEditModal(item)}
-                                title="تعديل البند"
-                              >
-                                <InvIcon name="edit" size={15} />
-                                <span>تعديل</span>
-                              </button>
-                              <button
-                                type="button"
-                                className="inv-act-btn inv-act-btn--adjust"
-                                onClick={() => openAdjustModal(item)}
-                                title="تسجيل عجز/ زيادة"
-                              >
-                                <InvIcon name="scale" size={15} />
-                                <span>تسجيل عجز/ زيادة</span>
-                              </button>
-                              <button
-                                type="button"
-                                className="inv-act-btn inv-act-btn--danger"
-                                onClick={() => openArchiveModal(item)}
-                                title="حذف البند"
-                              >
-                                <InvIcon name="trash" size={15} />
-                                <span>حذف</span>
-                              </button>
                             </div>
                           </td>
-                        )}
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Mobile Cards */}
-            <div className="inv-cards-list">
-              {items.map((item) => {
-                const draft = getInlineDraft(item)
-                const isAsset = item.categoryCode === 'assets'
-                const isSavingRow = savingInlineId === item.id
-                return (
-                  <article
-                    key={item.id}
-                    className={`inv-item-card${item.isLowStock ? ' is-low-stock' : ''}`}
-                  >
-                    <header className="inv-item-card-head">
-                      <div>
-                        <h3 className="inv-item-card-title">{item.nameAr}</h3>
-                        <div className="inv-item-meta">
-                          {item.itemCode && (
-                            <span className="inv-code-tag inv-num">{item.itemCode}</span>
-                          )}
-                          <span className="inv-meta-text">{item.unit}</span>
-                          {selectedCategory === 'all' && (
-                            <span className="inv-meta-cat">{item.categoryNameAr}</span>
-                          )}
-                          {item.subGroup && SUB_GROUP_LABELS[item.subGroup] && (
-                            <span className={`inv-subtag inv-subtag--${item.subGroup}`}>
-                              {SUB_GROUP_LABELS[item.subGroup]}
+                          <td>
+                            <span
+                              className={`inv-num inv-adj ${
+                                item.adjustmentQty > 0
+                                  ? 'is-plus'
+                                  : item.adjustmentQty < 0
+                                    ? 'is-minus'
+                                    : ''
+                              }`}
+                            >
+                              {formatSignedDelta(item.adjustmentQty)}
                             </span>
-                          )}
-                        </div>
-                      </div>
-                      {item.isLowStock && (
-                        <span className="inv-low-badge">
-                          <InvIcon name="alert" size={12} />
-                          <span>منخفض</span>
-                        </span>
+                          </td>
+                        </>
                       )}
-                    </header>
 
-                    {isAsset ? (
-                      <div className="inv-card-metrics inv-card-metrics--asset">
-                        <div className="inv-metric">
-                          <span>العدد</span>
-                          {canEdit && inlineMode ? (
-                            <input
-                              type="number"
-                              min="0"
-                              step="any"
-                              className="inv-inline-input inv-num"
-                              aria-label={`العدد للصنف ${item.nameAr}`}
-                              value={draft.openingBalance}
-                              onChange={(e) =>
-                                updateInlineField(item, 'openingBalance', e.target.value)
-                              }
-                            />
-                          ) : (
-                            <strong className="inv-num">{formatInvNumber(item.remainingQty)}</strong>
-                          )}
-                        </div>
-                        <div className="inv-metric">
-                          <span>المكان</span>
-                          {canEdit && inlineMode ? (
-                            <input
-                              type="text"
-                              className="inv-inline-input inv-inline-input--text"
-                              aria-label={`المكان للصنف ${item.nameAr}`}
-                              value={draft.notes}
-                              onChange={(e) => updateInlineField(item, 'notes', e.target.value)}
-                            />
-                          ) : (
-                            <strong>{item.notes || 'مقر الجمعية'}</strong>
-                          )}
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="inv-card-metrics">
-                        <div className="inv-metric">
-                          <span>أول الفترة</span>
-                          {canEdit && inlineMode ? (
-                            <input
-                              type="number"
-                              min="0"
-                              step="any"
-                              className="inv-inline-input inv-num"
-                              aria-label={`أول الفترة للصنف ${item.nameAr}`}
-                              value={draft.openingBalance}
-                              onChange={(e) =>
-                                updateInlineField(item, 'openingBalance', e.target.value)
-                              }
-                            />
-                          ) : (
-                            <strong className="inv-num">{formatInvNumber(item.openingBalance)}</strong>
-                          )}
-                        </div>
-                        <div className="inv-metric">
-                          <span>المورّد</span>
-                          {canEdit && inlineMode ? (
-                            <input
-                              type="number"
-                              min="0"
-                              step="any"
-                              className="inv-inline-input inv-num"
-                              aria-label={`المورّد للصنف ${item.nameAr}`}
-                              value={draft.suppliedQty}
-                              onChange={(e) =>
-                                updateInlineField(item, 'suppliedQty', e.target.value)
-                              }
-                            />
-                          ) : (
-                            <strong className="inv-num">{formatInvNumber(item.suppliedQty)}</strong>
-                          )}
-                        </div>
-                        <div className="inv-metric">
-                          <span>الإجمالي</span>
-                          <strong className="inv-num">{formatInvNumber(item.totalQty)}</strong>
-                        </div>
-                        <div className="inv-metric">
-                          <span>المنصرف</span>
-                          {canEdit && inlineMode ? (
-                            <input
-                              type="number"
-                              min="0"
-                              step="any"
-                              className="inv-inline-input inv-num"
-                              aria-label={`المنصرف للصنف ${item.nameAr}`}
-                              value={draft.dispensedQty}
-                              onChange={(e) =>
-                                updateInlineField(item, 'dispensedQty', e.target.value)
-                              }
-                            />
-                          ) : (
-                            <strong className="inv-num">{formatInvNumber(item.dispensedQty)}</strong>
-                          )}
-                        </div>
-                        <div className="inv-metric">
-                          <span>العجز/الزيادة</span>
-                          <strong
-                            className={`inv-num inv-adj ${
-                              item.adjustmentQty > 0
-                                ? 'is-plus'
-                                : item.adjustmentQty < 0
-                                  ? 'is-minus'
-                                  : ''
-                            }`}
-                          >
-                            {formatSignedDelta(item.adjustmentQty)}
-                          </strong>
-                        </div>
-                        <div className="inv-metric inv-metric--highlight">
-                          <span>المتبقي</span>
-                          <strong className="inv-num">{formatInvNumber(item.remainingQty)}</strong>
-                        </div>
-                      </div>
-                    )}
+                      {canEdit && (
+                        <td>
+                          <div className="inv-row-actions">
+                            {inlineMode && (
+                              <button
+                                type="button"
+                                className="inv-act-btn inv-act-btn--save"
+                                onClick={() => void handleSaveInline(item)}
+                                disabled={isSavingRow}
+                                title="حفظ التعديل المباشر"
+                              >
+                                <InvIcon name="check" size={14} />
+                                <span>{isSavingRow ? 'جارٍ…' : 'حفظ'}</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="inv-act-btn"
+                              onClick={() => openEditModal(item)}
+                              title="تعديل البند"
+                            >
+                              <span>تعديل</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="inv-act-btn inv-act-btn--adjust"
+                              onClick={() => openAdjustModal(item)}
+                              title="تسجيل عجز/ زيادة"
+                            >
+                              <span>تسجيل عجز/ زيادة</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="inv-act-btn inv-act-btn--danger"
+                              onClick={() => openArchiveModal(item)}
+                              title="حذف البند"
+                            >
+                              <span>حذف</span>
+                            </button>
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
 
-                    {canEdit && (
-                      <div className="inv-card-actions">
-                        {inlineMode && (
-                          <button
-                            type="button"
-                            className="inv-act-btn inv-act-btn--save"
-                            onClick={() => void handleSaveInline(item)}
-                            disabled={isSavingRow}
-                          >
-                            <InvIcon name="check" size={15} />
-                            <span>{isSavingRow ? 'جارٍ…' : 'حفظ'}</span>
-                          </button>
+          {/* Mobile Cards (Matches reference inv-cards) */}
+          <div className="inv-cards-list">
+            {items.map((item) => {
+              const draft = getInlineDraft(item)
+              const isAsset = item.categoryCode === 'assets'
+              const isSavingRow = savingInlineId === item.id
+              return (
+                <article
+                  key={item.id}
+                  className={`inv-item-card${item.isLowStock ? ' is-low-stock' : ''}`}
+                >
+                  <header className="inv-item-card-head">
+                    <div>
+                      <h3 className="inv-item-card-title">{item.nameAr}</h3>
+                      <div className="inv-item-meta">
+                        <span>{item.categoryNameAr}</span>
+                        <span>•</span>
+                        <span>{item.unit}</span>
+                        {item.itemCode && (
+                          <span className="inv-code-tag inv-num">{item.itemCode}</span>
                         )}
-                        <button
-                          type="button"
-                          className="inv-act-btn"
-                          onClick={() => openEditModal(item)}
-                        >
-                          <InvIcon name="edit" size={15} />
-                          <span>تعديل</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="inv-act-btn inv-act-btn--adjust"
-                          onClick={() => openAdjustModal(item)}
-                        >
-                          <InvIcon name="scale" size={15} />
-                          <span>تسجيل عجز/ زيادة</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="inv-act-btn inv-act-btn--danger"
-                          onClick={() => openArchiveModal(item)}
-                        >
-                          <InvIcon name="trash" size={15} />
-                          <span>حذف</span>
-                        </button>
+                        {item.subGroup && SUB_GROUP_LABELS[item.subGroup] && (
+                          <span className={`inv-subtag inv-subtag--${item.subGroup}`}>
+                            {SUB_GROUP_LABELS[item.subGroup]}
+                          </span>
+                        )}
                       </div>
-                    )}
-                  </article>
-                )
-              })}
-            </div>
-          </>
-        )}
-      </section>
+                    </div>
+                    <div className="inv-card-remaining-pill">
+                      <span>{isAsset ? 'العدد:' : 'المتبقي:'}</span>
+                      <span className="inv-num">{formatInvNumber(item.remainingQty)}</span>
+                      {item.isLowStock && !isAsset && (
+                        <InvIcon name="alert" size={12} />
+                      )}
+                    </div>
+                  </header>
+
+                  {isAsset ? (
+                    <div className="inv-card-metrics inv-card-metrics--asset">
+                      <div className="inv-metric">
+                        <span>العدد</span>
+                        {canEdit && inlineMode ? (
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            className="inv-inline-input inv-num"
+                            aria-label={`العدد للصنف ${item.nameAr}`}
+                            value={draft.openingBalance}
+                            onChange={(e) =>
+                              updateInlineField(item, 'openingBalance', e.target.value)
+                            }
+                          />
+                        ) : (
+                          <strong className="inv-num">{formatInvNumber(item.remainingQty)}</strong>
+                        )}
+                      </div>
+                      <div className="inv-metric">
+                        <span>المكان</span>
+                        {canEdit && inlineMode ? (
+                          <input
+                            type="text"
+                            className="inv-inline-input inv-inline-input--text"
+                            aria-label={`المكان للصنف ${item.nameAr}`}
+                            value={draft.notes}
+                            onChange={(e) => updateInlineField(item, 'notes', e.target.value)}
+                          />
+                        ) : (
+                          <strong>{item.notes || 'مقر الجمعية'}</strong>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="inv-card-metrics">
+                      <div className="inv-metric">
+                        <span>أول</span>
+                        {canEdit && inlineMode ? (
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            className="inv-inline-input inv-num"
+                            aria-label={`أول الفترة للصنف ${item.nameAr}`}
+                            value={draft.openingBalance}
+                            onChange={(e) =>
+                              updateInlineField(item, 'openingBalance', e.target.value)
+                            }
+                          />
+                        ) : (
+                          <strong className="inv-num">{formatInvNumber(item.openingBalance)}</strong>
+                        )}
+                      </div>
+                      <div className="inv-metric inv-metric--supplied">
+                        <span>مورّد</span>
+                        {canEdit && inlineMode ? (
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            className="inv-inline-input inv-num"
+                            aria-label={`المورّد للصنف ${item.nameAr}`}
+                            value={draft.suppliedQty}
+                            onChange={(e) =>
+                              updateInlineField(item, 'suppliedQty', e.target.value)
+                            }
+                          />
+                        ) : (
+                          <strong className="inv-num">{formatInvNumber(item.suppliedQty)}</strong>
+                        )}
+                      </div>
+                      <div className="inv-metric inv-metric--dispensed">
+                        <span>منصرف</span>
+                        {canEdit && inlineMode ? (
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            className="inv-inline-input inv-num"
+                            aria-label={`المنصرف للصنف ${item.nameAr}`}
+                            value={draft.dispensedQty}
+                            onChange={(e) =>
+                              updateInlineField(item, 'dispensedQty', e.target.value)
+                            }
+                          />
+                        ) : (
+                          <strong className="inv-num">{formatInvNumber(item.dispensedQty)}</strong>
+                        )}
+                      </div>
+                      <div className="inv-metric">
+                        <span>عجز/زيادة</span>
+                        <strong
+                          className={`inv-num inv-adj ${
+                            item.adjustmentQty > 0
+                              ? 'is-plus'
+                              : item.adjustmentQty < 0
+                                ? 'is-minus'
+                                : ''
+                          }`}
+                        >
+                          {formatSignedDelta(item.adjustmentQty)}
+                        </strong>
+                      </div>
+                    </div>
+                  )}
+
+                  {canEdit && (
+                    <div className="inv-card-actions">
+                      {inlineMode && (
+                        <button
+                          type="button"
+                          className="inv-act-btn inv-act-btn--save"
+                          onClick={() => void handleSaveInline(item)}
+                          disabled={isSavingRow}
+                        >
+                          <InvIcon name="check" size={14} />
+                          <span>{isSavingRow ? 'جارٍ…' : 'حفظ'}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="inv-act-btn"
+                        onClick={() => openEditModal(item)}
+                      >
+                        <span>تعديل</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="inv-act-btn inv-act-btn--adjust"
+                        onClick={() => openAdjustModal(item)}
+                      >
+                        <span>تسجيل عجز/ زيادة</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="inv-act-btn inv-act-btn--danger"
+                        onClick={() => openArchiveModal(item)}
+                      >
+                        <span>حذف</span>
+                      </button>
+                    </div>
+                  )}
+                </article>
+              )
+            })}
+          </div>
+        </>
+      )}
 
       {/* Modal: Create / Edit Item */}
       {itemModal && (
@@ -1392,6 +1371,6 @@ export function InventoryBoardView({ bootstrap }: { bootstrap: InvBootstrapRespo
           </div>
         </div>
       )}
-    </>
+    </div>
   )
 }

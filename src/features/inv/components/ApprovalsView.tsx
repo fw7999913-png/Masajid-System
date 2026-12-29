@@ -101,7 +101,12 @@ export function ApprovalsView({
   onRefreshBootstrap?: () => void
 }) {
   const { user, activeYear, categories } = bootstrap
-  const yearNumber = activeYear?.year_number ?? 2026
+  const rawYear = activeYear?.year_number
+  const yearNumber =
+    typeof rawYear === 'number' && Number.isInteger(rawYear) && rawYear >= 2000 && rawYear <= 2200
+      ? rawYear
+      : 2026
+  const yearLabel = String(yearNumber)
   const isYearClosed = Boolean(activeYear?.is_closed)
   const canApprove = user.permissions.canApprove
 
@@ -425,43 +430,12 @@ export function ApprovalsView({
 
   return (
     <div className="inv-appr-stack">
-      {/* Hero Header */}
-      <section className="inv-bento-hero" aria-label="قسم الاعتماد">
-        <div className="inv-bento-hero-text">
-          <h1>الاعتماد</h1>
-          <p>
-            دورة اعتماد طلبات الصرف والتوريد للسنة المالية{' '}
-            <strong className="inv-num">{formatInvNumber(yearNumber)}</strong> — القبول والرفض
-            والتعديل وموافقة التعديل والاسترداد الذري.
-          </p>
-        </div>
-        <div className="inv-hero-meta">
-          <span
-            className={`inv-status-pill${canApprove ? '' : ' inv-status-pill--neutral'}`}
-          >
-            <InvIcon name="approvals" size={16} />
-            <span>
-              {canApprove ? 'لديك صلاحية الاعتماد' : 'صلاحية الاعتماد مخصصة للمدير'}
-            </span>
-          </span>
-          <button
-            type="button"
-            className="inv-btn inv-btn--outline"
-            onClick={refreshAll}
-            disabled={loading}
-          >
-            <InvIcon name="refresh" size={16} />
-            <span>تحديث</span>
-          </button>
-        </div>
-      </section>
-
       {/* Closed Year Alert */}
       {isYearClosed && (
-        <div className="inv-ops-alert inv-ops-alert--warn" role="alert">
-          <InvIcon name="alert" size={20} />
+        <div className="inv-ops-alert" role="alert">
+          <InvIcon name="alert" size={18} />
           <div>
-            <strong>السنة المالية {formatInvNumber(yearNumber)} مغلقة للقراءة فقط</strong>
+            <strong>السنة المالية {yearLabel} مغلقة للقراءة فقط</strong>
             <p>
               تم تعطيل جميع أزرار الاعتماد والرفض والتعديل والاسترداد لحماية إغلاق السنة المالية.
             </p>
@@ -483,14 +457,39 @@ export function ApprovalsView({
             aria-label="إغلاق الإشعار"
             onClick={() => setToast(null)}
           >
-            <InvIcon name="close" size={18} />
+            <InvIcon name="close" size={16} />
           </button>
         </div>
       )}
 
-      {/* Top Filter Card */}
-      <section className="inv-bento-card inv-appr-controls" aria-label="تصفية وبحث عمليات الاعتماد">
-        {/* Status Filter Chips with Real Counters */}
+      {/* Header + Filter Pills + Search Card (Matches inventory_preview.html) */}
+      <section className="inv-appr-header-card" aria-label="الاعتماد وتصفية العمليات">
+        <div className="inv-appr-header-top">
+          <div>
+            <h1>الاعتماد وإدارة الطلبات</h1>
+            <p>
+              طلب موافقة ← اعتماد المدير ← تأكيد «تم الاستلام» — السنة المالية{' '}
+              <strong className="inv-num">{yearLabel}</strong>.
+            </p>
+          </div>
+          <div className="inv-hero-meta">
+            <span className={`inv-status-pill${canApprove ? '' : ' inv-status-pill--neutral'}`}>
+              <InvIcon name="approvals" size={15} />
+              <span>{canApprove ? 'صلاحية الاعتماد مفعّلة' : 'الاعتماد للمدير فقط'}</span>
+            </span>
+            <button
+              type="button"
+              className="inv-btn inv-btn--outline"
+              onClick={refreshAll}
+              disabled={loading}
+            >
+              <InvIcon name="refresh" size={15} />
+              <span>تحديث</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Status Filter Pills */}
         <div className="inv-appr-status-bar" role="tablist" aria-label="تصفية حسب الحالة">
           {statusTabs.map((tab) => {
             const isActive = statusFilter === tab.key
@@ -504,12 +503,8 @@ export function ApprovalsView({
                 onClick={() => setStatusFilter(tab.key)}
               >
                 <span>{tab.label}</span>
-                <span
-                  className={`inv-appr-tab-count inv-num${
-                    tab.accent ? ` inv-appr-tab-count--${tab.accent}` : ''
-                  }`}
-                >
-                  {formatInvNumber(tab.count)}
+                <span className="inv-appr-tab-count inv-num">
+                  ({formatInvNumber(tab.count)})
                 </span>
               </button>
             )
@@ -533,13 +528,13 @@ export function ApprovalsView({
         {/* Instant Search + Optional Type Filter */}
         <div className="inv-appr-toolbar">
           <label className="inv-search-box" aria-label="بحث فوري في العمليات">
-            <InvIcon name="search" size={18} />
+            <InvIcon name="search" size={16} />
             <input
               type="search"
               className="inv-search-input"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="ابحث برقم العملية (OP-2026-...) أو المسجد أو المسلِّم أو المستلم…"
+              placeholder="ابحث برقم العملية (OP-2026-...) أو المسجد أو المسلِّم أو المستلم..."
             />
             {searchQuery && (
               <button
@@ -548,7 +543,7 @@ export function ApprovalsView({
                 aria-label="مسح البحث"
                 onClick={() => setSearchQuery('')}
               >
-                <InvIcon name="close" size={16} />
+                <InvIcon name="close" size={15} />
               </button>
             )}
           </label>
@@ -575,7 +570,7 @@ export function ApprovalsView({
           <h2>تعذّر تحميل قائمة العمليات</h2>
           <p>{error}</p>
           <button type="button" className="inv-retry-btn" onClick={refreshAll}>
-            <InvIcon name="refresh" size={17} />
+            <InvIcon name="refresh" size={16} />
             <span>إعادة المحاولة</span>
           </button>
         </section>
@@ -589,7 +584,7 @@ export function ApprovalsView({
         <section className="inv-bento-card">
           <div className="inv-empty-box">
             <span className="inv-empty-icon">
-              <InvIcon name="approvals" size={24} />
+              <InvIcon name="approvals" size={22} />
             </span>
             <h3>لا توجد عمليات مطابقة للتصفية الحالية</h3>
             <p>
@@ -646,28 +641,28 @@ export function ApprovalsView({
                 <div className="inv-appr-meta-grid">
                   <div className="inv-appr-meta-item">
                     <span className="inv-appr-meta-label">
-                      {op.opType === 'dispense' ? 'المسجد / الجهة' : 'جهة التوريد / المورّد'}
+                      {op.opType === 'dispense' ? 'الجهة:' : 'المورّد:'}
                     </span>
-                    <strong className="inv-appr-meta-value">
+                    <strong className="inv-appr-meta-value inv-appr-meta-value--party">
                       {op.mosqueName || '—'}
                       {op.district ? ` — ${op.district}` : ''}
                     </strong>
                   </div>
 
                   <div className="inv-appr-meta-item">
-                    <span className="inv-appr-meta-label">المسلِّم</span>
+                    <span className="inv-appr-meta-label">المسلِّم:</span>
                     <strong className="inv-appr-meta-value">{op.delivererName || '—'}</strong>
                   </div>
 
                   <div className="inv-appr-meta-item">
-                    <span className="inv-appr-meta-label">المستلم</span>
+                    <span className="inv-appr-meta-label">المستلم:</span>
                     <strong className="inv-appr-meta-value">{op.receiverName || '—'}</strong>
                   </div>
 
                   {(op.imamName || op.imamPhone) && (
                     <div className="inv-appr-meta-item">
                       <span className="inv-appr-meta-label">
-                        {op.opType === 'dispense' ? 'الإمام / الجوال' : 'المسؤول / الجوال'}
+                        {op.opType === 'dispense' ? 'الإمام:' : 'المسؤول:'}
                       </span>
                       <strong className="inv-appr-meta-value">
                         {op.imamName || '—'}
@@ -683,36 +678,38 @@ export function ApprovalsView({
 
                   {op.registryNumber && (
                     <div className="inv-appr-meta-item">
-                      <span className="inv-appr-meta-label">رقم السجل / الطلب</span>
+                      <span className="inv-appr-meta-label">السجل:</span>
                       <strong className="inv-appr-meta-value inv-num">{op.registryNumber}</strong>
                     </div>
                   )}
 
                   {templateLabel && (
                     <div className="inv-appr-meta-item">
-                      <span className="inv-appr-meta-label">المحضر الرسمي</span>
+                      <span className="inv-appr-meta-label">المحضر:</span>
                       <strong className="inv-appr-meta-value">{templateLabel}</strong>
                     </div>
                   )}
                 </div>
 
+                {/* Notes */}
+                {op.notes && (
+                  <div className="inv-appr-note-box">
+                    ملاحظات: <strong>{op.notes}</strong>
+                  </div>
+                )}
+
                 {/* Line Items List */}
                 <div className="inv-appr-items-box">
-                  <div className="inv-appr-subhead">
-                    <span>
-                      البنود ({formatInvNumber(op.items.length)})
-                    </span>
-                  </div>
                   <ul className="inv-appr-items-list">
-                    {op.items.map((line, idx) => (
+                    {op.items.map((line) => (
                       <li key={line.id} className="inv-appr-item-row">
                         <div className="inv-appr-item-main">
-                          <span className="inv-appr-item-idx inv-num">{idx + 1}</span>
+                          <span className="inv-appr-item-dot" aria-hidden="true">•</span>
                           <div className="inv-appr-item-text">
                             <span className="inv-appr-item-name">{line.itemNameAr}</span>
                             <div className="inv-appr-item-tags">
                               {line.categoryNameAr && (
-                                <span className="inv-meta-cat">{line.categoryNameAr}</span>
+                                <span className="inv-meta-cat">({line.categoryNameAr})</span>
                               )}
                               {line.isCustomItem && (
                                 <span className="inv-ops-scope-badge inv-ops-scope-badge--external">
@@ -734,18 +731,10 @@ export function ApprovalsView({
                   </ul>
                 </div>
 
-                {/* Notes */}
-                {op.notes && (
-                  <div className="inv-appr-note-box">
-                    <span className="inv-appr-note-label">ملاحظات العملية:</span>
-                    <p>{op.notes}</p>
-                  </div>
-                )}
-
                 {/* Rejection Reason Box */}
                 {isRejected && op.rejectionReason && (
                   <div className="inv-appr-reject-box" role="note">
-                    <InvIcon name="xCircle" size={18} />
+                    <InvIcon name="xCircle" size={16} />
                     <div>
                       <strong>سبب الرفض:</strong>
                       <p>{op.rejectionReason}</p>
@@ -756,10 +745,6 @@ export function ApprovalsView({
                 {/* Uploaded Attachments */}
                 {op.attachments.length > 0 && (
                   <div className="inv-appr-attachments">
-                    <span className="inv-appr-subhead-inline">
-                      <InvIcon name="paperclip" size={15} />
-                      <span>المرفقات ({formatInvNumber(op.attachments.length)}):</span>
-                    </span>
                     <div className="inv-ops-recent-attachments">
                       {op.attachments.map((att) => (
                         <a
@@ -770,13 +755,9 @@ export function ApprovalsView({
                           className="inv-ops-att-link"
                           title={`${att.fileName} (${formatInvFileSize(att.fileSize)})`}
                         >
-                          <InvIcon name="paperclip" size={14} />
-                          <span>{att.fileName}</span>
-                          <span className="inv-appr-att-meta">
-                            ({ATTACHMENT_TYPE_LABELS[att.attachmentType] ?? att.attachmentType} ·{' '}
-                            <span className="inv-num">{formatInvFileSize(att.fileSize)}</span>)
-                          </span>
-                          <InvIcon name="externalLink" size={13} />
+                          <InvIcon name="paperclip" size={13} />
+                          <span>{ATTACHMENT_TYPE_LABELS[att.attachmentType] ?? att.attachmentType}: {att.fileName}</span>
+                          <InvIcon name="externalLink" size={12} />
                         </a>
                       ))}
                     </div>
@@ -787,14 +768,14 @@ export function ApprovalsView({
                 {isAwaitingReceipt && (
                   <div className="inv-appr-receipt-ready">
                     <div className="inv-appr-receipt-ready-head">
-                      <InvIcon name="clock" size={18} />
-                      <strong>إجراءات تأكيد الاستلام (جاهزة للدفعتين 6 و7)</strong>
+                      <InvIcon name="clock" size={16} />
+                      <strong>مقبول من المدير — بانتظار تأكيد الاستلام (الدفعتان 6 و7)</strong>
                     </div>
                     <p>
                       تأكيد الاستلام الورقي (رفع المحضر الموقّع + استبيان رضا المستفيد) سيُفعَّل في
                       الدفعة <strong className="inv-num">6</strong>، والتوقيع الإلكتروني الاختياري
                       المباشر أو عبر رمز QR مع الاستبيان سيُفعَّل في الدفعة{' '}
-                      <strong className="inv-num">7</strong> دون تجاوز شرط المرفق والاستبيان.
+                      <strong className="inv-num">7</strong>.
                       {op.dispenseScope === 'internal'
                         ? ' (لم يُخصم الرصيد من المستودع بعد حتى تأكيد الاستلام).'
                         : ' (صرف خارجي — لا يُخصم من أرصدة المستودع نهائياً).'}
@@ -809,11 +790,11 @@ export function ApprovalsView({
                       <>
                         <button
                           type="button"
-                          className="inv-btn inv-btn--primary"
+                          className="inv-btn inv-btn--emerald"
                           disabled={isYearClosed || isBusy}
                           onClick={() => setApproveTarget(op)}
                         >
-                          <InvIcon name="check" size={17} />
+                          <InvIcon name="check" size={15} />
                           <span>اعتماد الطلب ✓</span>
                         </button>
                         <button
@@ -826,7 +807,7 @@ export function ApprovalsView({
                             setRejectFormError('')
                           }}
                         >
-                          <InvIcon name="xCircle" size={17} />
+                          <InvIcon name="xCircle" size={15} />
                           <span>رفض ✕</span>
                         </button>
                       </>
@@ -839,7 +820,7 @@ export function ApprovalsView({
                         disabled={isYearClosed || isBusy}
                         onClick={() => setEditTarget(op)}
                       >
-                        <InvIcon name="edit" size={16} />
+                        <InvIcon name="edit" size={15} />
                         <span>تعديل الطلب</span>
                       </button>
                     )}
@@ -856,7 +837,7 @@ export function ApprovalsView({
                             setRestoreFormError('')
                           }}
                         >
-                          <InvIcon name="rotateCcw" size={16} />
+                          <InvIcon name="rotateCcw" size={15} />
                           <span>استرداد إلى الاعتماد</span>
                         </button>
                         <button
@@ -869,7 +850,7 @@ export function ApprovalsView({
                             setRejectFormError('')
                           }}
                         >
-                          <InvIcon name="xCircle" size={17} />
+                          <InvIcon name="xCircle" size={15} />
                           <span>رفض ✕</span>
                         </button>
                       </>
@@ -886,7 +867,7 @@ export function ApprovalsView({
                           setRestoreFormError('')
                         }}
                       >
-                        <InvIcon name="rotateCcw" size={16} />
+                        <InvIcon name="rotateCcw" size={15} />
                         <span>استرداد إلى الاعتماد</span>
                       </button>
                     )}
@@ -901,7 +882,7 @@ export function ApprovalsView({
                   >
                     <span>سجل القرارات والتفاصيل</span>
                     <span className={`inv-ops-chevron${isExpanded ? ' is-open' : ''}`}>
-                      <InvIcon name="chevronDown" size={16} />
+                      <InvIcon name="chevronDown" size={15} />
                     </span>
                   </button>
                 </div>

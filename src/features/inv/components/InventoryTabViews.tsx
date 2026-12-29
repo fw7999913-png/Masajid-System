@@ -18,7 +18,11 @@ export function InventoryTabView({
   onRefreshBootstrap?: () => void
 }) {
   const { activeYear, counts } = bootstrap
-  const yearLabel = activeYear ? formatInvNumber(activeYear.year_number) : '2026'
+  const rawYear = activeYear?.year_number
+  const yearLabel =
+    typeof rawYear === 'number' && Number.isInteger(rawYear) && rawYear >= 2000 && rawYear <= 2200
+      ? String(rawYear)
+      : '2026'
 
   switch (tab) {
     case 'board':

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router'
+import associationLogo from '../../assets/association-logo.png'
 import { fetchInventoryBootstrap, getInventoryErrorMessage } from './api/inventoryApi'
 import { InvIcon } from './components/InvIcons'
 import { InventoryTabView } from './components/InventoryTabViews'
@@ -11,6 +12,16 @@ import {
   type InvTabKey,
 } from './domain/contracts'
 import './styles/inventory.css'
+
+const DEFAULT_FISCAL_YEAR = 2026
+
+function normalizeFiscalYear(value: unknown): number | null {
+  const num = Number(value)
+  if (Number.isInteger(num) && num >= 2000 && num <= 2200) {
+    return num
+  }
+  return null
+}
 
 export interface InventoryModuleProps {
   fallbackUser?: {
@@ -46,8 +57,11 @@ export default function InventoryModule({ fallbackUser }: InventoryModuleProps) 
         const data = await fetchInventoryBootstrap(selectedYear, controller.signal)
         if (!active || controller.signal.aborted) return
         setBootstrap(data)
-        if (selectedYear === undefined && data.activeYear) {
-          setSelectedYear(data.activeYear.year_number)
+        if (selectedYear === undefined) {
+          const validActiveYear = normalizeFiscalYear(data.activeYear?.year_number)
+          if (validActiveYear !== null) {
+            setSelectedYear(validActiveYear)
+          }
         }
       } catch (err) {
         if (!active || controller.signal.aborted) return
@@ -73,35 +87,49 @@ export default function InventoryModule({ fallbackUser }: InventoryModuleProps) 
   const displayName = bootstrap?.user.fullName || fallbackUser?.name || 'المستخدم الحالي'
   const roleLabel = bootstrap?.user.roleLabelAr ?? ''
   const invRole = bootstrap?.user.invRole ?? 'keeper'
-  const years = bootstrap?.years ?? []
-  const currentYearNumber = selectedYear ?? bootstrap?.activeYear?.year_number ?? 2026
+
+  const validYears = (bootstrap?.years ?? [])
+    .map((y) => {
+      const normalized = normalizeFiscalYear(y.year_number)
+      return normalized !== null ? { ...y, year_number: normalized } : null
+    })
+    .filter((y): y is NonNullable<typeof y> => y !== null)
+
+  const currentYearNumber =
+    normalizeFiscalYear(selectedYear)
+    ?? normalizeFiscalYear(bootstrap?.activeYear?.year_number)
+    ?? validYears[0]?.year_number
+    ?? DEFAULT_FISCAL_YEAR
 
   function getTabCount(tabKey: InvTabKey): number | null {
     if (!bootstrap) return null
     if (tabKey === 'approvals') return bootstrap.counts.pendingApprovalCount
-    if (tabKey === 'log') return bootstrap.counts.completedCount
     return null
   }
 
   return (
     <div className="inv-shell" dir="rtl" lang="ar">
-      {/* Top Bar */}
+      {/* Top Header Bar */}
       <header className="inv-topbar" role="banner">
         <div className="inv-topbar-inner">
           <div className="inv-brand-group">
             <span className="inv-brand-badge">
-              <InvIcon name="warehouse" size={22} />
+              <img
+                src={associationLogo}
+                alt="شعار جمعية عمارة بيوت الله"
+                className="inv-brand-logo"
+              />
             </span>
             <div className="inv-brand-text">
-              <span className="inv-brand-title">قسم المخزون</span>
-              <span className="inv-brand-sub">جمعية عمارة بيوت الله — نظام مساجد</span>
+              <span className="inv-brand-title">جمعية عمارة بيوت الله بالمدينة المنورة</span>
+              <span className="inv-brand-sub">نظام المخزون والجرد السنوي والاعتماد</span>
             </div>
           </div>
 
           <div className="inv-topbar-controls">
             {/* Logged-in User + Automatic Role Badge (zero manual role switcher) */}
             <div className="inv-user-chip" aria-label="المستخدم الحالي وصلاحيته التلقائية في المخزون">
-              <InvIcon name="user" size={16} />
+              <InvIcon name="user" size={15} />
               <span className="inv-user-name" title={displayName}>
                 {displayName}
               </span>
@@ -114,28 +142,27 @@ export default function InventoryModule({ fallbackUser }: InventoryModuleProps) 
 
             {/* Fiscal Year Selector */}
             <label className="inv-year-picker" htmlFor="inv-fiscal-year-select">
-              <InvIcon name="calendar" size={16} />
-              <span className="inv-year-picker-label">السنة</span>
+              <InvIcon name="calendar" size={15} />
               <select
                 id="inv-fiscal-year-select"
                 className="inv-year-select"
                 aria-label="اختيار السنة المالية للمخزون"
                 value={String(currentYearNumber)}
                 onChange={(e) => {
-                  const next = Number(e.target.value)
-                  if (Number.isInteger(next)) setSelectedYear(next)
+                  const next = normalizeFiscalYear(e.target.value)
+                  if (next !== null) setSelectedYear(next)
                 }}
-                disabled={loading && years.length === 0}
+                disabled={loading && validYears.length === 0}
               >
-                {years.length > 0 ? (
-                  years.map((y) => (
+                {validYears.length > 0 ? (
+                  validYears.map((y) => (
                     <option key={y.id} value={String(y.year_number)}>
-                      {formatInvNumber(y.year_number)}{y.is_closed ? ' (مغلقة)' : ''}
+                      سنة {y.year_number} ({y.is_closed ? 'أرشيف مغلق' : 'المفتوحة'})
                     </option>
                   ))
                 ) : (
                   <option value={String(currentYearNumber)}>
-                    {formatInvNumber(currentYearNumber)}
+                    سنة {currentYearNumber} (المفتوحة)
                   </option>
                 )}
               </select>
@@ -147,7 +174,7 @@ export default function InventoryModule({ fallbackUser }: InventoryModuleProps) 
               className="inv-portal-back"
               aria-label="العودة لبوابة الجمعية"
             >
-              <InvIcon name="portalBack" size={17} />
+              <InvIcon name="portalBack" size={16} />
               <span className="inv-portal-back-label">بوابة الجمعية</span>
             </Link>
           </div>
@@ -156,10 +183,9 @@ export default function InventoryModule({ fallbackUser }: InventoryModuleProps) 
 
       {/* Main Responsive Workspace */}
       <div className="inv-body">
-        {/* Desktop Side Navigation */}
+        {/* Desktop Side Navigation (Clean 6 Tabs, exact required order) */}
         <aside className="inv-sidebar" aria-label="القائمة الجانبية لقسم المخزون">
           <nav className="inv-sidebar-card" aria-label="أقسام المخزون">
-            <p className="inv-sidebar-heading">التنقل في قسم المخزون</p>
             <ul className="inv-nav-list">
               {INV_TABS.map((tab) => {
                 const isActive = tab.key === activeTab
@@ -172,11 +198,11 @@ export default function InventoryModule({ fallbackUser }: InventoryModuleProps) 
                       aria-current={isActive ? 'page' : undefined}
                     >
                       <span className="inv-nav-link-main">
-                        <InvIcon name={tab.key} size={19} />
+                        <InvIcon name={tab.key} size={17} />
                         <span>{tab.labelAr}</span>
                       </span>
-                      {badgeCount !== null && (
-                        <span className="inv-nav-count inv-num">
+                      {badgeCount !== null && badgeCount > 0 && (
+                        <span className="inv-nav-count inv-nav-count--pending inv-num">
                           {formatInvNumber(badgeCount)}
                         </span>
                       )}
@@ -186,65 +212,6 @@ export default function InventoryModule({ fallbackUser }: InventoryModuleProps) 
               })}
             </ul>
           </nav>
-
-          {bootstrap && (
-            <section className="inv-sidebar-summary" aria-label="ملخص الصلاحيات التلقائية">
-              <div className="inv-sidebar-summary-title">
-                <InvIcon name="shield" size={16} />
-                <span>صلاحياتك التلقائية ({bootstrap.user.roleLabelAr})</span>
-              </div>
-              <ul className="inv-perm-list">
-                <li className="inv-perm-item">
-                  <span>تعديل لوحة الجرد</span>
-                  <span
-                    className={`inv-perm-pill ${
-                      bootstrap.user.permissions.canEditInventory
-                        ? 'inv-perm-pill--yes'
-                        : 'inv-perm-pill--no'
-                    }`}
-                  >
-                    {bootstrap.user.permissions.canEditInventory ? 'متاح' : 'عرض فقط'}
-                  </span>
-                </li>
-                <li className="inv-perm-item">
-                  <span>قبول/رفض الاعتمادات</span>
-                  <span
-                    className={`inv-perm-pill ${
-                      bootstrap.user.permissions.canApprove
-                        ? 'inv-perm-pill--yes'
-                        : 'inv-perm-pill--no'
-                    }`}
-                  >
-                    {bootstrap.user.permissions.canApprove ? 'متاح' : 'غير متاح'}
-                  </span>
-                </li>
-                <li className="inv-perm-item">
-                  <span>إدارة السنوات المالية</span>
-                  <span
-                    className={`inv-perm-pill ${
-                      bootstrap.user.permissions.canManageYears
-                        ? 'inv-perm-pill--yes'
-                        : 'inv-perm-pill--no'
-                    }`}
-                  >
-                    {bootstrap.user.permissions.canManageYears ? 'متاح' : 'غير متاح'}
-                  </span>
-                </li>
-                <li className="inv-perm-item">
-                  <span>الصرف والتوريد والاستلام</span>
-                  <span
-                    className={`inv-perm-pill ${
-                      bootstrap.user.permissions.canCreateOperations
-                        ? 'inv-perm-pill--yes'
-                        : 'inv-perm-pill--no'
-                    }`}
-                  >
-                    {bootstrap.user.permissions.canCreateOperations ? 'متاح' : 'غير متاح'}
-                  </span>
-                </li>
-              </ul>
-            </section>
-          )}
         </aside>
 
         {/* Active Tab Content */}
@@ -288,7 +255,7 @@ export default function InventoryModule({ fallbackUser }: InventoryModuleProps) 
                   aria-current={isActive ? 'page' : undefined}
                   aria-label={tab.labelAr}
                 >
-                  <InvIcon name={tab.key} size={19} />
+                  <InvIcon name={tab.key} size={18} />
                   <span className="inv-bottom-label">{tab.shortLabelAr}</span>
                   {badgeCount !== null && badgeCount > 0 && (
                     <span className="inv-bottom-badge inv-num">

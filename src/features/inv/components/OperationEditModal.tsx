@@ -465,18 +465,8 @@ export function OperationEditModal({
           <div className="inv-ops-section">
             <div className="inv-ops-section-head">
               <h3 className="inv-ops-section-title">
-                <InvIcon name="category" size={18} />
                 <span>بنود العملية ({formatInvNumber(lines.length)})</span>
               </h3>
-              <button
-                type="button"
-                className="inv-btn inv-btn--outline"
-                onClick={addLine}
-                disabled={submitting || lines.length >= 100}
-              >
-                <InvIcon name="plus" size={16} />
-                <span>إضافة بند</span>
-              </button>
             </div>
 
             <div className="inv-ops-lines">
@@ -493,7 +483,10 @@ export function OperationEditModal({
                   && qtyNum > selectedItem.remainingQty
 
                 return (
-                  <div key={line.uid} className="inv-ops-line-card">
+                  <div
+                    key={line.uid}
+                    className={`inv-ops-line-card${isExternal ? ' is-external' : ''}`}
+                  >
                     <div className="inv-ops-line-head">
                       <span className="inv-ops-line-index">
                         البند <span className="inv-num">#{index + 1}</span>
@@ -523,7 +516,7 @@ export function OperationEditModal({
                             onClick={() => removeLine(line.uid)}
                             disabled={submitting}
                           >
-                            <InvIcon name="trash" size={15} />
+                            <InvIcon name="trash" size={14} />
                             <span>إزالة</span>
                           </button>
                         )}
@@ -531,7 +524,7 @@ export function OperationEditModal({
                     </div>
 
                     <div className="inv-ops-line-grid">
-                      <label className="inv-field">
+                      <label className="inv-field inv-ops-field-cat">
                         <span>القسم</span>
                         <select
                           value={line.categoryCode}
@@ -553,7 +546,7 @@ export function OperationEditModal({
                       </label>
 
                       {isExternal && line.isCustom ? (
-                        <label className="inv-field">
+                        <label className="inv-field inv-ops-field-wide">
                           <span>اسم البند الخارجي</span>
                           <input
                             type="text"
@@ -567,7 +560,7 @@ export function OperationEditModal({
                           />
                         </label>
                       ) : (
-                        <label className="inv-field">
+                        <label className="inv-field inv-ops-field-wide">
                           <span>الصنف</span>
                           <select
                             value={line.itemId}
@@ -631,7 +624,7 @@ export function OperationEditModal({
                         </span>
                         {exceedsStock && (
                           <span className="inv-ops-stock-warn">
-                            <InvIcon name="alert" size={14} />
+                            <InvIcon name="alert" size={13} />
                             <span>الكمية أكبر من المتاح حالياً (سيُفحص الرصيد عند تأكيد الاستلام)</span>
                           </span>
                         )}
@@ -641,6 +634,16 @@ export function OperationEditModal({
                 )
               })}
             </div>
+
+            <button
+              type="button"
+              className="inv-ops-add-row-btn"
+              onClick={addLine}
+              disabled={submitting || lines.length >= 100}
+            >
+              <InvIcon name="plus" size={16} />
+              <span>إضافة بند آخر تحته</span>
+            </button>
           </div>
 
           {error && (

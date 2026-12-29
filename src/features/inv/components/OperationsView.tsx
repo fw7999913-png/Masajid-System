@@ -90,7 +90,12 @@ export function OperationsView({
   onOperationCreated?: () => void
 }) {
   const { user, activeYear, categories } = bootstrap
-  const yearNumber = activeYear?.year_number ?? 2026
+  const rawYear = activeYear?.year_number
+  const yearNumber =
+    typeof rawYear === 'number' && Number.isInteger(rawYear) && rawYear >= 2000 && rawYear <= 2200
+      ? rawYear
+      : 2026
+  const yearLabel = String(yearNumber)
   const isYearClosed = Boolean(activeYear?.is_closed)
   const canCreate = user.permissions.canCreateOperations && !isYearClosed
 
@@ -478,35 +483,12 @@ export function OperationsView({
 
   return (
     <div className="inv-ops-stack">
-      {/* Hero Banner */}
-      <section className="inv-bento-hero" aria-label="شاشة الصرف والتوريد">
-        <div className="inv-bento-hero-text">
-          <h1>الصرف والتوريد</h1>
-          <p>
-            إنشاء طلبات الصرف الداخلي والخارجي وطلبات التوريد للسنة المالية{' '}
-            <strong className="inv-num">{formatInvNumber(yearNumber)}</strong> — تُرسل تلقائياً
-            لتبويب الاعتماد دون تعديل أرصدة المخزون قبل الاعتماد والاستلام.
-          </p>
-        </div>
-        <div className="inv-hero-meta">
-          <span className="inv-status-pill">
-            <InvIcon name="clock" size={16} />
-            <span>
-              بانتظار الاعتماد:{' '}
-              <strong className="inv-num">
-                {formatInvNumber(bootstrap.counts.pendingApprovalCount)}
-              </strong>
-            </span>
-          </span>
-        </div>
-      </section>
-
       {/* Closed Fiscal Year Warning */}
       {isYearClosed && (
-        <div className="inv-ops-alert inv-ops-alert--warn" role="alert">
-          <InvIcon name="alert" size={20} />
+        <div className="inv-ops-alert" role="alert">
+          <InvIcon name="alert" size={18} />
           <div>
-            <strong>السنة المالية {formatInvNumber(yearNumber)} مغلقة للقراءة فقط</strong>
+            <strong>السنة المالية {yearLabel} مغلقة للقراءة فقط</strong>
             <p>لا يمكن إنشاء طلبات صرف أو توريد جديدة في سنة مالية مغلقة. اختر سنة مفتوحة من الأعلى.</p>
           </div>
         </div>
@@ -517,18 +499,19 @@ export function OperationsView({
         <section className="inv-ops-success-card" role="status" aria-live="polite">
           <div className="inv-ops-success-head">
             <span className="inv-ops-success-icon">
-              <InvIcon name="checkCircle" size={24} />
+              <InvIcon name="checkCircle" size={22} />
             </span>
             <div>
               <h2>
-                تم إرسال الطلب بنجاح — رقم العملية:{' '}
+                تم إرسال الطلب ({' '}
                 <span className="inv-num inv-ops-code-badge">
                   {successInfo.operation.operationCode}
-                </span>
+                </span>{' '}
+                ) إلى الاعتماد بنجاح
               </h2>
               <p>
                 أُرسل الطلب إلى تبويب <strong>«الاعتماد»</strong> بحالة{' '}
-                <strong>قيد اعتماد المدير</strong>، ولم يتم تعديل أرصدة المستودع بعد.
+                <strong>قيد اعتماد المدير</strong>، ولن يتأثر المخزون قبل تأكيد الاستلام.
                 {successInfo.uploadedCount > 0 && (
                   <>
                     {' '}
@@ -545,7 +528,7 @@ export function OperationsView({
               aria-label="إغلاق إشعار النجاح"
               onClick={() => setSuccessInfo(null)}
             >
-              <InvIcon name="close" size={18} />
+              <InvIcon name="close" size={16} />
             </button>
           </div>
 
@@ -577,33 +560,41 @@ export function OperationsView({
         </section>
       )}
 
-      {/* Main Operation Form */}
+      {/* Main Operation Form Card (Matches inventory_preview.html) */}
       <form className="inv-bento-card inv-ops-form" onSubmit={handleSubmit} noValidate>
-        {/* 1. Mode Switcher (Dispense vs Supply) */}
-        <div className="inv-ops-section">
-          <div className="inv-ops-mode-grid" role="group" aria-label="نوع العملية">
+        {/* 1. Form Header + Segmented Toggle (صرف / توريد للمخزون) */}
+        <div className="inv-ops-form-head">
+          <div className="inv-ops-form-head-text">
+            <h1>تسجيل عملية الصرف والتوريد</h1>
+            <p>
+              يُرسل الطلب إلى تبويب «الاعتماد» لقبول المدير، ولا يتأثر المخزون قبل تأكيد الاستلام (السنة المالية{' '}
+              <strong className="inv-num">{yearLabel}</strong>).
+            </p>
+          </div>
+          <div className="inv-ops-segmented" role="group" aria-label="نوع العملية">
             <button
               type="button"
-              className={`inv-ops-mode-btn${opType === 'dispense' ? ' is-active' : ''}`}
+              className={`inv-ops-seg-btn${opType === 'dispense' ? ' is-active' : ''}`}
               aria-pressed={opType === 'dispense'}
               onClick={() => handleOpTypeChange('dispense')}
             >
-              <span className="inv-ops-mode-title">صرف مواد</span>
-              <span className="inv-ops-mode-sub">تسليم مواد للمساجد أو الجهات المستفيدة</span>
+              صرف
             </button>
             <button
               type="button"
-              className={`inv-ops-mode-btn inv-ops-mode-btn--supply${opType === 'supply' ? ' is-active' : ''}`}
+              className={`inv-ops-seg-btn${opType === 'supply' ? ' is-active' : ''}`}
               aria-pressed={opType === 'supply'}
               onClick={() => handleOpTypeChange('supply')}
             >
-              <span className="inv-ops-mode-title">توريد للمخزون</span>
-              <span className="inv-ops-mode-sub">إدخال وتوثيق كميات جديدة للمستودع</span>
+              توريد للمخزون
             </button>
           </div>
+        </div>
 
-          {/* Dispense Scope Selector */}
-          {opType === 'dispense' && (
+        {/* 2. Dispense Scope Selector (Internal vs External) */}
+        {opType === 'dispense' && (
+          <div className="inv-ops-section">
+            <div className="inv-ops-section-title">نوع الصرف</div>
             <div className="inv-ops-scope-grid" role="group" aria-label="نطاق الصرف">
               <button
                 type="button"
@@ -612,12 +603,10 @@ export function OperationsView({
                 onClick={() => handleScopeChange('internal')}
               >
                 <div className="inv-ops-scope-top">
-                  <strong>صرف داخلي (من المستودع)</strong>
-                  <span className="inv-ops-scope-badge inv-ops-scope-badge--internal">
-                    داخلي
-                  </span>
+                  <span>صرف داخلي (من المخزون)</span>
+                  <span className="inv-ops-scope-badge inv-ops-scope-badge--internal">داخلي</span>
                 </div>
-                <p>يُخصم من المخزون بعد الاعتماد وتأكيد الاستلام.</p>
+                <p>يُخصم من رصيد المستودع بعد الاعتماد وتأكيد الاستلام.</p>
               </button>
 
               <button
@@ -627,25 +616,42 @@ export function OperationsView({
                 onClick={() => handleScopeChange('external')}
               >
                 <div className="inv-ops-scope-top">
-                  <strong>صرف خارجي (خارج المستودع)</strong>
-                  <span className="inv-ops-scope-badge inv-ops-scope-badge--external">
-                    خارجي
-                  </span>
+                  <span>صرف خارجي (لا يُصرف من المخزون)</span>
+                  <span className="inv-ops-scope-badge inv-ops-scope-badge--external">خارجي</span>
                 </div>
-                <p>لا يُخصم من أرصدة المستودع — يدعم البنود المسجلة أو كتابة بند خارجي.</p>
+                <p>توثيق أصناف خارجية أو بنود حرة بدون أي خصم مخزني.</p>
               </button>
             </div>
-          )}
-        </div>
+            {isExternalDispense && (
+              <div className="inv-ops-external-banner" role="status">
+                وضع الصرف الخارجي مفعّل — يمكنك الاختيار من البنود المسجلة أو كتابة بند خارجها، ولن يُخصم أي شيء من المخزون نهائياً.
+              </div>
+            )}
+          </div>
+        )}
 
-        {/* 2. Operation Metadata & Smart Auto-Fill */}
+        {/* 3. Operation Metadata & Smart Auto-Fill (3-column responsive grid) */}
         <div className="inv-ops-section">
-          <h2 className="inv-ops-section-title">
-            <InvIcon name="user" size={18} />
-            <span>بيانات العملية والتعبئة التلقائية</span>
-          </h2>
+          <div className="inv-form-grid inv-form-grid--3col">
+            <label className="inv-field">
+              <span>
+                {opType === 'dispense'
+                  ? 'اسم المسجد / الجهة المستفيدة'
+                  : 'جهة التوريد / المورّد'}
+              </span>
+              <input
+                type="text"
+                value={mosqueName}
+                onChange={(e) => setMosqueName(e.target.value)}
+                placeholder={
+                  opType === 'dispense'
+                    ? 'مثال: جامع الراجحي'
+                    : 'مثال: مؤسسة الإمداد للتوريدات'
+                }
+                maxLength={300}
+              />
+            </label>
 
-          <div className="inv-form-grid">
             {/* Auto-filled locked account field */}
             <label className="inv-field">
               <span className="inv-ops-label-row">
@@ -655,8 +661,8 @@ export function OperationsView({
                     : 'اسم المستلم (داخل الجمعية)'}
                 </span>
                 <span className="inv-ops-auto-badge">
-                  <InvIcon name="lock" size={12} />
-                  <span>🔒 تلقائي من الحساب</span>
+                  <InvIcon name="lock" size={11} />
+                  <span>تلقائي من الحساب</span>
                 </span>
               </span>
               <input
@@ -679,8 +685,8 @@ export function OperationsView({
                 onChange={(e) => setCounterpartyName(e.target.value)}
                 placeholder={
                   opType === 'dispense'
-                    ? 'اكتب اسم المستلم'
-                    : 'اكتب اسم المسلِّم أو مندوب المورّد'
+                    ? 'اكتب اسم المستلم...'
+                    : 'اكتب اسم المسلِّم أو مندوب المورّد...'
                 }
                 maxLength={200}
               />
@@ -693,25 +699,6 @@ export function OperationsView({
                 className="inv-num"
                 value={operationDate}
                 onChange={(e) => setOperationDate(e.target.value)}
-              />
-            </label>
-
-            <label className="inv-field">
-              <span>
-                {opType === 'dispense'
-                  ? 'اسم المسجد / الجهة المستفيدة'
-                  : 'جهة التوريد / المورّد'}
-              </span>
-              <input
-                type="text"
-                value={mosqueName}
-                onChange={(e) => setMosqueName(e.target.value)}
-                placeholder={
-                  opType === 'dispense'
-                    ? 'مثال: جامع الراجحي'
-                    : 'مثال: مؤسسة الإمداد للتوريدات'
-                }
-                maxLength={300}
               />
             </label>
 
@@ -791,36 +778,26 @@ export function OperationsView({
             </label>
 
             <label className="inv-field inv-field--full">
-              <span>الملاحظات</span>
+              <span>ملاحظات (اختياري)</span>
               <textarea
                 rows={2}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="أي ملاحظات إضافية تخص الصرف أو التوريد…"
+                placeholder="أي ملاحظات إضافية تخص الصرف أو التوريد..."
                 maxLength={2000}
               />
             </label>
           </div>
         </div>
 
-        {/* 3. Multi-Line Items Builder */}
+        {/* 4. Multi-Line Items Builder (Balanced Desktop & Mobile Columns) */}
         <div className="inv-ops-section">
           <div className="inv-ops-section-head">
             <h2 className="inv-ops-section-title">
-              <InvIcon name="category" size={18} />
               <span>
                 البنود والكميات (<span className="inv-num">{formatInvNumber(lines.length)}</span>)
               </span>
             </h2>
-            <button
-              type="button"
-              className="inv-btn inv-btn--outline"
-              onClick={handleAddLine}
-              disabled={isYearClosed}
-            >
-              <InvIcon name="plus" size={17} />
-              <span>إضافة بند</span>
-            </button>
           </div>
 
           {itemsError && (
@@ -843,7 +820,10 @@ export function OperationsView({
                 && parsedQty > selectedItem.remainingQty
 
               return (
-                <div key={line.uid} className="inv-ops-line-card">
+                <div
+                  key={line.uid}
+                  className={`inv-ops-line-card${isExternalDispense ? ' is-external' : ''}`}
+                >
                   <div className="inv-ops-line-head">
                     <span className="inv-ops-line-index">
                       البند <strong className="inv-num">#{index + 1}</strong>
@@ -876,7 +856,7 @@ export function OperationsView({
                           aria-label={`حذف البند رقم ${index + 1}`}
                           onClick={() => handleRemoveLine(line.uid)}
                         >
-                          <InvIcon name="trash" size={16} />
+                          <InvIcon name="trash" size={14} />
                           <span>حذف</span>
                         </button>
                       )}
@@ -885,7 +865,7 @@ export function OperationsView({
 
                   <div className="inv-ops-line-grid">
                     {/* Category selector */}
-                    <label className="inv-field">
+                    <label className="inv-field inv-ops-field-cat">
                       <span>{line.isCustom ? 'القسم (اختياري)' : 'القسم'}</span>
                       <select
                         value={line.categoryCode}
@@ -916,7 +896,7 @@ export function OperationsView({
                           onChange={(e) =>
                             updateLine(line.uid, { customItemName: e.target.value })
                           }
-                          placeholder="اكتب اسم المادة أو البند الخارجي"
+                          placeholder="اكتب اسم المادة أو البند الخارجي..."
                           maxLength={300}
                         />
                       </label>
@@ -988,7 +968,7 @@ export function OperationsView({
                       </span>
                       {exceedsStock && (
                         <span className="inv-ops-stock-warn" role="alert">
-                          <InvIcon name="alert" size={14} />
+                          <InvIcon name="alert" size={13} />
                           <span>
                             تنبيه: الكمية المطلوبة (
                             <span className="inv-num">{formatInvNumber(parsedQty)}</span>) تتجاوز
@@ -1006,43 +986,51 @@ export function OperationsView({
               )
             })}
           </div>
+
+          <button
+            type="button"
+            className="inv-ops-add-row-btn"
+            onClick={handleAddLine}
+            disabled={isYearClosed}
+          >
+            <InvIcon name="plus" size={16} />
+            <span>إضافة بند آخر تحته</span>
+          </button>
         </div>
 
-        {/* 4. Attachments Section */}
-        <div className="inv-ops-section">
-          <div className="inv-ops-section-head">
-            <h2 className="inv-ops-section-title">
-              <InvIcon name="paperclip" size={18} />
-              <span>
+        {/* 5. Attachments Section (Matches reference slate-50 rounded-2xl card) */}
+        <div className="inv-ops-upload-panel">
+          <div className="inv-ops-upload-head">
+            <div>
+              <div className="inv-ops-upload-title">
                 {opType === 'supply'
-                  ? 'المرفقات (فاتورة التوريد — موصى به)'
-                  : 'المرفقات (خطاب / طلب الصرف — اختياري)'}
-              </span>
-            </h2>
-          </div>
-
-          <div className="inv-ops-upload-box">
-            <input
-              ref={fileInputRef}
-              id="inv-ops-file-input"
-              type="file"
-              accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf"
-              multiple
-              className="inv-sr-only"
-              disabled={isYearClosed}
-              onChange={(e) => handleSelectFiles(e.target.files)}
-            />
-            <label
-              htmlFor="inv-ops-file-input"
-              className={`inv-btn inv-btn--outline${isYearClosed ? ' is-disabled' : ''}`}
-            >
-              <InvIcon name="upload" size={17} />
-              <span>اختيار صورة أو ملف PDF</span>
-            </label>
-            <span className="inv-ops-upload-hint">
-              الأنواع المسموحة: JPG, PNG, WebP, PDF — بحد أقصى{' '}
-              <span className="inv-num">10 MB</span> للملف.
-            </span>
+                  ? 'مرفقات التوريد (فاتورة / سند توريد — صور أو PDF)'
+                  : 'مرفقات العملية (صور / PDF — اختياري)'}
+              </div>
+              <div className="inv-ops-upload-hint">
+                الأنواع المسموحة: JPG, PNG, WebP, PDF — بحد أقصى{' '}
+                <span className="inv-num">10 MB</span> للملف.
+              </div>
+            </div>
+            <div>
+              <input
+                ref={fileInputRef}
+                id="inv-ops-file-input"
+                type="file"
+                accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf"
+                multiple
+                className="inv-sr-only"
+                disabled={isYearClosed}
+                onChange={(e) => handleSelectFiles(e.target.files)}
+              />
+              <label
+                htmlFor="inv-ops-file-input"
+                className={`inv-btn inv-btn--primary${isYearClosed ? ' is-disabled' : ''}`}
+              >
+                <InvIcon name="upload" size={15} />
+                <span>رفع مرفقات (صور / PDF)</span>
+              </label>
+            </div>
           </div>
 
           {fileError && (
@@ -1056,7 +1044,7 @@ export function OperationsView({
               {queuedFiles.map((q) => (
                 <li key={q.uid} className="inv-ops-file-item">
                   <div className="inv-ops-file-info">
-                    <InvIcon name="paperclip" size={16} />
+                    <InvIcon name="paperclip" size={14} />
                     <span className="inv-ops-file-name" title={q.file.name}>
                       {q.file.name}
                     </span>
@@ -1070,8 +1058,7 @@ export function OperationsView({
                     aria-label={`إزالة المرفق ${q.file.name}`}
                     onClick={() => handleRemoveQueuedFile(q.uid)}
                   >
-                    <InvIcon name="close" size={15} />
-                    <span>إزالة</span>
+                    <InvIcon name="close" size={13} />
                   </button>
                 </li>
               ))}
@@ -1092,13 +1079,13 @@ export function OperationsView({
             className="inv-btn inv-btn--primary inv-ops-submit-btn"
             disabled={!canCreate || submitting}
           >
-            <InvIcon name="check" size={18} />
+            <InvIcon name="check" size={16} />
             <span>
               {submitting
                 ? 'جارٍ حفظ الطلب ورفع المرفقات…'
                 : opType === 'dispense'
-                  ? 'إرسال طلب الصرف للاعتماد'
-                  : 'إرسال طلب التوريد للاعتماد'}
+                  ? 'إرسال طلب الصرف إلى الاعتماد ✓'
+                  : 'إرسال طلب التوريد إلى الاعتماد ✓'}
             </span>
           </button>
         </div>
@@ -1135,7 +1122,7 @@ export function OperationsView({
             ) : recentOps.length === 0 ? (
               <p className="inv-ops-muted-msg">
                 لا توجد طلبات صرف أو توريد مُرسَلة بعد في السنة المالية{' '}
-                <span className="inv-num">{formatInvNumber(yearNumber)}</span>.
+                <span className="inv-num">{yearLabel}</span>.
               </p>
             ) : (
               <ul className="inv-ops-recent-list">

@@ -1,5 +1,21 @@
 # سجل التغييرات
 
+## الدفعة الثالثة: الصلاحيات الموحّدة، ملكية وقفل الاستمارات، صلاحية رافد، والأوسمة الفردية — 30 ديسمبر 2026
+
+- **الخطوة 1 — بوابة الأقسام الموحّدة، نوع الحساب، والأوسمة الفردية (`db/migrations/019_unified_permissions_and_preferences.sql`):**
+  - إنشاء جدول `app.user_module_permissions` بمستويات (`hidden` / `viewer` / `supervisor` / `dept_manager`) للأقسام الثلاثة (`projects` / `inventory` / `management`)، وإضافة `account_type` (`internal` / `contractor` / `consultant`) إلى `app.users`، و`default_landing_module` و`custom_labels` (`jsonb`) إلى `app.user_preferences` مع تعبئة مبدئية آمنة (Backfill) لجميع الحسابات القائمة ودالة الجلسة `internal.session_user_v4`.
+  - إضافة دالة التحقق المركزية القابلة لإعادة الاستخدام في [`server/domain/authorization.ts`](server/domain/authorization.ts) (`hasModuleAccess` / `requireModuleAccess` / `isExternalAccount`) مع عزل تام لحسابات `contractor`/`consultant` عن الأقسام الداخلية الثلاثة، وإضافة `PATCH /api/admin/users/:id/access` في [`server/services/admin.ts`](server/services/admin.ts) و[`server/http/api.ts`](server/http/api.ts).
+  - تحديث [`src/app/AssociationPortalPage.tsx`](src/app/AssociationPortalPage.tsx) و[`src/app/AppShell.tsx`](src/app/AppShell.tsx) و[`src/app/ConnectedApp.tsx`](src/app/ConnectedApp.tsx) لإخفاء الأقسام المخفية والتوجيه المباشر وإخفاء سهم التبديل العلوي لمن يملك قسمًا واحدًا فقط، وتطوير [`src/features/admin/pages/AdminPage.tsx`](src/features/admin/pages/AdminPage.tsx) لإدارة مستويات الأقسام ونوع الحساب ومفتاح مدير النظام والقسم الافتراضي.
+  - نقل تخزين الأوسمة اليومية الفردية إلى `app.user_preferences.custom_labels` في [`server/services/signatures.ts`](server/services/signatures.ts) مع ترحيل احتياطي لمرة واحدة من ملف JSON القديم، وعزل `localStorage` بمعرّف المستخدم في [`src/shared/lib/customLabels.ts`](src/shared/lib/customLabels.ts).
+- **الخطوة 2 — الاستلام التلقائي للاستمارات، القفل بعد الاعتماد، ضوابط سلة المحذوفات، وصلاحية رافد (`db/migrations/020_form_ownership_locking_and_trash_guards.sql`):**
+  - إضافة أعمدة الملكية (`owner_user_id`, `owner_name`, `claimed_at`)، والقفل والاعتماد (`is_locked`, `approved_by`, `approved_by_name`, `approved_at`)، وحالة النقل لرافد (`rafid_transferred_*`) إلى `app.engineering_form_submissions`.
+  - تنفيذ الاستلام التلقائي الذرّي (`WHERE owner_user_id IS NULL`) مع `409 Conflict` (`FORM_OWNED_BY_OTHER`) عند التزامن، والقفل التلقائي عند الاعتماد (`409 FORM_LOCKED`)، ومسارات `unlock` / `release` / `transfer` / `rafid` في [`server/services/forms.ts`](server/services/forms.ts) ومسار `visits/:vid/rafid` الضيّق في [`server/services/field.ts`](server/services/field.ts) و[`server/http/api.ts`](server/http/api.ts).
+  - تشديد سلة المحذوفات في PostgreSQL و[`server/services/trash.ts`](server/services/trash.ts) والواجهة (`Sidebar`, `ProfilePage`, `ConnectedApp`, `TrashPage`) لمنع `viewer` تمامًا (`VIEWER_FORBIDDEN`) ومنع حذف الاستمارات المقفولة وحصر الاستعادة والحذف النهائي بمدير القسم أو مدير النظام.
+  - تحديث [`src/features/forms/pages/FormsCatalogPage.tsx`](src/features/forms/pages/FormsCatalogPage.tsx) و[`src/features/forms/pages/FormSubmissionPage.tsx`](src/features/forms/pages/FormSubmissionPage.tsx) و[`src/features/forms/components/FormOfficialPdfView.tsx`](src/features/forms/components/FormOfficialPdfView.tsx) و[`server/services/reports/templates.ts`](server/services/reports/templates.ts) و[`src/features/field/pages/DailyFollowUpPage.tsx`](src/features/field/pages/DailyFollowUpPage.tsx) لإظهار المستلِم وحالة الاعتماد والقفل وفلتر «المعتمدة فقط» وزر «تم النقل إلى رافد» لمستوى `viewer`.
+- **الخطوة 3 — التوثيق والاختبارات:**
+  - إضافة [`tests/server/unifiedPermissions.test.ts`](tests/server/unifiedPermissions.test.ts) و[`tests/server/formOwnershipAndTrash.test.ts`](tests/server/formOwnershipAndTrash.test.ts) و[`src/shared/lib/moduleAccess.test.ts`](src/shared/lib/moduleAccess.test.ts).
+  - تحديث [`AGENTS.md`](AGENTS.md) و[`docs/specs/02-نموذج-البيانات.md`](docs/specs/02-%D9%86%D9%85%D9%88%D8%B0%D8%AC-%D8%A7%D9%84%D8%A8%D9%8A%D8%A7%D9%86%D8%A7%D8%AA.md) و[`docs/specs/03-الصلاحيات.md`](docs/specs/03-%D8%A7%D9%84%D8%B5%D9%84%D8%A7%D8%AD%D9%8A%D8%A7%D8%AA.md) و[`docs/specs/05-سجل-القرارات.md`](docs/specs/05-%D8%B3%D8%AC%D9%84-%D8%A7%D9%84%D9%82%D8%B1%D8%A7%D8%B1%D8%A7%D8%AA.md) وتوحيد نطاقات الترحيلات (`001`–`399`، `400`–`499`، `500`–`599`).
+
 ## إصلاح عطل 500 عند رفع صور الزيارات على Railway وتحسين تسجيل الأخطاء وتنبيه الفشل — 24 ديسمبر 2026
 
 - **إصلاح السبب الجذري لخطأ 500 في الإنتاج (`server/assets/association-logo.png`, `server/services/reports/pdfRenderer.ts`, `server/services/watermark.ts`):**
@@ -168,13 +184,13 @@
 
 ## توسعة المتطلبات — 10 ديسمبر 2026
 
-- تسجيل قرارات المستخدم لتوسيع الرؤية المستقبلية نحو بوابة موحدة للجمعية، واعتماد المتابعة اليومية واستمارات الفحص الهندسية الـ 41 وتصوير البنود المخصص والأرشفة والمزامنة إلى كمبيوتر المشرف في `05-سجل-القرارات.md` و[وثيقة المتابعة الهندسية والأرشفة](docs/FIELD-FOLLOWUP-AND-ARCHIVE.md).
+- تسجيل قرارات المستخدم لتوسيع الرؤية المستقبلية نحو بوابة موحدة للجمعية، واعتماد المتابعة اليومية واستمارات الفحص الهندسية الـ 41 وتصوير البنود المخصص والأرشفة والمزامنة إلى كمبيوتر المشرف في `05-سجل-القرارات.md` و[وثيقة المتابعة الهندسية والأرشفة](docs/archive/FIELD-FOLLOWUP-AND-ARCHIVE.md).
 
 ## المرحلة الثالثة — 26 نوفمبر 2026
 
 - دخول المشرف بجلسة Cookie قابلة للإبطال، وتخزين محلي لكلمات المرور باستخدام Argon2id في الترحيل 006.
 - ربط قائمة المشاريع وتفاصيلها بـHTTP وPostgreSQL، وإنشاء المستقل والمشترك وتعديل الاسم والحالة وفق تكليفات المرحلة الثانية.
-- إضافة مشغّل محلي ببيانات محتفظ بها وقواعد اختبارات منفصلة، وفحوص HTTP ومتصفح على واجهتي الجوال والكمبيوتر. [التشغيل](docs/DEVELOPMENT.md) و[الملفات وعقد الخدمة](docs/PHASE-3.md).
+- إضافة مشغّل محلي ببيانات محتفظ بها وقواعد اختبارات منفصلة، وفحوص HTTP ومتصفح على واجهتي الجوال والكمبيوتر. [التشغيل](docs/archive/DEVELOPMENT.md) و[الملفات وعقد الخدمة](docs/archive/PHASE-3.md).
 
 ## استكمال التصحيحات — 26 نوفمبر 2026
 

@@ -91,6 +91,13 @@ fieldset { min-width: 0; max-width: 100%; }
 button, a {
   touch-action: manipulation;
 }
+a,
+a *,
+button,
+img {
+  -webkit-user-drag: none;
+  -webkit-touch-callout: none;
+}
 input,
 textarea,
 select,

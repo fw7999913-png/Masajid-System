@@ -60,14 +60,23 @@
   --bento-radius: 22px;
 }
 
-* {
+*,
+*::before,
+*::after {
   box-sizing: border-box;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
+}
+html,
+body,
+#root {
+  overscroll-behavior: none;
+  touch-action: pan-x pan-y;
 }
 html {
   scroll-padding-top: 96px;
-  overscroll-behavior-y: none;
-  touch-action: manipulation;
 }
 body {
   margin: 0;
@@ -76,19 +85,27 @@ body {
   line-height: 1.7;
   background: var(--color-bg);
   color: var(--color-text);
-  overscroll-behavior-y: none;
-  touch-action: manipulation;
 }
 button, input, select, textarea { font: inherit; max-width: 100%; min-width: 0; }
 fieldset { min-width: 0; max-width: 100%; }
-button, a, nav, header, [role="menu"], [role="tablist"], .bento-card, .portal-card {
-  -webkit-tap-highlight-color: transparent;
+button, a {
   touch-action: manipulation;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
 }
-input, textarea, select, [contenteditable="true"], .pdf-workspace, .pdf-sheet, .fe-rafid-preview, .ws-note-body, pre, code {
+input,
+textarea,
+select,
+[contenteditable="true"],
+.allow-select,
+.pdf-document,
+.pdf-document *,
+.pdf-workspace,
+.pdf-workspace *,
+.pdf-sheet,
+.pdf-sheet *,
+.fe-rafid-preview,
+.ws-note-body,
+pre,
+code {
   user-select: text;
   -webkit-user-select: text;
   -webkit-touch-callout: default;

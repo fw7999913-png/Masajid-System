@@ -2,7 +2,7 @@
 // Supports continuous shooting without OK/Retry interruptions, real videoWidth x videoHeight capture,
 // bottom thumbnail strip with instant delete + URL.revokeObjectURL, conditional torch toggle,
 // guaranteed MediaStream track cleanup, and safe fallback to standard file capture.
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type TouchEvent } from 'react'
 
 export interface BurstCameraModalProps {
   open: boolean
@@ -46,7 +46,6 @@ type LensKind = 'main' | 'wide'
 
 const WIDE_LENS_LABEL = /ultra|wide|0\.5|عريض/i
 const FRONT_LENS_LABEL = /front|user|selfie|أمام/i
-const NATIVE_WIDE_ZOOM_MAX_MIN = 0.55
 
 function readZoomRange(track: MediaStreamTrack | undefined): ZoomRange | null {
   if (!track || typeof track.getCapabilities !== 'function') return null
@@ -139,6 +138,10 @@ function BurstCameraDialog({
   const wideDeviceIdRef = useRef<string | null>(null)
   const lensRef = useRef<LensKind>('main')
   const zoomRangeRef = useRef<ZoomRange | null>(null)
+  const currentZoomValueRef = useRef<number>(1)
+  const pinchStartDistRef = useRef<number | null>(null)
+  const pinchStartZoomRef = useRef<number>(1)
+  const pinchBusyRef = useRef<boolean>(false)
 
   const stopStream = useCallback(() => {
     const active = streamRef.current
@@ -199,26 +202,30 @@ function BurstCameraDialog({
     }
   }, [])
 
-  // Detect 0.5x / 1x / 2x support silently; any failure simply leaves the buttons hidden.
+  // Detect 0.5x / 1x / 2x support AFTER getUserMedia permission is granted so labels/deviceIds are unlocked.
+  // Supports: (1) native hardware zoom with zoom.min < 1, AND (2) multiple rear videoinput cameras even with generic Android labels.
   const detectZoomLevels = useCallback(async (stream: MediaStream) => {
     try {
       const track = stream.getVideoTracks()[0]
       const range = readZoomRange(track)
       mainDeviceIdRef.current = track?.getSettings?.().deviceId ?? null
       wideDeviceIdRef.current = null
-      const nativeWide = Boolean(range && range.min <= NATIVE_WIDE_ZOOM_MAX_MIN)
+
+      const nativeWide = Boolean(range && range.min < 1)
+
       if (!nativeWide && navigator.mediaDevices?.enumerateDevices) {
         const devices = await navigator.mediaDevices.enumerateDevices()
-        const wide = devices.find(
+        const extraRearCameras = devices.filter(
           (d) =>
             d.kind === 'videoinput' &&
             Boolean(d.deviceId) &&
             d.deviceId !== mainDeviceIdRef.current &&
-            WIDE_LENS_LABEL.test(d.label) &&
             !FRONT_LENS_LABEL.test(d.label),
         )
-        wideDeviceIdRef.current = wide?.deviceId ?? null
+        const labeledWide = extraRearCameras.find((d) => WIDE_LENS_LABEL.test(d.label))
+        wideDeviceIdRef.current = (labeledWide ?? extraRearCameras[0])?.deviceId ?? null
       }
+
       const hasWide = nativeWide || wideDeviceIdRef.current !== null
       const hasTele = Boolean(range && range.max >= 2)
       const levels = [hasWide ? 0.5 : null, 1, hasTele ? 2 : null].filter(
@@ -234,24 +241,14 @@ function BurstCameraDialog({
     const track = streamRef.current?.getVideoTracks()[0]
     const range = zoomRangeRef.current
     if (!track || !range) throw new Error('zoom unsupported')
-    const value = Math.min(range.max, Math.max(range.min, level))
+    const targetVal = level === 0.5 ? range.min : level
+    const value = Math.min(range.max, Math.max(range.min, targetVal))
     const constraint: ExtendedConstraintSet = { zoom: value }
     await track.applyConstraints({ advanced: [constraint] })
+    currentZoomValueRef.current = value
   }
 
-  // Swap lens by opening the new stream first; the old stream stays live until the swap succeeds.
-  async function switchLens(target: LensKind) {
-    const deviceId = target === 'wide' ? wideDeviceIdRef.current : mainDeviceIdRef.current
-    if (!deviceId) throw new Error('lens unavailable')
-    const next = await navigator.mediaDevices.getUserMedia({
-      video: { deviceId: { exact: deviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } },
-      audio: false,
-    })
-    if (!mountedRef.current) {
-      for (const track of next.getTracks()) track.stop()
-      return
-    }
-    const previous = streamRef.current
+  async function attachStreamToVideo(next: MediaStream) {
     streamRef.current = next
     const videoEl = videoRef.current
     if (videoEl) {
@@ -262,18 +259,54 @@ function BurstCameraDialog({
         // Autoplay may resolve asynchronously on mobile browsers
       }
     }
-    if (previous) {
-      for (const track of previous.getTracks()) {
+  }
+
+  // Stop all active tracks FIRST before opening the target deviceId so Android HAL does not reject concurrent rear cameras.
+  async function switchLens(target: LensKind) {
+    const deviceId = target === 'wide' ? wideDeviceIdRef.current : mainDeviceIdRef.current
+    if (!deviceId) throw new Error('lens unavailable')
+
+    stopStream()
+
+    try {
+      const next = await navigator.mediaDevices.getUserMedia({
+        video: { deviceId: { exact: deviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+        audio: false,
+      })
+      if (!mountedRef.current) {
+        for (const track of next.getTracks()) track.stop()
+        return
+      }
+      await attachStreamToVideo(next)
+      lensRef.current = target
+      currentZoomValueRef.current = target === 'wide' ? 0.5 : 1
+      setTorchOn(false)
+      inspectTrack(next)
+    } catch (err) {
+      // Recover main rear camera so viewfinder never remains blank after a failed lens swap
+      if (mountedRef.current) {
         try {
-          track.stop()
+          const fallbackConstraints: MediaTrackConstraints = mainDeviceIdRef.current
+            ? { deviceId: { exact: mainDeviceIdRef.current }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+            : { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+          const recovered = await navigator.mediaDevices.getUserMedia({
+            video: fallbackConstraints,
+            audio: false,
+          })
+          if (mountedRef.current) {
+            await attachStreamToVideo(recovered)
+            lensRef.current = 'main'
+            currentZoomValueRef.current = 1
+            inspectTrack(recovered)
+          } else {
+            for (const track of recovered.getTracks()) track.stop()
+          }
         } catch {
-          // Ignore already stopped tracks
+          // Recovery failed; caller will drop the unsupported button
         }
       }
+      throw err
     }
-    lensRef.current = target
-    setTorchOn(false)
-    inspectTrack(next)
   }
 
   async function handleSelectZoom(level: number) {
@@ -282,7 +315,7 @@ function BurstCameraDialog({
     try {
       const range = zoomRangeRef.current
       if (level === 0.5) {
-        if (lensRef.current === 'main' && range && range.min <= NATIVE_WIDE_ZOOM_MAX_MIN) {
+        if (lensRef.current === 'main' && range && range.min < 1) {
           await applyNativeZoom(0.5)
         } else {
           await switchLens('wide')
@@ -298,6 +331,54 @@ function BurstCameraDialog({
     } finally {
       if (mountedRef.current) setSwitchingLens(false)
     }
+  }
+
+  function handleStageTouchStart(e: TouchEvent<HTMLDivElement>) {
+    if (status !== 'ready' || e.touches.length !== 2) return
+    const dx = e.touches[0]!.clientX - e.touches[1]!.clientX
+    const dy = e.touches[0]!.clientY - e.touches[1]!.clientY
+    pinchStartDistRef.current = Math.hypot(dx, dy)
+    pinchStartZoomRef.current = currentZoomValueRef.current || activeZoom
+  }
+
+  function handleStageTouchMove(e: TouchEvent<HTMLDivElement>) {
+    if (status !== 'ready' || e.touches.length !== 2 || pinchStartDistRef.current === null) return
+    const dx = e.touches[0]!.clientX - e.touches[1]!.clientX
+    const dy = e.touches[0]!.clientY - e.touches[1]!.clientY
+    const dist = Math.hypot(dx, dy)
+    const ratio = dist / Math.max(1, pinchStartDistRef.current)
+
+    const range = zoomRangeRef.current
+    if (range && !pinchBusyRef.current) {
+      const desired = Math.min(range.max, Math.max(range.min, pinchStartZoomRef.current * ratio))
+      pinchBusyRef.current = true
+      void applyNativeZoom(desired)
+        .then(() => {
+          if (!mountedRef.current) return
+          if (desired < 0.85 && zoomLevels.includes(0.5)) setActiveZoom(0.5)
+          else if (desired >= 1.6 && zoomLevels.includes(2)) setActiveZoom(2)
+          else setActiveZoom(1)
+        })
+        .catch(() => {})
+        .finally(() => {
+          pinchBusyRef.current = false
+        })
+      return
+    }
+
+    if (!switchingLens && wideDeviceIdRef.current) {
+      if (ratio < 0.78 && activeZoom !== 0.5) {
+        pinchStartDistRef.current = null
+        void handleSelectZoom(0.5)
+      } else if (ratio > 1.28 && activeZoom === 0.5) {
+        pinchStartDistRef.current = null
+        void handleSelectZoom(1)
+      }
+    }
+  }
+
+  function handleStageTouchEnd() {
+    pinchStartDistRef.current = null
   }
 
   // Start rear camera stream on mount; guarantee cleanup on unmount/visibilitychange/pagehide
@@ -569,7 +650,13 @@ function BurstCameraDialog({
       </header>
 
       {/* Main Viewfinder or Safe Fallback */}
-      <div className="bcm-stage">
+      <div
+        className="bcm-stage"
+        onTouchStart={handleStageTouchStart}
+        onTouchMove={handleStageTouchMove}
+        onTouchEnd={handleStageTouchEnd}
+        onTouchCancel={handleStageTouchEnd}
+      >
         <video
           ref={videoRef}
           autoPlay

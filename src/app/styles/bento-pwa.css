@@ -1471,6 +1471,11 @@
   background: #ffe4e6;
 }
 
+/* Allow two-finger pinch zoom inside BurstCameraModal viewfinder only */
+.bcm-stage {
+  touch-action: none;
+}
+
 /* ---------- 10. Strict Print Isolation (never interfere with PDF printing) ---------- */
 @media print {
   .mobile-bottom-nav,

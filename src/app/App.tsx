@@ -11,6 +11,9 @@ import { ProjectIssuesPage } from '../features/workspace/pages/ProjectIssuesPage
 import { LessonsBankPage } from '../features/workspace/pages/LessonsBankPage'
 import { TrashPage } from '../features/trash/pages/TrashPage'
 import { AppShell } from './AppShell'
+import { AssociationPortalPage } from './AssociationPortalPage'
+import { ModuleComingSoonPage } from './ModuleComingSoonPage'
+import { ProfilePage } from './ProfilePage'
 import { NotFoundPage } from '../shared/components/NotFoundPage'
 
 function PreviewDetail({
@@ -87,6 +90,31 @@ export function App({
     <AppShell>
       <Routes>
         <Route path="/" element={<ProjectsPage projects={repository.list()} supervisor={demoSupervisor} />} />
+        <Route path="/projects" element={<ProjectsPage projects={repository.list()} supervisor={demoSupervisor} initialFocus="directory" />} />
+        <Route path="/portal" element={<AssociationPortalPage user={demoSupervisor} projects={[]} />} />
+        <Route path="/profile" element={<ProfilePage user={demoSupervisor} projects={[]} onLogout={() => {}} />} />
+        <Route
+          path="/inv"
+          element={
+            <ModuleComingSoonPage
+              title="قسم المخزون"
+              description="إدارة المستودع والجرد السنوي والتدوير وسلة الصرف وتنبيهات الانخفاض."
+              icon="box"
+              tone="sand"
+            />
+          }
+        />
+        <Route
+          path="/mgmt"
+          element={
+            <ModuleComingSoonPage
+              title="قسم الإدارة"
+              description="إدارة العمليات الإدارية العامة للجمعية والمراسلات والملفات التشغيلية."
+              icon="briefcase"
+              tone="sky"
+            />
+          }
+        />
         <Route path="/notebook" element={<NotebookPage project={null} connected={false} />} />
         <Route path="/lessons" element={<LessonsBankPage connected={false} />} />
         <Route path="/trash" element={<TrashPage connected={false} />} />

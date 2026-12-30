@@ -4,17 +4,64 @@ import type { ProjectRecord } from '../../shared/projects'
 import associationLogo from '../assets/association-logo.png'
 import { Icon } from '../shared/components/Icon'
 import { useNavigationGuard } from '../shared/lib/unsavedGuard'
+import { MobileBottomNav } from './MobileBottomNav'
 
-type TopMenuKey = 'daily' | 'forms' | null
+type TopMenuKey = 'section' | 'daily' | 'forms' | null
+
+interface SectionOption {
+  readonly id: 'portal' | 'projects' | 'inv' | 'mgmt'
+  readonly label: string
+  readonly subtitle: string
+  readonly to: string
+  readonly icon: 'grid' | 'mosque' | 'box' | 'briefcase'
+}
+
+const SECTION_OPTIONS: readonly SectionOption[] = [
+  {
+    id: 'portal',
+    label: 'بوابة الجمعية',
+    subtitle: 'الرئيسية الموحدة لجميع الأقسام',
+    to: '/portal',
+    icon: 'grid',
+  },
+  {
+    id: 'projects',
+    label: 'إدارة المشاريع',
+    subtitle: 'المساجد والزيارات والاستمارات الـ 41',
+    to: '/',
+    icon: 'mosque',
+  },
+  {
+    id: 'inv',
+    label: 'قسم المخزون',
+    subtitle: 'المستودع والجرد وسلة الصرف',
+    to: '/inv',
+    icon: 'box',
+  },
+  {
+    id: 'mgmt',
+    label: 'قسم الإدارة',
+    subtitle: 'العمليات الإدارية والمراسلات',
+    to: '/mgmt',
+    icon: 'briefcase',
+  },
+] as const
+
+function resolveCurrentSection(pathname: string): SectionOption {
+  if (pathname === '/portal') return SECTION_OPTIONS[0]!
+  if (pathname.startsWith('/inv')) return SECTION_OPTIONS[2]!
+  if (pathname.startsWith('/mgmt')) return SECTION_OPTIONS[3]!
+  return SECTION_OPTIONS[1]!
+}
 
 function WorkspaceDarkTopBar({
   projects,
-  mobileNavOpen,
-  onOpenMobileNav,
+  onRefresh,
+  refreshing = false,
 }: {
   projects: readonly ProjectRecord[]
-  mobileNavOpen: boolean
-  onOpenMobileNav?: () => void
+  onRefresh?: () => void
+  refreshing?: boolean
 }) {
   const { pathname } = useLocation()
   const navigate = useNavigate()
@@ -31,16 +78,16 @@ function WorkspaceDarkTopBar({
       return { pathname, key: resolved }
     })
   }
-  const navRef = useRef<HTMLDivElement>(null)
+  const headerRef = useRef<HTMLElement>(null)
 
-  const isPortalActive = pathname === '/'
+  const currentSection = resolveCurrentSection(pathname)
   const isDailyActive = pathname.includes('/daily-followup')
   const isFormsActive = pathname.includes('/forms')
 
   useEffect(() => {
     if (!openMenu) return
     function onPointerDown(event: MouseEvent) {
-      if (navRef.current && !navRef.current.contains(event.target as Node)) {
+      if (headerRef.current && !headerRef.current.contains(event.target as Node)) {
         setOpenMenuState({ pathname, key: null })
       }
     }
@@ -55,6 +102,14 @@ function WorkspaceDarkTopBar({
     }
   }, [openMenu, pathname])
 
+  function goToPath(target: string) {
+    setOpenMenu(null)
+    if (pathname === target) return
+    guardNavigation(() => {
+      navigate(target)
+    })
+  }
+
   function goToProjectSubpage(projectId: string, section: 'daily-followup' | 'forms') {
     setOpenMenu(null)
     guardNavigation(() => {
@@ -62,45 +117,78 @@ function WorkspaceDarkTopBar({
     })
   }
 
-  function goHome() {
-    setOpenMenu(null)
-    if (pathname === '/') return
-    guardNavigation(() => {
-      navigate('/')
-    })
-  }
-
   return (
-    <header className="portal-dark-topbar" role="banner">
-      <div className="portal-dark-topbar-inner">
-        <div className="portal-topbar-brand-zone">
-          {onOpenMobileNav && (
-            <button
-              type="button"
-              className="portal-mobile-menu-btn"
-              aria-label="فتح القائمة الجانبية"
-              aria-expanded={mobileNavOpen}
-              onClick={onOpenMobileNav}
-            >
-              <Icon name="menu" />
-            </button>
-          )}
-          <Link className="portal-topbar-title" to="/" aria-label="نظام مساجد — جمعية عمارة بيوت الله">
-            <span className="portal-topbar-dot" aria-hidden="true" />
-            <span>نظام مساجد — جمعية عمارة بيوت الله</span>
+    <header className="portal-dark-topbar bento-topbar" role="banner" ref={headerRef}>
+      <div className="portal-dark-topbar-inner bento-topbar-inner">
+        {/* Right (Start in RTL): Mosque Icon + Title + Section Switcher Dropdown */}
+        <div className="bento-topbar-brand-wrap">
+          <Link className="bento-topbar-logo-badge" to="/" aria-label="نظام مساجد — الرئيسية">
+            <Icon name="mosque" />
           </Link>
+
+          <div className="bento-topbar-brand-stack">
+            <Link className="bento-topbar-app-name" to="/">
+              نظام مساجد
+            </Link>
+
+            <div className="portal-topbar-dropdown bento-section-dropdown">
+              <button
+                type="button"
+                className="bento-section-trigger"
+                aria-expanded={openMenu === 'section'}
+                aria-haspopup="menu"
+                aria-label={`القسم الحالي: ${currentSection.label} — اضغط للتبديل بين الأقسام`}
+                onClick={() => setOpenMenu((prev) => (prev === 'section' ? null : 'section'))}
+              >
+                <span>{currentSection.label}</span>
+                <span className={`bento-section-caret${openMenu === 'section' ? ' is-open' : ''}`} aria-hidden="true">
+                  ▾
+                </span>
+              </button>
+
+              {openMenu === 'section' && (
+                <div
+                  className="portal-topbar-menu bento-section-menu"
+                  role="menu"
+                  aria-label="التبديل بين أقسام بوابة الجمعية"
+                >
+                  <p className="portal-topbar-menu-header">التبديل السريع بين الأقسام</p>
+                  <ul className="portal-topbar-menu-list">
+                    {SECTION_OPTIONS.map((opt) => {
+                      const isCurrent = opt.id === currentSection.id
+                      return (
+                        <li key={opt.id} role="none">
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className={`portal-topbar-menu-item${isCurrent ? ' is-current-section' : ''}`}
+                            onClick={() => goToPath(opt.to)}
+                          >
+                            <span className="portal-topbar-menu-icon">
+                              <Icon name={opt.icon} />
+                            </span>
+                            <span className="portal-topbar-menu-text">
+                              <strong>{opt.label}</strong>
+                              <span>{opt.subtitle}</span>
+                            </span>
+                            {isCurrent && (
+                              <span className="bento-section-check" aria-hidden="true">
+                                <Icon name="check" />
+                              </span>
+                            )}
+                          </button>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
 
-        <nav className="portal-topbar-pills" aria-label="التنقل السريع العلوي" ref={navRef}>
-          <button
-            type="button"
-            className={`portal-topbar-pill${isPortalActive ? ' is-active' : ''}`}
-            aria-current={isPortalActive ? 'page' : undefined}
-            onClick={goHome}
-          >
-            بوابة الجمعية
-          </button>
-
+        {/* Center (Desktop quick navigation pills) */}
+        <nav className="portal-topbar-pills bento-desktop-pills" aria-label="التنقل السريع العلوي">
           <div className="portal-topbar-dropdown">
             <button
               type="button"
@@ -184,7 +272,20 @@ function WorkspaceDarkTopBar({
           </div>
         </nav>
 
-        <div className="portal-topbar-spacer" aria-hidden="true" />
+        {/* Left (End in RTL): Circular Refresh Button */}
+        <div className="bento-topbar-actions">
+          {onRefresh && (
+            <button
+              type="button"
+              className={`bento-refresh-btn${refreshing ? ' is-spinning' : ''}`}
+              aria-label="تحديث بيانات الصفحة"
+              title="تحديث البيانات"
+              onClick={onRefresh}
+            >
+              <Icon name="refresh" />
+            </button>
+          )}
+        </div>
       </div>
     </header>
   )
@@ -197,8 +298,8 @@ export function AppShell({
   sidebar,
   projects = [],
   sidebarCollapsed = false,
-  mobileNavOpen = false,
-  onOpenMobileNav,
+  onRefresh,
+  refreshing = false,
 }: {
   children: ReactNode
   actions?: ReactNode
@@ -208,6 +309,8 @@ export function AppShell({
   sidebarCollapsed?: boolean
   mobileNavOpen?: boolean
   onOpenMobileNav?: () => void
+  onRefresh?: () => void
+  refreshing?: boolean
 }) {
   const { pathname } = useLocation()
   const mainRef = useRef<HTMLElement>(null)
@@ -221,16 +324,21 @@ export function AppShell({
     }
   }, [pathname])
 
-  // Connected authenticated workspace: Full-width Dark Top Bar + Collapsible RTL Right Sidebar
+  // Connected authenticated workspace: Green Soft-Bento Top Bar + Desktop Sidebar + Mobile 5-item Bottom Nav
   if (sidebar) {
-    const isFullBleedHome = pathname === '/' || /^\/projects\/[^/]+$/.test(pathname) && pathname !== '/projects/new'
+    const isFullBleedHome =
+      pathname === '/'
+      || pathname === '/projects'
+      || pathname === '/portal'
+      || pathname === '/profile'
+      || (/^\/projects\/[^/]+$/.test(pathname) && pathname !== '/projects/new')
     return (
       <div className="portal-shell-root">
         <a className="skip-link" href="#main-content">تجاوز إلى المحتوى</a>
         <WorkspaceDarkTopBar
           projects={projects}
-          mobileNavOpen={mobileNavOpen}
-          onOpenMobileNav={onOpenMobileNav}
+          onRefresh={onRefresh}
+          refreshing={refreshing}
         />
         <div className={`app-workspace${sidebarCollapsed ? ' is-sidebar-collapsed' : ''}`}>
           {sidebar}
@@ -251,6 +359,7 @@ export function AppShell({
             </footer>
           </div>
         </div>
+        <MobileBottomNav projects={projects} />
       </div>
     )
   }

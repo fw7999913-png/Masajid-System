@@ -35,6 +35,9 @@ import { NotFoundPage } from '../shared/components/NotFoundPage'
 import { api, ApiError, errorMessage } from '../shared/lib/api'
 import { UnsavedChangesProvider } from '../shared/components/UnsavedChangesProvider'
 import { AppShell } from './AppShell'
+import { AssociationPortalPage } from './AssociationPortalPage'
+import { ModuleComingSoonPage } from './ModuleComingSoonPage'
+import { ProfilePage } from './ProfilePage'
 import { Sidebar } from './Sidebar'
 
 const SIDEBAR_STORAGE_KEY = 'masajid:sidebar-collapsed'
@@ -484,6 +487,8 @@ function ConnectedWorkspace({
   const { pathname } = useLocation()
   const [sidebarProjects, setSidebarProjects] = useState<ProjectRecord[]>([])
   const [projectsTick, setProjectsTick] = useState(0)
+  const [pageRefreshTick, setPageRefreshTick] = useState(0)
+  const [refreshing, setRefreshing] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem(SIDEBAR_STORAGE_KEY) === '1'
@@ -524,6 +529,13 @@ function ConnectedWorkspace({
     setProjectsTick((t) => t + 1)
   }, [])
 
+  const handleRefreshCurrentPage = useCallback(() => {
+    setRefreshing(true)
+    setProjectsTick((t) => t + 1)
+    setPageRefreshTick((t) => t + 1)
+    window.setTimeout(() => setRefreshing(false), 650)
+  }, [])
+
   return (
     <AppShell
       connected
@@ -531,6 +543,8 @@ function ConnectedWorkspace({
       sidebarCollapsed={sidebarCollapsed}
       mobileNavOpen={mobileNavOpen}
       onOpenMobileNav={() => setMobileNavOpen(true)}
+      onRefresh={handleRefreshCurrentPage}
+      refreshing={refreshing}
       sidebar={
         <Sidebar
           user={user}
@@ -543,7 +557,7 @@ function ConnectedWorkspace({
         />
       }
     >
-      <Routes key={user.id}>
+      <Routes key={`${user.id}:${pageRefreshTick}`}>
         <Route
           path="/"
           element={
@@ -557,6 +571,52 @@ function ConnectedWorkspace({
                 />
               )}
             </RemoteData>
+          }
+        />
+        <Route
+          path="/projects"
+          element={
+            <RemoteData<ProjectRecord[]> key={`projects-all:${projectsTick}`} path="projects">
+              {(projects) => (
+                <ProjectsPage
+                  projects={projects}
+                  supervisor={user}
+                  connected
+                  initialFocus="directory"
+                  onProjectsChanged={bumpProjects}
+                />
+              )}
+            </RemoteData>
+          }
+        />
+        <Route
+          path="/portal"
+          element={<AssociationPortalPage user={user} projects={sidebarProjects} />}
+        />
+        <Route
+          path="/profile"
+          element={<ProfilePage user={user} projects={sidebarProjects} onLogout={onLogout} />}
+        />
+        <Route
+          path="/inv"
+          element={
+            <ModuleComingSoonPage
+              title="قسم المخزون"
+              description="إدارة المستودع والجرد السنوي والتدوير السنوي والعجز والزيادة وسلة الصرف وتنبيهات الانخفاض."
+              icon="box"
+              tone="sand"
+            />
+          }
+        />
+        <Route
+          path="/mgmt"
+          element={
+            <ModuleComingSoonPage
+              title="قسم الإدارة"
+              description="إدارة العمليات الإدارية العامة للجمعية والمراسلات والملفات والتقارير التشغيلية."
+              icon="briefcase"
+              tone="sky"
+            />
           }
         />
         <Route path="/notebook" element={<NotebookPage project={null} connected />} />

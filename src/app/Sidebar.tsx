@@ -442,13 +442,22 @@ export function Sidebar({
             <div className="sidebar-group">
               {!collapsed && <p className="sidebar-group-heading">مستوى الجمعية</p>}
               <Link
-                className={`sidebar-link${pathname === '/' ? ' is-active' : ''}`}
-                to="/"
-                aria-current={pathname === '/' ? 'page' : undefined}
-                title="المشاريع الميدانية"
+                className={`sidebar-link${pathname === '/portal' ? ' is-active' : ''}`}
+                to="/portal"
+                aria-current={pathname === '/portal' ? 'page' : undefined}
+                title="بوابة الجمعية"
               >
                 <Icon name="grid" />
-                {!collapsed && <span className="sidebar-link-label">المشاريع الميدانية</span>}
+                {!collapsed && <span className="sidebar-link-label">بوابة الجمعية</span>}
+              </Link>
+              <Link
+                className={`sidebar-link${pathname === '/' || pathname === '/projects' ? ' is-active' : ''}`}
+                to="/"
+                aria-current={pathname === '/' ? 'page' : undefined}
+                title="إدارة المشاريع"
+              >
+                <Icon name="mosque" />
+                {!collapsed && <span className="sidebar-link-label">إدارة المشاريع</span>}
                 {!collapsed && (
                   <span className="sidebar-count-pill" aria-label={`${formatNumber(projects.length)} مشروع`}>
                     {formatNumber(projects.length)}
@@ -483,13 +492,13 @@ export function Sidebar({
                 {!collapsed && <span className="sidebar-link-label">الحاسبة الهندسية</span>}
               </Link>
               <Link
-                className={`sidebar-link${pathname === '/trash' ? ' is-active' : ''}`}
-                to="/trash"
-                aria-current={pathname === '/trash' ? 'page' : undefined}
-                title="سلة المحذوفات"
+                className={`sidebar-link${pathname === '/profile' ? ' is-active' : ''}`}
+                to="/profile"
+                aria-current={pathname === '/profile' ? 'page' : undefined}
+                title="البروفايل والإعدادات"
               >
-                <Icon name="archive" />
-                {!collapsed && <span className="sidebar-link-label">سلة المحذوفات</span>}
+                <Icon name="user" />
+                {!collapsed && <span className="sidebar-link-label">البروفايل</span>}
               </Link>
               {user.isAdmin && (
                 <Link
@@ -509,7 +518,7 @@ export function Sidebar({
 
         {/* Bottom User Card */}
         <div className="sidebar-user-card">
-          <div className="sidebar-user-meta">
+          <Link className="sidebar-user-meta" to="/profile" title="الملف الشخصي">
             <span className="sidebar-avatar" aria-hidden="true">{getUserInitials(user.name)}</span>
             {!collapsed && (
               <div className="sidebar-user-info">
@@ -520,16 +529,16 @@ export function Sidebar({
                 </span>
               </div>
             )}
-          </div>
+          </Link>
           <div className="sidebar-user-actions">
             <Link
-              className={`sidebar-user-btn${pathname === '/account' ? ' is-active' : ''}`}
-              to="/account"
-              aria-current={pathname === '/account' ? 'page' : undefined}
-              title="إعداداتي"
+              className={`sidebar-user-btn${pathname === '/profile' || pathname === '/account' ? ' is-active' : ''}`}
+              to="/profile"
+              aria-current={pathname === '/profile' ? 'page' : undefined}
+              title="البروفايل"
             >
               <Icon name="settings" />
-              {!collapsed && <span>إعداداتي</span>}
+              {!collapsed && <span>البروفايل</span>}
             </Link>
             <button
               type="button"

@@ -302,6 +302,14 @@ function validateV17Payload(raw: unknown): V17FormPayload | undefined {
   } else if (src.photoDensity === 16) {
     out.photoDensity = 12
   }
+  if (Array.isArray(src.finalReportPhotoKeys)) {
+    const cleanKeys = src.finalReportPhotoKeys
+      .slice(0, 300)
+      .filter((k): k is string => typeof k === 'string')
+      .map((k) => k.trim().slice(0, 120))
+      .filter(Boolean)
+    out.finalReportPhotoKeys = cleanKeys
+  }
   if (typeof src.itemClosed === 'boolean') {
     out.itemClosed = src.itemClosed
   }

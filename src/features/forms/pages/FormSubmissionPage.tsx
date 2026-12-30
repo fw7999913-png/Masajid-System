@@ -24,6 +24,7 @@ import type {
   V17FormPayload,
   V17FormTemplate,
   V17ItemData,
+  V17PdfReportMode,
   V17PhotoDensity,
 } from '../../../../shared/forms'
 import type { Person, ProjectRecord } from '../../../../shared/projects'
@@ -49,6 +50,8 @@ import {
   addFlexibleDay,
   addSubfieldColumn,
   addSubfieldEntryRow,
+  buildConsolidatedBatch,
+  buildConsolidatedPdfPhotos,
   buildIndexedPdfPhotos,
   computeBatchProgress,
   createFreshBatch,
@@ -173,6 +176,9 @@ export function FormSubmissionPage({
   )
 
   const [viewMode, setViewMode] = useState<EditorViewMode>('edit')
+  const [pdfReportMode, setPdfReportMode] = useState<V17PdfReportMode>('active_batch')
+  const [showFinalPhotoPicker, setShowFinalPhotoPicker] = useState(false)
+  const [draftFinalPhotoKeys, setDraftFinalPhotoKeys] = useState<Set<string>>(() => new Set())
   const [blankPrintMode, setBlankPrintMode] = useState(false)
   const [showMetaDrawer, setShowMetaDrawer] = useState(false)
   const [lightboxPhoto, setLightboxPhoto] = useState<IndexedPdfPhoto | null>(null)
@@ -241,7 +247,7 @@ export function FormSubmissionPage({
   const galleryInputRef = useRef<HTMLInputElement>(null)
   const activeUploadTargetRef = useRef<number | null>(null)
 
-  const batches = v17.batches ?? []
+  const batches = useMemo(() => v17.batches ?? [], [v17.batches])
   const activeBatch = getActiveBatch(v17) ?? batches[0]!
   const activeBatchIndex = Math.max(
     0,
@@ -320,9 +326,89 @@ export function FormSubmissionPage({
         activeBatchId: activeBatch.id,
         firstBatchId,
         captionOverrides: activeBatch.photoCaptions,
+        batchNumber: activeBatchIndex + 1,
+        batchLabel: `الدفعة ${activeBatchIndex + 1}`,
       }),
-    [form, submission?.attachments, pendingPhotos, activeBatch.id, activeBatch.photoCaptions, firstBatchId],
+    [
+      form,
+      submission?.attachments,
+      pendingPhotos,
+      activeBatch.id,
+      activeBatch.photoCaptions,
+      activeBatchIndex,
+      firstBatchId,
+    ],
   )
+
+  const effectivePdfReportMode: V17PdfReportMode =
+    isMultiBatchMode || batches.length > 1 ? pdfReportMode : 'active_batch'
+
+  const selectedFinalPhotoKeysSet = useMemo(
+    () => (v17.finalReportPhotoKeys !== undefined ? new Set(v17.finalReportPhotoKeys) : null),
+    [v17.finalReportPhotoKeys],
+  )
+
+  const consolidatedPhotos = useMemo(
+    () =>
+      buildConsolidatedPdfPhotos({
+        form,
+        batches,
+        attachments: submission?.attachments ?? [],
+        pendingPhotos,
+        selectedPhotoKeys: selectedFinalPhotoKeysSet,
+      }),
+    [form, batches, submission?.attachments, pendingPhotos, selectedFinalPhotoKeysSet],
+  )
+
+  const consolidatedBatch = useMemo(
+    () => buildConsolidatedBatch(form, batches, generalNotes),
+    [form, batches, generalNotes],
+  )
+
+  function openFinalPhotoPicker() {
+    const initial = new Set<string>(
+      v17.finalReportPhotoKeys !== undefined
+        ? v17.finalReportPhotoKeys
+        : consolidatedPhotos.allGroups.flatMap((g) => g.photos.map((p) => p.photoKey)),
+    )
+    setDraftFinalPhotoKeys(initial)
+    setShowFinalPhotoPicker(true)
+  }
+
+  function toggleDraftFinalPhotoKey(photoKey: string) {
+    setDraftFinalPhotoKeys((prev) => {
+      const next = new Set(prev)
+      if (next.has(photoKey)) next.delete(photoKey)
+      else next.add(photoKey)
+      return next
+    })
+  }
+
+  function toggleDraftFinalBatchPhotos(batchPhotoKeys: readonly string[]) {
+    setDraftFinalPhotoKeys((prev) => {
+      const next = new Set(prev)
+      const allSelected = batchPhotoKeys.every((k) => next.has(k))
+      if (allSelected) {
+        for (const k of batchPhotoKeys) next.delete(k)
+      } else {
+        for (const k of batchPhotoKeys) next.add(k)
+      }
+      return next
+    })
+  }
+
+  function applyFinalPhotoPicker() {
+    const allAvailableKeys = consolidatedPhotos.allGroups.flatMap((g) =>
+      g.photos.map((p) => p.photoKey),
+    )
+    const validSelected = allAvailableKeys.filter((k) => draftFinalPhotoKeys.has(k))
+    setV17((prev) => ({
+      ...prev,
+      finalReportPhotoKeys: validSelected,
+    }))
+    if (canEdit) markDirty()
+    setShowFinalPhotoPicker(false)
+  }
 
   const rafidPreviewText = useMemo(
     () =>
@@ -1033,6 +1119,31 @@ export function FormSubmissionPage({
         {/* PDF-only Options Bar */}
         {viewMode === 'pdf' && (
           <div className="fe-pdf-controls-bar">
+            {(isMultiBatchMode || batches.length > 1) && (
+              <div className="fe-density-group" aria-label="نوع تقرير PDF">
+                <span className="fe-density-label">نوع التقرير:</span>
+                <div className="fe-density-pills">
+                  <button
+                    type="button"
+                    className={`fe-density-btn${effectivePdfReportMode === 'active_batch' ? ' is-active' : ''}`}
+                    aria-pressed={effectivePdfReportMode === 'active_batch'}
+                    onClick={() => setPdfReportMode('active_batch')}
+                  >
+                    تقرير الدفعة الحالية فقط
+                  </button>
+                  <button
+                    type="button"
+                    className={`fe-density-btn${effectivePdfReportMode === 'final_consolidated' ? ' is-active' : ''}`}
+                    aria-pressed={effectivePdfReportMode === 'final_consolidated'}
+                    onClick={() => setPdfReportMode('final_consolidated')}
+                  >
+                    التقرير النهائي الموحّد ({formatNumber(batches.length)}{' '}
+                    {batches.length === 1 ? 'دفعة' : 'دفعات'})
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="fe-density-group" aria-label="كثافة ملحق الصور في ملف PDF">
               <span className="fe-density-label">ملحق الصور في PDF:</span>
               <div className="fe-density-pills">
@@ -1058,6 +1169,20 @@ export function FormSubmissionPage({
                 ))}
               </div>
             </div>
+
+            {effectivePdfReportMode === 'final_consolidated' &&
+              consolidatedPhotos.totalAvailableCount > 0 &&
+              !blankPrintMode && (
+                <button
+                  type="button"
+                  className="fe-btn fe-btn--outline"
+                  onClick={openFinalPhotoPicker}
+                >
+                  اختيار صور الدفعات للتقرير النهائي (
+                  {formatNumber(consolidatedPhotos.selectedPhotos.length)} /{' '}
+                  {formatNumber(consolidatedPhotos.totalAvailableCount)})
+                </button>
+              )}
 
             <label className="fe-blank-toggle">
               <input
@@ -1087,6 +1212,25 @@ export function FormSubmissionPage({
                   }}
                 />
               </label>
+              {isMultiBatchMode && (
+                <label className="fe-field">
+                  <span>ملاحظة / وصف الدفعة (اختياري)</span>
+                  <input
+                    type="text"
+                    maxLength={120}
+                    placeholder="مثال: القواعد الشرقية أو 8 أعمدة"
+                    value={activeBatch.description ?? ''}
+                    disabled={!canEdit}
+                    onChange={(e) => {
+                      const nextDesc = e.target.value
+                      mutateActiveBatch((b) => ({
+                        ...b,
+                        description: nextDesc || undefined,
+                      }))
+                    }}
+                  />
+                </label>
+              )}
               <label className="fe-field">
                 <span>بداية المرحلة</span>
                 <input
@@ -1306,13 +1450,29 @@ export function FormSubmissionPage({
           project={project}
           form={form}
           v17={v17}
-          activeBatch={activeBatch}
+          activeBatch={
+            effectivePdfReportMode === 'final_consolidated' ? consolidatedBatch : activeBatch
+          }
+          batches={batches}
+          reportMode={effectivePdfReportMode}
           isMultiBatchMode={isMultiBatchMode}
           stageStartDate={stageStartDate}
           stageEndDate={stageEndDate}
-          generalNotes={activeBatch.generalNotes || generalNotes}
-          allPhotos={allPhotos}
-          byItemNumber={byItemNumber}
+          generalNotes={
+            effectivePdfReportMode === 'final_consolidated'
+              ? consolidatedBatch.generalNotes || generalNotes
+              : activeBatch.generalNotes || generalNotes
+          }
+          allPhotos={
+            effectivePdfReportMode === 'final_consolidated'
+              ? consolidatedPhotos.selectedPhotos
+              : allPhotos
+          }
+          byItemNumber={
+            effectivePdfReportMode === 'final_consolidated'
+              ? consolidatedPhotos.byItemNumber
+              : byItemNumber
+          }
           photoDensity={photoDensity}
           blankMode={blankPrintMode}
         />
@@ -1873,6 +2033,150 @@ export function FormSubmissionPage({
                 </button>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Modal 4: Select Batch Photos for Final Consolidated Report */}
+      {showFinalPhotoPicker && (
+        <div
+          className="fe-modal-backdrop no-print"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="final-photos-modal-title"
+          onClick={() => setShowFinalPhotoPicker(false)}
+        >
+          <div
+            className="fe-modal-card fe-modal-card--wide"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="fe-modal-head">
+              <h2 id="final-photos-modal-title">اختيار صور الدفعات للتقرير النهائي</h2>
+              <button
+                type="button"
+                className="fe-modal-close"
+                aria-label="إغلاق"
+                onClick={() => setShowFinalPhotoPicker(false)}
+              >
+                ×
+              </button>
+            </div>
+            <p className="fe-modal-desc">
+              حدّد الصور التي ترغب في إظهارها داخل ملحق الصور في التقرير النهائي الموحّد؛ ستُرقّم الصور المختارة تلقائيًا وتظهر عليها شارة رقم الدفعة.
+            </p>
+
+            <div className="fe-final-picker-toolbar">
+              <span className="fe-final-picker-count">
+                المحدّد حاليًا: <strong>{formatNumber(draftFinalPhotoKeys.size)}</strong> من{' '}
+                <strong>{formatNumber(consolidatedPhotos.totalAvailableCount)}</strong> صورة
+              </span>
+              <div className="fe-final-picker-bulk">
+                <button
+                  type="button"
+                  className="fe-btn fe-btn--subtle"
+                  onClick={() =>
+                    setDraftFinalPhotoKeys(
+                      new Set(
+                        consolidatedPhotos.allGroups.flatMap((g) =>
+                          g.photos.map((p) => p.photoKey),
+                        ),
+                      ),
+                    )
+                  }
+                >
+                  تحديد الكل
+                </button>
+                <button
+                  type="button"
+                  className="fe-btn fe-btn--subtle"
+                  onClick={() => setDraftFinalPhotoKeys(new Set())}
+                >
+                  إلغاء الكل
+                </button>
+              </div>
+            </div>
+
+            <div className="fe-final-picker-groups">
+              {consolidatedPhotos.allGroups.map((group) => {
+                const groupKeys = group.photos.map((p) => p.photoKey)
+                const selectedInGroup = groupKeys.filter((k) => draftFinalPhotoKeys.has(k)).length
+                const allInGroupSelected =
+                  groupKeys.length > 0 && selectedInGroup === groupKeys.length
+                return (
+                  <section key={group.batchId} className="fe-final-picker-group">
+                    <div className="fe-final-picker-group-head">
+                      <div>
+                        <strong>
+                          {group.batchName}
+                          {group.batchDate ? (
+                            <span className="fe-final-picker-date" dir="ltr">
+                              {' '}
+                              ({formatSlashDate(group.batchDate)})
+                            </span>
+                          ) : null}
+                        </strong>
+                        <span className="fe-final-picker-group-meta">
+                          {formatNumber(selectedInGroup)} / {formatNumber(group.photos.length)} محددة
+                        </span>
+                      </div>
+                      {group.photos.length > 0 && (
+                        <button
+                          type="button"
+                          className="fe-btn fe-btn--subtle"
+                          onClick={() => toggleDraftFinalBatchPhotos(groupKeys)}
+                        >
+                          {allInGroupSelected ? 'إلغاء صور الدفعة' : 'تحديد صور الدفعة'}
+                        </button>
+                      )}
+                    </div>
+
+                    {group.photos.length === 0 ? (
+                      <p className="fe-photo-tray-empty">لا توجد صور مرفقة في هذه الدفعة.</p>
+                    ) : (
+                      <div className="fe-final-picker-grid">
+                        {group.photos.map((photo) => {
+                          const isSelected = draftFinalPhotoKeys.has(photo.photoKey)
+                          return (
+                            <label
+                              key={photo.photoKey}
+                              className={`fe-final-picker-card${isSelected ? ' is-selected' : ''}`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={isSelected}
+                                onChange={() => toggleDraftFinalPhotoKey(photo.photoKey)}
+                              />
+                              <div className="fe-final-picker-thumb">
+                                <img src={photo.imageUrl} alt={photo.caption} loading="lazy" />
+                                <span className="fe-final-picker-badge">{photo.itemBadge}</span>
+                              </div>
+                              <span className="fe-final-picker-caption">{photo.caption}</span>
+                            </label>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </section>
+                )
+              })}
+            </div>
+
+            <div className="fe-modal-actions">
+              <button
+                type="button"
+                className="fe-btn fe-btn--primary"
+                onClick={applyFinalPhotoPicker}
+              >
+                اعتماد الاختيار ({formatNumber(draftFinalPhotoKeys.size)})
+              </button>
+              <button
+                type="button"
+                className="fe-btn fe-btn--outline"
+                onClick={() => setShowFinalPhotoPicker(false)}
+              >
+                إلغاء
+              </button>
+            </div>
           </div>
         </div>
       )}

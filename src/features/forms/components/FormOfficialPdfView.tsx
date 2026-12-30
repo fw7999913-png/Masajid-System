@@ -4,6 +4,7 @@ import type {
   V17FormPayload,
   V17FormTemplate,
   V17ItemData,
+  V17PdfReportMode,
   V17PhotoDensity,
 } from '../../../../shared/forms'
 import type { ProjectRecord } from '../../../../shared/projects'
@@ -138,6 +139,8 @@ export function FormOfficialPdfView({
   form,
   v17,
   activeBatch,
+  batches,
+  reportMode = 'active_batch',
   isMultiBatchMode,
   stageStartDate,
   stageEndDate,
@@ -151,6 +154,8 @@ export function FormOfficialPdfView({
   form: V17FormTemplate
   v17: V17FormPayload
   activeBatch: V17BatchRecord
+  batches?: readonly V17BatchRecord[]
+  reportMode?: V17PdfReportMode
   isMultiBatchMode: boolean
   stageStartDate: string
   stageEndDate: string
@@ -160,6 +165,8 @@ export function FormOfficialPdfView({
   photoDensity: V17PhotoDensity | 16
   blankMode: boolean
 }) {
+  const isConsolidated = reportMode === 'final_consolidated'
+  const allBatches = batches && batches.length > 0 ? batches : [activeBatch]
   const effectiveDensity = normalizePhotoDensity(photoDensity)
   const progress = computeBatchProgress(form, activeBatch)
   const photoPages = blankMode ? [] : chunkArray(allPhotos, effectiveDensity)
@@ -178,7 +185,7 @@ export function FormOfficialPdfView({
 
   return (
     <div className="pdf-workspace" dir="rtl">
-      {/* Main Official A4 Document Sheet (Active Batch Only) */}
+      {/* Main Official A4 Document Sheet */}
       <article className="pdf-sheet pdf-sheet--main" aria-label={`معاينة PDF الرسمية — ${form.code}`}>
         {/* Emerald Official Header Banner */}
         <header className="pdf-banner">
@@ -192,11 +199,18 @@ export function FormOfficialPdfView({
                 <span className="pdf-banner-code" dir="ltr">{form.code}</span>
                 <h2 className="pdf-banner-title">{form.title}</h2>
               </div>
-              {isMultiBatchMode && (
+              {isConsolidated ? (
                 <p className="pdf-banner-batch">
-                  {activeBatch.name}
-                  {activeBatch.description ? ` (${activeBatch.description})` : ''}
+                  التقرير النهائي الموحّد — إجمالي {formatNumber(allBatches.length)}{' '}
+                  {allBatches.length === 1 ? 'دفعة' : 'دفعات'}
                 </p>
+              ) : (
+                isMultiBatchMode && (
+                  <p className="pdf-banner-batch">
+                    {activeBatch.name}
+                    {activeBatch.description ? ` (${activeBatch.description})` : ''}
+                  </p>
+                )
               )}
             </div>
           </div>
@@ -225,24 +239,34 @@ export function FormOfficialPdfView({
           </div>
           <div className="pdf-meta-cell">
             <span className="pdf-meta-label">
-              {isMultiBatchMode
-                ? 'الدفعة / الصبّة'
-                : form.hasStageNumberField
-                  ? 'المرحلة رقم'
-                  : 'المرحلة الإنشائية'}
+              {isConsolidated
+                ? 'نطاق التقرير'
+                : isMultiBatchMode
+                  ? 'الدفعة / الصبّة'
+                  : form.hasStageNumberField
+                    ? 'المرحلة رقم'
+                    : 'المرحلة الإنشائية'}
             </span>
             <strong className="pdf-meta-value">
-              {isMultiBatchMode
-                ? blankMode
-                  ? <span className="pdf-blank-line" aria-hidden="true" />
-                  : `${activeBatch.name}${activeBatch.description ? ` (${activeBatch.description})` : ''}`
-                : form.hasStageNumberField
-                  ? (blankMode ? <span className="pdf-blank-line pdf-blank-line--sm" aria-hidden="true" /> : (v17.stageNumber?.trim() || '1'))
-                  : `${formatNumber(form.portalStage)}. ${form.portalStageName}`}
+              {isConsolidated
+                ? `تقرير نهائي موحّد (${formatNumber(allBatches.length)} ${allBatches.length === 1 ? 'دفعة' : 'دفعات'})`
+                : isMultiBatchMode
+                  ? blankMode
+                    ? <span className="pdf-blank-line" aria-hidden="true" />
+                    : `${activeBatch.name}${activeBatch.description ? ` (${activeBatch.description})` : ''}`
+                  : form.hasStageNumberField
+                    ? (blankMode ? <span className="pdf-blank-line pdf-blank-line--sm" aria-hidden="true" /> : (v17.stageNumber?.trim() || '1'))
+                    : `${formatNumber(form.portalStage)}. ${form.portalStageName}`}
             </strong>
           </div>
           <div className="pdf-meta-cell">
-            <span className="pdf-meta-label">{isMultiBatchMode ? 'تاريخ الصب / التنفيذ' : 'تاريخ الزيارة'}</span>
+            <span className="pdf-meta-label">
+              {isConsolidated
+                ? 'تاريخ آخر دفعة'
+                : isMultiBatchMode
+                  ? 'تاريخ الصب / التنفيذ'
+                  : 'تاريخ الزيارة'}
+            </span>
             <strong className={`pdf-meta-value${!blankMode && !batchDate ? ' pdf-meta-value--empty' : ''}`}>
               {blankMode ? (
                 <span className="pdf-ltr-token" dir="ltr">____/__/__</span>
@@ -290,7 +314,11 @@ export function FormOfficialPdfView({
           </div>
           <div className="pdf-meta-cell">
             <span className="pdf-meta-label">
-              {isMultiBatchMode ? 'إنجاز الدفعة' : 'نسبة الإنجاز'}
+              {isConsolidated
+                ? 'إجمالي الإنجاز'
+                : isMultiBatchMode
+                  ? 'إنجاز الدفعة'
+                  : 'نسبة الإنجاز'}
             </span>
             <strong className="pdf-meta-value pdf-meta-value--accent">
               {blankMode
@@ -298,6 +326,31 @@ export function FormOfficialPdfView({
                 : `${formatNumber(progress.completedItems)} / ${formatNumber(progress.totalItems)} ${form.layout === 'zone_matrix' ? 'منطقة' : 'بند'}`}
             </strong>
           </div>
+
+          {isConsolidated && !blankMode && (
+            <div className="pdf-meta-cell pdf-meta-cell--full">
+              <span className="pdf-meta-label">ملخص تنفيذ الدفعات</span>
+              <div className="pdf-batches-summary-line">
+                <span>
+                  تم التنفيذ على عدد <strong>{formatNumber(allBatches.length)}</strong>{' '}
+                  {allBatches.length === 1 ? 'دفعة' : 'دفعات'}:
+                </span>
+                <span className="pdf-batches-summary-items">
+                  {allBatches.map((b, idx) => (
+                    <span key={b.id} className="pdf-batches-summary-chip">
+                      {b.name || `الدفعة ${formatNumber(idx + 1)}`}
+                      {b.date ? (
+                        <>
+                          {' '}
+                          (<span className="pdf-ltr-token" dir="ltr">{formatSlashDate(b.date)}</span>)
+                        </>
+                      ) : null}
+                    </span>
+                  ))}
+                </span>
+              </div>
+            </div>
+          )}
         </section>
 
         {form.headerNotice && (
@@ -412,7 +465,15 @@ export function FormOfficialPdfView({
         {/* General Notes */}
         {!blankMode && generalNotes.trim() && (
           <section className="pdf-general-notes">
-            <strong>ملاحظات عامة {isMultiBatchMode ? `(${activeBatch.name})` : 'على الاستمارة'}:</strong>
+            <strong>
+              ملاحظات عامة{' '}
+              {isConsolidated
+                ? '(مجمّعة من الدفعات)'
+                : isMultiBatchMode
+                  ? `(${activeBatch.name})`
+                  : 'على الاستمارة'}
+              :
+            </strong>
             <p>{generalNotes}</p>
           </section>
         )}
@@ -445,7 +506,7 @@ export function FormOfficialPdfView({
         </footer>
       </article>
 
-      {/* Compact Photo Appendix Pages (Active Batch Photos Only — 4, 8, or 12 per A4 sheet) */}
+      {/* Compact Photo Appendix Pages (Active Batch or Consolidated Final Report — 4, 8, or 12 per A4 sheet) */}
       {photoPages.map((pagePhotos, pageIdx) => {
         const pageNumber = pageIdx + 2
         return (
@@ -459,7 +520,11 @@ export function FormOfficialPdfView({
                 <span className="pdf-appendix-code" dir="ltr">{form.code}</span>
                 <h3>
                   ملحق التوثيق المصوّر
-                  {isMultiBatchMode ? ` — ${activeBatch.name}` : ''}
+                  {isConsolidated
+                    ? ' — التقرير النهائي الموحّد'
+                    : isMultiBatchMode
+                      ? ` — ${activeBatch.name}`
+                      : ''}
                 </h3>
               </div>
               <div className="pdf-appendix-head-left">
@@ -482,6 +547,9 @@ export function FormOfficialPdfView({
                   <div className="pdf-photo-frame">
                     <span className="pdf-photo-badge-num">{photo.codeLabel}</span>
                     <span className="pdf-photo-badge-item">{photo.itemBadge}</span>
+                    {isConsolidated && photo.batchLabel && (
+                      <span className="pdf-photo-badge-batch">{photo.batchLabel}</span>
+                    )}
                     <img
                       src={photo.imageUrl}
                       alt={`${photo.codeLabel} — ${photo.caption}`}

@@ -113,6 +113,8 @@ export interface V17FormCustomization {
   extraItems?: V17ExtraItem[]
 }
 
+export type V17PdfReportMode = 'active_batch' | 'final_consolidated'
+
 export interface V17FormPayload {
   schemaVersion: 17
   customization?: V17FormCustomization
@@ -126,6 +128,8 @@ export interface V17FormPayload {
   fixedNotesChecked?: boolean[]
   /** Supported densities: 4 (2×2), 8 (2×4), 12 (3×4); legacy 16 is normalized gracefully to 12. */
   photoDensity?: V17PhotoDensity | 16
+  /** قائمة معرفات الصور المختارة للظهور في ملحق التقرير النهائي الموحّد (اختياري). */
+  finalReportPhotoKeys?: string[]
   batches?: V17BatchRecord[]
   activeBatchId?: string
   itemClosed?: boolean

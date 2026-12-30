@@ -584,6 +584,13 @@ export function initializeV17Payload(
     supervisorName: defaultSupervisor,
     managerName: rawV17?.managerName ?? defaults?.managerName ?? '',
     photoDensity: normalizePhotoDensity(rawV17?.photoDensity),
+    ...(Array.isArray(rawV17?.finalReportPhotoKeys)
+      ? {
+          finalReportPhotoKeys: rawV17.finalReportPhotoKeys.filter(
+            (k): k is string => typeof k === 'string' && k.trim().length > 0,
+          ),
+        }
+      : {}),
   }
 
   // Extract soft fallback from legacy `contexts` only when no V17 data exists at all
@@ -826,8 +833,10 @@ export function removeDayEntry(
 }
 
 export interface IndexedPdfPhoto {
-  /** 1-based sequential index for ص1, ص2... scoped per active batch */
+  /** 1-based sequential index for ص1, ص2... scoped per active batch or consolidated report */
   photoIndex: number
+  /** Stable identifier across renders & selection lists (`att:<id>` or `pending:<id>`) */
+  photoKey: string
   codeLabel: string
   itemNumber: number | null
   itemBadge: string
@@ -838,6 +847,8 @@ export interface IndexedPdfPhoto {
   attachmentId?: string
   pendingId?: string
   batchId: string
+  batchNumber?: number
+  batchLabel?: string
   isPending: boolean
 }
 
@@ -889,6 +900,8 @@ export function buildIndexedPdfPhotos(options: {
   activeBatchId: string
   firstBatchId: string
   captionOverrides?: Readonly<Record<string, string>>
+  batchNumber?: number
+  batchLabel?: string
 }): {
   allPhotos: IndexedPdfPhoto[]
   byItemNumber: Map<number, IndexedPdfPhoto[]>
@@ -900,6 +913,7 @@ export function buildIndexedPdfPhotos(options: {
   }
 
   interface RawPhoto {
+    photoKey: string
     itemNumber: number | null
     caption: string
     customCaption: string
@@ -923,6 +937,7 @@ export function buildIndexedPdfPhotos(options: {
     const fallbackTitle = itemNum ? (itemTextMap.get(itemNum) ?? `توثيق بند ${itemNum}`) : 'توثيق عام للاستمارة'
     const customCaption = options.captionOverrides?.[att.id]?.trim() || att.caption?.trim() || ''
     raw.push({
+      photoKey: `att:${att.id}`,
       itemNumber: itemNum,
       caption: customCaption || fallbackTitle,
       customCaption,
@@ -941,6 +956,7 @@ export function buildIndexedPdfPhotos(options: {
       p.itemNumber !== null ? (itemTextMap.get(p.itemNumber) ?? `توثيق بند ${p.itemNumber}`) : 'توثيق عام للاستمارة'
     const customCaption = p.caption.trim()
     raw.push({
+      photoKey: `pending:${p.id}`,
       itemNumber: p.itemNumber,
       caption: customCaption || fallbackTitle,
       customCaption,
@@ -968,6 +984,7 @@ export function buildIndexedPdfPhotos(options: {
     const photoIndex = idx + 1
     const indexed: IndexedPdfPhoto = {
       photoIndex,
+      photoKey: entry.photoKey,
       codeLabel: `ص${photoIndex}`,
       itemNumber: entry.itemNumber,
       itemBadge: entry.itemNumber !== null ? `بند ${entry.itemNumber}` : 'عام',
@@ -978,6 +995,8 @@ export function buildIndexedPdfPhotos(options: {
       attachmentId: entry.attachmentId,
       pendingId: entry.pendingId,
       batchId: entry.batchId,
+      ...(options.batchNumber !== undefined ? { batchNumber: options.batchNumber } : {}),
+      ...(options.batchLabel ? { batchLabel: options.batchLabel } : {}),
       isPending: entry.isPending,
     }
     allPhotos.push(indexed)
@@ -991,6 +1010,222 @@ export function buildIndexedPdfPhotos(options: {
   })
 
   return { allPhotos, byItemNumber, generalPhotos }
+}
+
+export interface BatchPhotoGroup {
+  batchId: string
+  batchNumber: number
+  batchName: string
+  batchDate: string
+  photos: IndexedPdfPhoto[]
+}
+
+/**
+ * Collects all photos across all batches for the Consolidated Final Report.
+ * When `selectedPhotoKeys` is provided, only matching photos are included in the final
+ * numbered appendix (`selectedPhotos` & `byItemNumber`), while `allGroups` always returns
+ * every batch's photos so the selection modal can toggle them freely.
+ */
+export function buildConsolidatedPdfPhotos(options: {
+  form: V17FormTemplate
+  batches: readonly V17BatchRecord[]
+  attachments: readonly AttachmentRecord[]
+  pendingPhotos: readonly PendingPhotoEntry[]
+  selectedPhotoKeys?: ReadonlySet<string> | null
+}): {
+  allGroups: BatchPhotoGroup[]
+  totalAvailableCount: number
+  selectedPhotos: IndexedPdfPhoto[]
+  byItemNumber: Map<number, IndexedPdfPhoto[]>
+} {
+  const firstBatchId = options.batches[0]?.id ?? 'batch_1'
+  const allGroups: BatchPhotoGroup[] = []
+  const candidates: IndexedPdfPhoto[] = []
+
+  options.batches.forEach((batch, idx) => {
+    const batchNumber = idx + 1
+    const batchLabel = `الدفعة ${batchNumber}`
+    const { allPhotos } = buildIndexedPdfPhotos({
+      form: options.form,
+      attachments: options.attachments,
+      pendingPhotos: options.pendingPhotos,
+      activeBatchId: batch.id,
+      firstBatchId,
+      captionOverrides: batch.photoCaptions,
+      batchNumber,
+      batchLabel,
+    })
+    allGroups.push({
+      batchId: batch.id,
+      batchNumber,
+      batchName: batch.name,
+      batchDate: batch.date,
+      photos: allPhotos,
+    })
+    candidates.push(...allPhotos)
+  })
+
+  const filtered = options.selectedPhotoKeys
+    ? candidates.filter((p) => options.selectedPhotoKeys!.has(p.photoKey))
+    : candidates
+
+  const selectedPhotos: IndexedPdfPhoto[] = []
+  const byItemNumber = new Map<number, IndexedPdfPhoto[]>()
+
+  filtered.forEach((p, idx) => {
+    const photoIndex = idx + 1
+    const reindexed: IndexedPdfPhoto = {
+      ...p,
+      photoIndex,
+      codeLabel: `ص${photoIndex}`,
+    }
+    selectedPhotos.push(reindexed)
+    if (reindexed.itemNumber !== null) {
+      const list = byItemNumber.get(reindexed.itemNumber) ?? []
+      list.push(reindexed)
+      byItemNumber.set(reindexed.itemNumber, list)
+    }
+  })
+
+  return {
+    allGroups,
+    totalAvailableCount: candidates.length,
+    selectedPhotos,
+    byItemNumber,
+  }
+}
+
+/**
+ * Merges all batches into a single virtual V17BatchRecord for the Consolidated Final Report,
+ * preserving the exact classic 4-column table layout without adding extra columns.
+ */
+export function buildConsolidatedBatch(
+  form: V17FormTemplate,
+  batches: readonly V17BatchRecord[],
+  fallbackGeneralNotes?: string,
+): V17BatchRecord {
+  const lastBatch = batches[batches.length - 1]
+  const consolidated: V17BatchRecord = {
+    id: 'consolidated_final',
+    name: `التقرير النهائي الموحّد (${batches.length} دفعات)`,
+    date: lastBatch?.date || todaySaudiIsoDate(),
+    supervisorName: lastBatch?.supervisorName,
+    status: batches.every((b) => b.status === 'completed') ? 'completed' : 'in_progress',
+  }
+
+  const noteBlocks: string[] = []
+  batches.forEach((b, idx) => {
+    const n = b.generalNotes?.trim()
+    if (n) {
+      noteBlocks.push(batches.length > 1 ? `[الدفعة ${idx + 1}] ${n}` : n)
+    }
+  })
+  consolidated.generalNotes = noteBlocks.length > 0 ? noteBlocks.join('\n') : (fallbackGeneralNotes?.trim() || '')
+
+  if (form.layout === 'zone_matrix') {
+    const mergedMatrices: Record<string, V17MatrixData> = {}
+    for (const m of form.matrices ?? []) {
+      const mKey = String(m.matrixIndex)
+      const cells: Record<string, boolean | string> = {}
+      const noteColIndices = new Set(
+        m.columns
+          .map((c, ci) => (c.trim() === 'الملاحظات' ? ci : -1))
+          .filter((ci) => ci >= 0),
+      )
+      for (let zi = 0; zi < m.zones.length; zi++) {
+        for (let ci = 0; ci < m.columns.length; ci++) {
+          const cKey = `${zi}_${ci}`
+          if (noteColIndices.has(ci)) {
+            const notes: string[] = []
+            batches.forEach((b, bi) => {
+              const v = b.matrices?.[mKey]?.cells?.[cKey]
+              if (typeof v === 'string' && v.trim()) {
+                notes.push(batches.length > 1 ? `[د${bi + 1}] ${v.trim()}` : v.trim())
+              }
+            })
+            if (notes.length > 0) cells[cKey] = notes.join(' | ')
+          } else {
+            if (batches.some((b) => b.matrices?.[mKey]?.cells?.[cKey] === true)) {
+              cells[cKey] = true
+            }
+          }
+        }
+      }
+      mergedMatrices[mKey] = { cells }
+    }
+    consolidated.matrices = mergedMatrices
+    consolidated.fixedNotesChecked = (form.fixedNotes ?? []).map((_, idx) =>
+      batches.some((b) => Boolean(b.fixedNotesChecked?.[idx])),
+    )
+    return consolidated
+  }
+
+  const mergedItems: Record<string, V17ItemData> = {}
+  for (const sec of form.sections ?? []) {
+    for (const item of sec.items) {
+      const key = String(item.number)
+      const checked = batches.some((b) => Boolean(b.items?.[key]?.checked))
+      const notesWithBatch: Array<{ batchNum: number; text: string }> = []
+      batches.forEach((b, bi) => {
+        const t = b.items?.[key]?.note?.trim()
+        if (t) notesWithBatch.push({ batchNum: bi + 1, text: t })
+      })
+      const uniqueTexts = Array.from(new Set(notesWithBatch.map((x) => x.text)))
+      const mergedNote =
+        uniqueTexts.length <= 1
+          ? (uniqueTexts[0] ?? '')
+          : notesWithBatch.map((x) => `[د${x.batchNum}] ${x.text}`).join('\n')
+
+      const entry: V17ItemData = {
+        checked,
+        note: mergedNote,
+      }
+
+      if (item.itemType === 'multi_day') {
+        const mergedDays: V17DayEntry[] = []
+        const seenDateOrLabel = new Set<string>()
+        batches.forEach((b) => {
+          for (const d of b.items?.[key]?.days ?? []) {
+            if (!d.done) continue
+            const sig = d.date ? `${d.label}|${d.date}` : `${d.id}|${d.label}`
+            if (seenDateOrLabel.has(sig)) continue
+            seenDateOrLabel.add(sig)
+            mergedDays.push({ ...d })
+          }
+        })
+        entry.days = mergedDays
+      }
+
+      if (item.itemType === 'subfields') {
+        const mergedSub: Record<string, string> = {}
+        let longestExtraCols: string[] | undefined
+        let maxExtraRows = 0
+        batches.forEach((b) => {
+          const bd = b.items?.[key]
+          if (!bd) return
+          if (bd.subfields) {
+            for (const [sk, sv] of Object.entries(bd.subfields)) {
+              if (sv && sv.trim()) mergedSub[sk] = sv
+              else if (!(sk in mergedSub)) mergedSub[sk] = sv
+            }
+          }
+          if (bd.extraColumns && (!longestExtraCols || bd.extraColumns.length > longestExtraCols.length)) {
+            longestExtraCols = [...bd.extraColumns]
+          }
+          if (bd.extraEntryRows && bd.extraEntryRows > maxExtraRows) {
+            maxExtraRows = bd.extraEntryRows
+          }
+        })
+        entry.subfields = mergedSub
+        if (longestExtraCols && longestExtraCols.length > 0) entry.extraColumns = longestExtraCols
+        if (maxExtraRows > 0) entry.extraEntryRows = maxExtraRows
+      }
+
+      mergedItems[key] = entry
+    }
+  }
+  consolidated.items = mergedItems
+  return consolidated
 }
 
 export function computeLiveProgress(form: V17FormTemplate, v17: V17FormPayload) {

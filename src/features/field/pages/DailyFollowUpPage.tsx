@@ -606,22 +606,29 @@ export function DailyFollowUpPage({
     )
   }
 
-  function handleToggleRafidStatus() {
-    if (!activeOfficeEntry || !activeOfficeEntry.visit.canEdit) return
+  async function handleToggleRafidStatus() {
+    if (!activeOfficeEntry) return
     const nextStatus: RafidUploadStatus =
       activeOfficeEntry.payload.rafidStatus === 'uploaded' ? 'pending' : 'uploaded'
-    const nextPayload: DailyVisitV2Payload = {
-      ...activeOfficeEntry.payload,
-      rafidStatus: nextStatus,
-      rafidUploadedAt: nextStatus === 'uploaded' ? new Date().toISOString() : null,
+    setOfficeBusy(true)
+    setOfficeError('')
+    try {
+      await api(
+        `projects/${encodeURIComponent(project.id)}/visits/${encodeURIComponent(activeOfficeEntry.visit.id)}/rafid`,
+        'POST',
+        { rafidStatus: nextStatus },
+      )
+      onRefresh(activeOfficeEntry.visit.id)
+      showToast(
+        nextStatus === 'uploaded'
+          ? '✓ تم اعتماد الزيارة: تم الرفع في رافد.'
+          : 'تمت إعادة حالة الزيارة إلى «بانتظار الرفع لرافد».',
+      )
+    } catch (err) {
+      setOfficeError(errorMessage(err))
+    } finally {
+      setOfficeBusy(false)
     }
-    void persistOfficePayload(
-      activeOfficeEntry.visit,
-      nextPayload,
-      nextStatus === 'uploaded'
-        ? '✓ تم اعتماد الزيارة: تم الرفع في رافد.'
-        : 'تمت إعادة حالة الزيارة إلى «بانتظار الرفع لرافد».',
-    )
   }
 
   function toggleSelectPhoto(attachmentId: string) {
@@ -1336,33 +1343,33 @@ export function DailyFollowUpPage({
                     >
                       📋 نسخ نص رافد الجاهز
                     </button>
+                    <button
+                      type="button"
+                      className={`dv-btn ${activeOfficeEntry.payload.rafidStatus === 'uploaded' ? 'dv-btn--outline' : 'dv-btn--mint-outline'}`}
+                      disabled={officeBusy}
+                      onClick={() => void handleToggleRafidStatus()}
+                    >
+                      {activeOfficeEntry.payload.rafidStatus === 'uploaded'
+                        ? 'إعادة لـ بانتظار الرفع'
+                        : 'اعتماد: تم الرفع في رافد ✓'}
+                    </button>
                     {activeOfficeEntry.visit.canEdit && (
                       <button
                         type="button"
-                        className={`dv-btn ${activeOfficeEntry.payload.rafidStatus === 'uploaded' ? 'dv-btn--outline' : 'dv-btn--mint-outline'}`}
-                        disabled={officeBusy}
-                        onClick={handleToggleRafidStatus}
+                        className="dv-btn dv-btn--outline"
+                        disabled={officeBusy || deleteBusy}
+                        onClick={() => {
+                          setDeleteError('')
+                          setDeleteVisitTarget({
+                            id: activeOfficeEntry.visit.id,
+                            title: `زيارة ميدانية — ${formatSaudiSlashDate(activeOfficeEntry.visit.occurredAt)}`,
+                            context: `${project.mosqueName || project.name} · المشرف: ${activeOfficeEntry.visit.createdByName}`,
+                          })
+                        }}
                       >
-                        {activeOfficeEntry.payload.rafidStatus === 'uploaded'
-                          ? 'إعادة لـ بانتظار الرفع'
-                          : 'اعتماد: تم الرفع في رافد ✓'}
+                        🗑️ حذف الزيارة
                       </button>
                     )}
-                    <button
-                      type="button"
-                      className="dv-btn dv-btn--outline"
-                      disabled={officeBusy || deleteBusy}
-                      onClick={() => {
-                        setDeleteError('')
-                        setDeleteVisitTarget({
-                          id: activeOfficeEntry.visit.id,
-                          title: `زيارة ميدانية — ${formatSaudiSlashDate(activeOfficeEntry.visit.occurredAt)}`,
-                          context: `${project.mosqueName || project.name} · المشرف: ${activeOfficeEntry.visit.createdByName}`,
-                        })
-                      }}
-                    >
-                      🗑️ حذف الزيارة
-                    </button>
                   </div>
                 </div>
 

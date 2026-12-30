@@ -339,6 +339,25 @@ export function FormOfficialPdfView({
             </strong>
           </div>
 
+          {!blankMode && (
+            <div className="pdf-meta-cell">
+              <span className="pdf-meta-label">حالة الاعتماد</span>
+              <strong
+                className="pdf-meta-value"
+                style={{
+                  color:
+                    (isConsolidated ? Boolean(v17.itemClosed) : activeBatch.status === 'completed')
+                      ? '#15803d'
+                      : '#b45309',
+                }}
+              >
+                {(isConsolidated ? Boolean(v17.itemClosed) : activeBatch.status === 'completed')
+                  ? 'معتمدة ومقفولة ✓'
+                  : 'مسودة — غير معتمدة'}
+              </strong>
+            </div>
+          )}
+
           {isConsolidated && !blankMode && (
             <div className="pdf-meta-cell pdf-meta-cell--full">
               <div className="pdf-batches-summary-head">

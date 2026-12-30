@@ -173,32 +173,60 @@ export class AdminService {
         display_name: string
         active: boolean
         roles: string[]
+        account_type: string
+        module_access: Record<string, unknown>
+        default_landing_module: string
         created_at: Date | string
-      }>('SELECT * FROM app.admin_list_users()')).rows
-      return rows.map((r) => ({
-        id: r.id,
-        login: r.login,
-        displayName: r.display_name,
-        active: r.active,
-        roles: Array.isArray(r.roles) ? r.roles : [],
-        createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
-      }))
+      }>('SELECT * FROM app.admin_list_users_v2()')).rows
+      return rows.map((r) => {
+        const accountType = r.account_type === 'contractor' || r.account_type === 'consultant' ? r.account_type : 'internal'
+        const rawAccess = r.module_access && typeof r.module_access === 'object' ? r.module_access : {}
+        const parseLevel = (v: unknown) =>
+          v === 'viewer' || v === 'supervisor' || v === 'dept_manager' ? v : 'hidden'
+        const landing =
+          r.default_landing_module === 'portal' ||
+          r.default_landing_module === 'projects' ||
+          r.default_landing_module === 'inventory' ||
+          r.default_landing_module === 'management'
+            ? r.default_landing_module
+            : 'projects'
+        return {
+          id: r.id,
+          login: r.login,
+          displayName: r.display_name,
+          active: r.active,
+          roles: Array.isArray(r.roles) ? r.roles : [],
+          accountType,
+          moduleAccess: accountType === 'internal'
+            ? {
+                projects: parseLevel(rawAccess.projects),
+                inventory: parseLevel(rawAccess.inventory),
+                management: parseLevel(rawAccess.management),
+              }
+            : { projects: 'hidden', inventory: 'hidden', management: 'hidden' },
+          defaultLandingModule: landing,
+          createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+        }
+      })
     })
   }
 
   async createUser(session: TrustedSession, input: unknown): Promise<AdminCreateUserResponse> {
-    const obj = inputObject(input, ['login', 'displayName', 'role', 'password'])
+    const obj = inputObject(input, [
+      'login',
+      'displayName',
+      'role',
+      'password',
+      'accountType',
+      'isSystemAdmin',
+      'moduleAccess',
+      'defaultLandingModule',
+    ])
     const rawLogin = text(obj.login, 'login', 64).toLowerCase()
     if (!validLogin.test(rawLogin)) {
       throw new ValidationError('login: invalid format')
     }
     const displayName = text(obj.displayName, 'displayName', 120)
-    const role = typeof obj.role === 'string' && ALLOWED_ROLES.has(obj.role as AssignableUserRole)
-      ? (obj.role as AssignableUserRole)
-      : null
-    if (!role) {
-      throw new ValidationError('role: expected supervisor, employee, or system_admin')
-    }
     if (typeof obj.password !== 'string') {
       throw new ValidationError('password: expected string')
     }
@@ -207,16 +235,116 @@ export class AdminService {
       throw new ValidationError(`passwordStrength:${strengthErr}`)
     }
 
+    const hasUnifiedInput =
+      obj.accountType !== undefined ||
+      obj.isSystemAdmin !== undefined ||
+      obj.moduleAccess !== undefined ||
+      obj.defaultLandingModule !== undefined
+
+    let accountType: 'internal' | 'contractor' | 'consultant' = 'internal'
+    let isSystemAdmin = false
+    let projectsLevel: 'hidden' | 'viewer' | 'supervisor' | 'dept_manager' = 'supervisor'
+    let inventoryLevel: 'hidden' | 'viewer' | 'supervisor' | 'dept_manager' = 'hidden'
+    let managementLevel: 'hidden' | 'viewer' | 'supervisor' | 'dept_manager' = 'hidden'
+    let defaultLandingModule: 'portal' | 'projects' | 'inventory' | 'management' = 'projects'
+    let legacyRole: AssignableUserRole
+
+    if (hasUnifiedInput) {
+      if (obj.accountType !== undefined) {
+        if (obj.accountType !== 'internal' && obj.accountType !== 'contractor' && obj.accountType !== 'consultant') {
+          throw new ValidationError('accountType: expected internal, contractor, or consultant')
+        }
+        accountType = obj.accountType
+      }
+      if (obj.isSystemAdmin !== undefined) {
+        if (typeof obj.isSystemAdmin !== 'boolean') {
+          throw new ValidationError('isSystemAdmin: expected boolean')
+        }
+        isSystemAdmin = obj.isSystemAdmin
+      }
+      if (obj.moduleAccess !== undefined) {
+        if (!obj.moduleAccess || typeof obj.moduleAccess !== 'object' || Array.isArray(obj.moduleAccess)) {
+          throw new ValidationError('moduleAccess: expected object')
+        }
+        const ma = inputObject(obj.moduleAccess, ['projects', 'inventory', 'management'])
+        const parseLevel = (v: unknown, key: string): 'hidden' | 'viewer' | 'supervisor' | 'dept_manager' => {
+          if (v === undefined) return 'hidden'
+          if (v === 'hidden' || v === 'viewer' || v === 'supervisor' || v === 'dept_manager') return v
+          throw new ValidationError(`moduleAccess.${key}: invalid access level`)
+        }
+        projectsLevel = parseLevel(ma.projects, 'projects')
+        inventoryLevel = parseLevel(ma.inventory, 'inventory')
+        managementLevel = parseLevel(ma.management, 'management')
+      }
+      if (obj.defaultLandingModule !== undefined) {
+        if (
+          obj.defaultLandingModule !== 'portal' &&
+          obj.defaultLandingModule !== 'projects' &&
+          obj.defaultLandingModule !== 'inventory' &&
+          obj.defaultLandingModule !== 'management'
+        ) {
+          throw new ValidationError('defaultLandingModule: invalid module')
+        }
+        defaultLandingModule = obj.defaultLandingModule
+      }
+      if (accountType !== 'internal') {
+        isSystemAdmin = false
+        projectsLevel = 'hidden'
+        inventoryLevel = 'hidden'
+        managementLevel = 'hidden'
+        defaultLandingModule = 'portal'
+      }
+      legacyRole = isSystemAdmin
+        ? 'system_admin'
+        : accountType === 'internal' && (projectsLevel === 'supervisor' || projectsLevel === 'dept_manager')
+          ? 'supervisor'
+          : 'employee'
+    } else {
+      const role = typeof obj.role === 'string' && ALLOWED_ROLES.has(obj.role as AssignableUserRole)
+        ? (obj.role as AssignableUserRole)
+        : null
+      if (!role) {
+        throw new ValidationError('role: expected supervisor, employee, or system_admin')
+      }
+      legacyRole = role
+      isSystemAdmin = role === 'system_admin'
+      projectsLevel = role === 'system_admin' ? 'dept_manager' : role === 'supervisor' ? 'supervisor' : 'viewer'
+      inventoryLevel = role === 'system_admin' ? 'dept_manager' : 'hidden'
+      managementLevel = role === 'system_admin' ? 'dept_manager' : 'hidden'
+    }
+
     const passwordHash = await hashPassword(obj.password)
     const id = await withActor(this.pool, session, async (db) => {
       const row = (await db.query<{ id: string }>(
-        'SELECT app.admin_create_user($1,$2,$3,$4) AS id',
-        [rawLogin, displayName, role, passwordHash],
+        'SELECT app.admin_create_user_v2($1,$2,$3,$4,$5,$6,$7,$8,$9) AS id',
+        [
+          rawLogin,
+          displayName,
+          passwordHash,
+          accountType,
+          isSystemAdmin,
+          projectsLevel,
+          inventoryLevel,
+          managementLevel,
+          defaultLandingModule,
+        ],
       )).rows[0]
       return row!.id
     })
 
-    return { id, login: rawLogin, displayName, role }
+    return {
+      id,
+      login: rawLogin,
+      displayName,
+      role: legacyRole,
+      accountType,
+      moduleAccess: {
+        projects: projectsLevel,
+        inventory: inventoryLevel,
+        management: managementLevel,
+      },
+      defaultLandingModule,
+    }
   }
 
   async setUserActive(session: TrustedSession, targetUserId: string, input: unknown): Promise<void> {
@@ -321,6 +449,41 @@ export class AdminService {
       const row = (await db.query<{ ok: boolean }>(
         'SELECT app.admin_set_user_role($1,$2) AS ok',
         [uid, role],
+      )).rows[0]
+      return Boolean(row?.ok)
+    })
+    if (!ok) throw new NotFoundError('User not found')
+  }
+
+  async setUserAccess(session: TrustedSession, targetUserId: string, input: unknown): Promise<void> {
+    const uid = uuid(targetUserId, 'userId')
+    const obj = inputObject(input, ['accountType', 'isSystemAdmin', 'moduleAccess', 'defaultLandingModule'])
+    if (obj.accountType !== 'internal' && obj.accountType !== 'contractor' && obj.accountType !== 'consultant') {
+      throw new ValidationError('accountType: expected internal, contractor, or consultant')
+    }
+    if (typeof obj.isSystemAdmin !== 'boolean') {
+      throw new ValidationError('isSystemAdmin: expected boolean')
+    }
+    if (!obj.moduleAccess || typeof obj.moduleAccess !== 'object' || Array.isArray(obj.moduleAccess)) {
+      throw new ValidationError('moduleAccess: expected object')
+    }
+    const ma = inputObject(obj.moduleAccess, ['projects', 'inventory', 'management'])
+    const parseLevel = (v: unknown, key: string): 'hidden' | 'viewer' | 'supervisor' | 'dept_manager' => {
+      if (v === 'hidden' || v === 'viewer' || v === 'supervisor' || v === 'dept_manager') return v
+      throw new ValidationError(`moduleAccess.${key}: invalid access level`)
+    }
+    const projectsLevel = parseLevel(ma.projects, 'projects')
+    const inventoryLevel = parseLevel(ma.inventory, 'inventory')
+    const managementLevel = parseLevel(ma.management, 'management')
+    const landing = obj.defaultLandingModule ?? 'projects'
+    if (landing !== 'portal' && landing !== 'projects' && landing !== 'inventory' && landing !== 'management') {
+      throw new ValidationError('defaultLandingModule: invalid module')
+    }
+
+    const ok = await withActor(this.pool, session, async (db) => {
+      const row = (await db.query<{ ok: boolean }>(
+        'SELECT app.admin_set_user_access($1,$2,$3,$4,$5,$6,$7) AS ok',
+        [uid, obj.accountType, obj.isSystemAdmin, projectsLevel, inventoryLevel, managementLevel, landing],
       )).rows[0]
       return Boolean(row?.ok)
     })

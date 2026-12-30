@@ -138,7 +138,7 @@ describe('Persistent 90-day session cookie (SameSite=Lax) & silent sliding renew
         if (sql.includes('clear_login_limit')) {
           return { rows: [] }
         }
-        if (sql.includes('session_user_v3')) {
+        if (sql.includes('session_user_v4')) {
           expect(params?.[1]).toBe(7_776_000)
           expect(params?.[2]).toBe(86_400)
           return {
@@ -147,6 +147,9 @@ describe('Persistent 90-day session cookie (SameSite=Lax) & silent sliding renew
                 id: '11111111-1111-4111-8111-111111111111',
                 name: 'مشرف اختبار الجلسة',
                 roles: ['supervisor'],
+                account_type: 'internal',
+                module_access: { projects: 'supervisor', inventory: 'hidden', management: 'hidden' },
+                default_landing_module: 'projects',
                 renewed: shouldRenew,
                 expires_at: new Date(Date.now() + 7_776_000_000).toISOString(),
               },

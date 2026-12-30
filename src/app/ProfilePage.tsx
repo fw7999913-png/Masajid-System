@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import type { Person, ProjectRecord } from '../../shared/projects'
 import { Icon } from '../shared/components/Icon'
 import { formatNumber } from '../shared/lib/formatNumber'
+import { canAccessTrash } from '../shared/lib/moduleAccess'
 import { useNavigationGuard } from '../shared/lib/unsavedGuard'
 
 function getUserInitials(name: string): string {
@@ -118,13 +119,15 @@ export function ProfilePage({
             <span className="bento-profile-row-arrow" aria-hidden="true">←</span>
           </Link>
 
-          <Link to="/trash" className="bento-profile-menu-row">
-            <span className="bento-profile-row-icon bento-profile-row-icon--muted" aria-hidden="true">
-              <Icon name="trash" />
-            </span>
-            <span className="bento-profile-row-title">سلة المحذوفات</span>
-            <span className="bento-profile-row-arrow" aria-hidden="true">←</span>
-          </Link>
+          {canAccessTrash(user) && (
+            <Link to="/trash" className="bento-profile-menu-row">
+              <span className="bento-profile-row-icon bento-profile-row-icon--muted" aria-hidden="true">
+                <Icon name="trash" />
+              </span>
+              <span className="bento-profile-row-title">سلة المحذوفات</span>
+              <span className="bento-profile-row-arrow" aria-hidden="true">←</span>
+            </Link>
+          )}
 
           {user.isAdmin && (
             <Link to="/admin" className="bento-profile-menu-row">

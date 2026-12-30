@@ -270,7 +270,20 @@ export interface FormSubmissionRecord {
   createdByName: string
   createdAt: string
   updatedAt: string
+  ownerUserId?: string | null
+  ownerName?: string
+  claimedAt?: string | null
+  isLocked?: boolean
+  approvedBy?: string | null
+  approvedByName?: string
+  approvedAt?: string | null
+  rafidTransferredAt?: string | null
+  rafidTransferredBy?: string | null
+  rafidTransferredByName?: string
   canEdit: boolean
+  canManageOwnership?: boolean
+  canReleaseOwnership?: boolean
+  canDelete?: boolean
   attachments: AttachmentRecord[]
 }
 
@@ -289,6 +302,14 @@ export interface ProjectFormsCatalogResponse {
     createdByName: string
     createdAt: string
     updatedAt: string
+    ownerUserId?: string | null
+    ownerName?: string
+    claimedAt?: string | null
+    isLocked?: boolean
+    approvedByName?: string
+    approvedAt?: string | null
+    rafidTransferredAt?: string | null
+    rafidTransferredByName?: string
     attachmentCount: number
     canEdit: boolean
     completedItemsCount?: number

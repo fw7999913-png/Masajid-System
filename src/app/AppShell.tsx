@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
-import type { ProjectRecord } from '../../shared/projects'
+import type { ModuleKey, Person, ProjectRecord } from '../../shared/projects'
 import associationLogo from '../assets/association-logo.png'
 import { Icon } from '../shared/components/Icon'
+import { getVisibleModules, moduleHomePath } from '../shared/lib/moduleAccess'
 import { useNavigationGuard } from '../shared/lib/unsavedGuard'
 import { MobileBottomNav } from './MobileBottomNav'
 
@@ -10,6 +11,7 @@ type TopMenuKey = 'section' | 'daily' | 'forms' | null
 
 interface SectionOption {
   readonly id: 'portal' | 'projects' | 'inv' | 'mgmt'
+  readonly moduleKey?: ModuleKey
   readonly label: string
   readonly subtitle: string
   readonly to: string
@@ -26,6 +28,7 @@ const SECTION_OPTIONS: readonly SectionOption[] = [
   },
   {
     id: 'projects',
+    moduleKey: 'projects',
     label: 'إدارة المشاريع',
     subtitle: 'المساجد والزيارات والاستمارات الـ 41',
     to: '/',
@@ -33,6 +36,7 @@ const SECTION_OPTIONS: readonly SectionOption[] = [
   },
   {
     id: 'inv',
+    moduleKey: 'inventory',
     label: 'قسم المخزون',
     subtitle: 'المستودع والجرد وسلة الصرف',
     to: '/inv',
@@ -40,6 +44,7 @@ const SECTION_OPTIONS: readonly SectionOption[] = [
   },
   {
     id: 'mgmt',
+    moduleKey: 'management',
     label: 'قسم الإدارة',
     subtitle: 'العمليات الإدارية والمراسلات',
     to: '/mgmt',
@@ -55,10 +60,12 @@ function resolveCurrentSection(pathname: string): SectionOption {
 }
 
 function WorkspaceDarkTopBar({
+  user,
   projects,
   onRefresh,
   refreshing = false,
 }: {
+  user?: Person
   projects: readonly ProjectRecord[]
   onRefresh?: () => void
   refreshing?: boolean
@@ -80,7 +87,17 @@ function WorkspaceDarkTopBar({
   }
   const headerRef = useRef<HTMLElement>(null)
 
+  const visibleModules: readonly ModuleKey[] = user
+    ? getVisibleModules(user)
+    : ['projects', 'inventory', 'management']
+  const showSectionSwitcher = visibleModules.length > 1
+  const allowedSectionOptions = showSectionSwitcher
+    ? SECTION_OPTIONS.filter((opt) => !opt.moduleKey || visibleModules.includes(opt.moduleKey))
+    : []
+  const homeTo = visibleModules.length === 1 ? moduleHomePath(visibleModules[0]!) : '/'
+
   const currentSection = resolveCurrentSection(pathname)
+  const showProjectsQuickMenus = visibleModules.includes('projects')
   const isDailyActive = pathname.includes('/daily-followup')
   const isFormsActive = pathname.includes('/forms')
 
@@ -122,72 +139,81 @@ function WorkspaceDarkTopBar({
       <div className="portal-dark-topbar-inner bento-topbar-inner">
         {/* Right (Start in RTL): Mosque Icon + Title + Section Switcher Dropdown */}
         <div className="bento-topbar-brand-wrap">
-          <Link className="bento-topbar-logo-badge" to="/" aria-label="نظام مساجد — الرئيسية">
+          <Link className="bento-topbar-logo-badge" to={homeTo} aria-label="نظام مساجد — الرئيسية">
             <Icon name="mosque" />
           </Link>
 
           <div className="bento-topbar-brand-stack">
-            <Link className="bento-topbar-app-name" to="/">
+            <Link className="bento-topbar-app-name" to={homeTo}>
               نظام مساجد
             </Link>
 
-            <div className="portal-topbar-dropdown bento-section-dropdown">
-              <button
-                type="button"
-                className="bento-section-trigger"
-                aria-expanded={openMenu === 'section'}
-                aria-haspopup="menu"
-                aria-label={`القسم الحالي: ${currentSection.label} — اضغط للتبديل بين الأقسام`}
-                onClick={() => setOpenMenu((prev) => (prev === 'section' ? null : 'section'))}
-              >
-                <span>{currentSection.label}</span>
-                <span className={`bento-section-caret${openMenu === 'section' ? ' is-open' : ''}`} aria-hidden="true">
-                  ▾
-                </span>
-              </button>
-
-              {openMenu === 'section' && (
-                <div
-                  className="portal-topbar-menu bento-section-menu"
-                  role="menu"
-                  aria-label="التبديل بين أقسام بوابة الجمعية"
+            {showSectionSwitcher ? (
+              <div className="portal-topbar-dropdown bento-section-dropdown">
+                <button
+                  type="button"
+                  className="bento-section-trigger"
+                  aria-expanded={openMenu === 'section'}
+                  aria-haspopup="menu"
+                  aria-label={`القسم الحالي: ${currentSection.label} — اضغط للتبديل بين الأقسام`}
+                  onClick={() => setOpenMenu((prev) => (prev === 'section' ? null : 'section'))}
                 >
-                  <p className="portal-topbar-menu-header">التبديل السريع بين الأقسام</p>
-                  <ul className="portal-topbar-menu-list">
-                    {SECTION_OPTIONS.map((opt) => {
-                      const isCurrent = opt.id === currentSection.id
-                      return (
-                        <li key={opt.id} role="none">
-                          <button
-                            type="button"
-                            role="menuitem"
-                            className={`portal-topbar-menu-item${isCurrent ? ' is-current-section' : ''}`}
-                            onClick={() => goToPath(opt.to)}
-                          >
-                            <span className="portal-topbar-menu-icon">
-                              <Icon name={opt.icon} />
-                            </span>
-                            <span className="portal-topbar-menu-text">
-                              <strong>{opt.label}</strong>
-                              <span>{opt.subtitle}</span>
-                            </span>
-                            {isCurrent && (
-                              <span className="bento-section-check" aria-hidden="true">
-                                <Icon name="check" />
+                  <span>{currentSection.label}</span>
+                  <span className={`bento-section-caret${openMenu === 'section' ? ' is-open' : ''}`} aria-hidden="true">
+                    ▾
+                  </span>
+                </button>
+
+                {openMenu === 'section' && (
+                  <div
+                    className="portal-topbar-menu bento-section-menu"
+                    role="menu"
+                    aria-label="التبديل بين أقسام بوابة الجمعية"
+                  >
+                    <p className="portal-topbar-menu-header">التبديل السريع بين الأقسام</p>
+                    <ul className="portal-topbar-menu-list">
+                      {allowedSectionOptions.map((opt) => {
+                        const isCurrent = opt.id === currentSection.id
+                        return (
+                          <li key={opt.id} role="none">
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className={`portal-topbar-menu-item${isCurrent ? ' is-current-section' : ''}`}
+                              onClick={() => goToPath(opt.to)}
+                            >
+                              <span className="portal-topbar-menu-icon">
+                                <Icon name={opt.icon} />
                               </span>
-                            )}
-                          </button>
-                        </li>
-                      )
-                    })}
-                  </ul>
-                </div>
-              )}
-            </div>
+                              <span className="portal-topbar-menu-text">
+                                <strong>{opt.label}</strong>
+                                <span>{opt.subtitle}</span>
+                              </span>
+                              {isCurrent && (
+                                <span className="bento-section-check" aria-hidden="true">
+                                  <Icon name="check" />
+                                </span>
+                              )}
+                            </button>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            ) : (
+              visibleModules.length === 1 && (
+                <span className="bento-section-trigger" style={{ cursor: 'default' }}>
+                  <span>{currentSection.label}</span>
+                </span>
+              )
+            )}
           </div>
         </div>
 
         {/* Center (Desktop quick navigation pills) */}
+        {showProjectsQuickMenus && (
         <nav className="portal-topbar-pills bento-desktop-pills" aria-label="التنقل السريع العلوي">
           <div className="portal-topbar-dropdown">
             <button
@@ -271,6 +297,7 @@ function WorkspaceDarkTopBar({
             )}
           </div>
         </nav>
+        )}
 
         {/* Left (End in RTL): Circular Refresh Button */}
         <div className="bento-topbar-actions">
@@ -296,6 +323,7 @@ export function AppShell({
   actions,
   connected,
   sidebar,
+  user,
   projects = [],
   sidebarCollapsed = false,
   onRefresh,
@@ -305,6 +333,7 @@ export function AppShell({
   actions?: ReactNode
   connected?: boolean
   sidebar?: ReactNode
+  user?: Person
   projects?: readonly ProjectRecord[]
   sidebarCollapsed?: boolean
   mobileNavOpen?: boolean
@@ -336,6 +365,7 @@ export function AppShell({
       <div className="portal-shell-root">
         <a className="skip-link" href="#main-content">تجاوز إلى المحتوى</a>
         <WorkspaceDarkTopBar
+          user={user}
           projects={projects}
           onRefresh={onRefresh}
           refreshing={refreshing}

@@ -1,9 +1,24 @@
 // Wire contracts shared by the browser and the local HTTP service.
+export type AccountType = 'internal' | 'contractor' | 'consultant'
+export type ModuleKey = 'projects' | 'inventory' | 'management'
+export type ModuleAccessLevel = 'hidden' | 'viewer' | 'supervisor' | 'dept_manager'
+export type LandingModule = 'portal' | ModuleKey
+export type ModuleAccessMap = Record<ModuleKey, ModuleAccessLevel>
+
+export const DEFAULT_HIDDEN_MODULE_ACCESS: Readonly<ModuleAccessMap> = {
+  projects: 'hidden',
+  inventory: 'hidden',
+  management: 'hidden',
+}
+
 export interface Person {
   readonly id: string
   readonly name: string
   readonly roles?: readonly string[]
   readonly isAdmin?: boolean
+  readonly accountType?: AccountType
+  readonly moduleAccess?: ModuleAccessMap
+  readonly defaultLandingModule?: LandingModule
 }
 export type ProjectStatus = 'planned' | 'active' | 'completed' | 'archived'
 export interface ProjectMetrics {

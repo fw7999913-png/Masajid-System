@@ -44,8 +44,28 @@ interface ExtendedConstraintSet extends MediaTrackConstraintSet {
 
 type LensKind = 'main' | 'wide'
 
-const WIDE_LENS_LABEL = /ultra|wide|0\.5|عريض/i
+const WIDE_LENS_STORAGE_KEY = 'masajid_wide_lens_id'
+const ULTRA_WIDE_LABEL = /ultra|0\.5|عريض/i
+const AVOID_LENS_LABEL = /tele|macro|zoom/i
 const FRONT_LENS_LABEL = /front|user|selfie|أمام/i
+
+function readSavedWideLensId(): string | null {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage.getItem(WIDE_LENS_STORAGE_KEY) : null
+  } catch {
+    return null
+  }
+}
+
+function saveWideLensId(deviceId: string): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(WIDE_LENS_STORAGE_KEY, deviceId)
+    }
+  } catch {
+    // Ignore storage quota or private-mode restrictions
+  }
+}
 
 function readZoomRange(track: MediaStreamTrack | undefined): ZoomRange | null {
   if (!track || typeof track.getCapabilities !== 'function') return null
@@ -133,9 +153,14 @@ function BurstCameraDialog({
   const [zoomLevels, setZoomLevels] = useState<number[]>([])
   const [activeZoom, setActiveZoom] = useState(1)
   const [switchingLens, setSwitchingLens] = useState(false)
+  const [backDevicesCount, setBackDevicesCount] = useState(0)
+  const [activeBackIndex, setActiveBackIndex] = useState(0)
   const mountedRef = useRef(true)
   const mainDeviceIdRef = useRef<string | null>(null)
   const wideDeviceIdRef = useRef<string | null>(null)
+  const activeDeviceIdRef = useRef<string | null>(null)
+  const backDevicesRef = useRef<MediaDeviceInfo[]>([])
+  const hasSavedWideLensRef = useRef(false)
   const lensRef = useRef<LensKind>('main')
   const zoomRangeRef = useRef<ZoomRange | null>(null)
   const currentZoomValueRef = useRef<number>(1)
@@ -202,28 +227,58 @@ function BurstCameraDialog({
     }
   }, [])
 
+  const syncActiveBackIndex = useCallback((deviceId: string | null) => {
+    if (!deviceId) return
+    const idx = backDevicesRef.current.findIndex((d) => d.deviceId === deviceId)
+    if (idx >= 0 && mountedRef.current) {
+      setActiveBackIndex(idx)
+    }
+  }, [])
+
   // Detect 0.5x / 1x / 2x support AFTER getUserMedia permission is granted so labels/deviceIds are unlocked.
-  // Supports: (1) native hardware zoom with zoom.min < 1, AND (2) multiple rear videoinput cameras even with generic Android labels.
+  // Collects all rear videoinput cameras (backDevices), honors saved localStorage wide lens,
+  // avoids tele/macro/zoom lenses, prefers ultra/0.5, and otherwise picks the last rear camera.
   const detectZoomLevels = useCallback(async (stream: MediaStream) => {
     try {
       const track = stream.getVideoTracks()[0]
       const range = readZoomRange(track)
-      mainDeviceIdRef.current = track?.getSettings?.().deviceId ?? null
+      const mainId = track?.getSettings?.().deviceId ?? null
+      mainDeviceIdRef.current = mainId
+      activeDeviceIdRef.current = mainId
       wideDeviceIdRef.current = null
+      hasSavedWideLensRef.current = false
+      backDevicesRef.current = []
 
       const nativeWide = Boolean(range && range.min < 1)
 
-      if (!nativeWide && navigator.mediaDevices?.enumerateDevices) {
+      if (navigator.mediaDevices?.enumerateDevices) {
         const devices = await navigator.mediaDevices.enumerateDevices()
-        const extraRearCameras = devices.filter(
+        const backDevices = devices.filter(
           (d) =>
             d.kind === 'videoinput' &&
             Boolean(d.deviceId) &&
-            d.deviceId !== mainDeviceIdRef.current &&
             !FRONT_LENS_LABEL.test(d.label),
         )
-        const labeledWide = extraRearCameras.find((d) => WIDE_LENS_LABEL.test(d.label))
-        wideDeviceIdRef.current = (labeledWide ?? extraRearCameras[0])?.deviceId ?? null
+        backDevicesRef.current = backDevices
+        if (mountedRef.current) {
+          setBackDevicesCount(backDevices.length)
+          const mainIdx = mainId ? backDevices.findIndex((d) => d.deviceId === mainId) : 0
+          setActiveBackIndex(mainIdx >= 0 ? mainIdx : 0)
+        }
+
+        const savedId = readSavedWideLensId()
+        if (savedId && backDevices.some((d) => d.deviceId === savedId)) {
+          wideDeviceIdRef.current = savedId
+          hasSavedWideLensRef.current = true
+        } else {
+          const candidates = backDevices.filter((d) => d.deviceId !== mainId)
+          if (candidates.length > 0) {
+            const nonTele = candidates.filter((d) => !AVOID_LENS_LABEL.test(d.label))
+            const pool = nonTele.length > 0 ? nonTele : candidates
+            const ultraMatch = pool.find((d) => ULTRA_WIDE_LABEL.test(d.label))
+            wideDeviceIdRef.current = (ultraMatch ?? pool[pool.length - 1])?.deviceId ?? null
+          }
+        }
       }
 
       const hasWide = nativeWide || wideDeviceIdRef.current !== null
@@ -241,11 +296,25 @@ function BurstCameraDialog({
     const track = streamRef.current?.getVideoTracks()[0]
     const range = zoomRangeRef.current
     if (!track || !range) throw new Error('zoom unsupported')
-    const targetVal = level === 0.5 ? range.min : level
+    const targetVal = level === 0.5 ? (range.min < 1 ? range.min : 1) : level
     const value = Math.min(range.max, Math.max(range.min, targetVal))
     const constraint: ExtendedConstraintSet = { zoom: value }
     await track.applyConstraints({ advanced: [constraint] })
     currentZoomValueRef.current = value
+  }
+
+  async function resetTrackZoomForWide() {
+    const range = zoomRangeRef.current
+    if (!range) {
+      currentZoomValueRef.current = 1
+      return
+    }
+    const target = range.min < 1 ? range.min : 1
+    try {
+      await applyNativeZoom(target === 1 ? 1 : 0.5)
+    } catch {
+      currentZoomValueRef.current = target
+    }
   }
 
   async function attachStreamToVideo(next: MediaStream) {
@@ -253,6 +322,7 @@ function BurstCameraDialog({
     const videoEl = videoRef.current
     if (videoEl) {
       videoEl.srcObject = next
+      videoEl.style.transform = ''
       try {
         await videoEl.play()
       } catch {
@@ -262,8 +332,7 @@ function BurstCameraDialog({
   }
 
   // Stop all active tracks FIRST before opening the target deviceId so Android HAL does not reject concurrent rear cameras.
-  async function switchLens(target: LensKind) {
-    const deviceId = target === 'wide' ? wideDeviceIdRef.current : mainDeviceIdRef.current
+  async function switchToDevice(deviceId: string, target: LensKind) {
     if (!deviceId) throw new Error('lens unavailable')
 
     stopStream()
@@ -278,10 +347,17 @@ function BurstCameraDialog({
         return
       }
       await attachStreamToVideo(next)
+      const resolvedId = next.getVideoTracks()[0]?.getSettings?.().deviceId ?? deviceId
+      activeDeviceIdRef.current = resolvedId
       lensRef.current = target
-      currentZoomValueRef.current = target === 'wide' ? 0.5 : 1
       setTorchOn(false)
       inspectTrack(next)
+      syncActiveBackIndex(resolvedId)
+      if (target === 'wide') {
+        await resetTrackZoomForWide()
+      } else {
+        currentZoomValueRef.current = 1
+      }
     } catch (err) {
       // Recover main rear camera so viewfinder never remains blank after a failed lens swap
       if (mountedRef.current) {
@@ -295,14 +371,17 @@ function BurstCameraDialog({
           })
           if (mountedRef.current) {
             await attachStreamToVideo(recovered)
+            const recoveredId = recovered.getVideoTracks()[0]?.getSettings?.().deviceId ?? mainDeviceIdRef.current
+            activeDeviceIdRef.current = recoveredId
             lensRef.current = 'main'
             currentZoomValueRef.current = 1
             inspectTrack(recovered)
+            syncActiveBackIndex(recoveredId)
           } else {
             for (const track of recovered.getTracks()) track.stop()
           }
         } catch {
-          // Recovery failed; caller will drop the unsupported button
+          // Recovery failed; caller will handle gracefully
         }
       }
       throw err
@@ -315,19 +394,61 @@ function BurstCameraDialog({
     try {
       const range = zoomRangeRef.current
       if (level === 0.5) {
-        if (lensRef.current === 'main' && range && range.min < 1) {
+        const useSavedWideDevice =
+          hasSavedWideLensRef.current &&
+          Boolean(wideDeviceIdRef.current) &&
+          wideDeviceIdRef.current !== activeDeviceIdRef.current
+
+        if (!useSavedWideDevice && lensRef.current === 'main' && range && range.min < 1) {
           await applyNativeZoom(0.5)
+        } else if (wideDeviceIdRef.current && wideDeviceIdRef.current !== activeDeviceIdRef.current) {
+          await switchToDevice(wideDeviceIdRef.current, 'wide')
         } else {
-          await switchLens('wide')
+          await resetTrackZoomForWide()
         }
       } else {
-        if (lensRef.current === 'wide') await switchLens('main')
+        if (activeDeviceIdRef.current !== mainDeviceIdRef.current && mainDeviceIdRef.current) {
+          await switchToDevice(mainDeviceIdRef.current, 'main')
+        }
         if (zoomRangeRef.current) await applyNativeZoom(level)
       }
       if (mountedRef.current) setActiveZoom(level)
     } catch {
       // Unsupported on this device/browser: quietly drop the button, keep normal shooting alive.
       if (mountedRef.current) setZoomLevels((prev) => prev.filter((l) => l !== level))
+    } finally {
+      if (mountedRef.current) setSwitchingLens(false)
+    }
+  }
+
+  async function handleCycleWideLens() {
+    const devices = backDevicesRef.current
+    if (switchingLens || status !== 'ready' || devices.length < 2) return
+    setSwitchingLens(true)
+    try {
+      const len = devices.length
+      for (let offset = 1; offset < len; offset += 1) {
+        const candidateIndex = (activeBackIndex + offset) % len
+        const candidate = devices[candidateIndex]
+        if (!candidate?.deviceId) continue
+        try {
+          const kind: LensKind = candidate.deviceId === mainDeviceIdRef.current ? 'main' : 'wide'
+          await switchToDevice(candidate.deviceId, kind)
+          if (kind === 'main') {
+            await resetTrackZoomForWide()
+          }
+          wideDeviceIdRef.current = candidate.deviceId
+          hasSavedWideLensRef.current = true
+          saveWideLensId(candidate.deviceId)
+          if (mountedRef.current) {
+            setActiveBackIndex(candidateIndex)
+            setActiveZoom(0.5)
+          }
+          return
+        } catch {
+          // Try next rear camera if this deviceId (e.g. depth sensor) cannot be opened
+        }
+      }
     } finally {
       if (mountedRef.current) setSwitchingLens(false)
     }
@@ -714,6 +835,24 @@ function BurstCameraDialog({
                 {level === 0.5 ? '0.5' : String(level)}x
               </button>
             ))}
+            {activeZoom === 0.5 && backDevicesCount > 1 && (
+              <button
+                type="button"
+                className="bcm-zoom-btn"
+                style={{
+                  width: 'auto',
+                  paddingInline: '10px',
+                  borderRadius: '999px',
+                  fontSize: '0.75rem',
+                  whiteSpace: 'nowrap',
+                }}
+                aria-label={`تبديل العدسة الخلفية (${activeBackIndex + 1} من ${backDevicesCount})`}
+                disabled={switchingLens || capturing || confirming}
+                onClick={() => void handleCycleWideLens()}
+              >
+                ↻ العدسة {activeBackIndex + 1}/{backDevicesCount}
+              </button>
+            )}
           </div>
         )}
 

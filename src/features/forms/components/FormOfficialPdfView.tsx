@@ -167,6 +167,11 @@ export function FormOfficialPdfView({
 }) {
   const isConsolidated = reportMode === 'final_consolidated'
   const allBatches = batches && batches.length > 0 ? batches : [activeBatch]
+  const batchById = new Map(allBatches.map((b) => [b.id, b]))
+  const photoCountByBatchId = new Map<string, number>()
+  for (const p of allPhotos) {
+    photoCountByBatchId.set(p.batchId, (photoCountByBatchId.get(p.batchId) ?? 0) + 1)
+  }
   const effectiveDensity = normalizePhotoDensity(photoDensity)
   const progress = computeBatchProgress(form, activeBatch)
   const photoPages = blankMode ? [] : chunkArray(allPhotos, effectiveDensity)
@@ -253,7 +258,14 @@ export function FormOfficialPdfView({
                 : isMultiBatchMode
                   ? blankMode
                     ? <span className="pdf-blank-line" aria-hidden="true" />
-                    : `${activeBatch.name}${activeBatch.description ? ` (${activeBatch.description})` : ''}`
+                    : (
+                        <>
+                          {activeBatch.name}
+                          {activeBatch.description?.trim() ? (
+                            <span className="pdf-meta-scope"> — {activeBatch.description.trim()}</span>
+                          ) : null}
+                        </>
+                      )
                   : form.hasStageNumberField
                     ? (blankMode ? <span className="pdf-blank-line pdf-blank-line--sm" aria-hidden="true" /> : (v17.stageNumber?.trim() || '1'))
                     : `${formatNumber(form.portalStage)}. ${form.portalStageName}`}
@@ -329,26 +341,58 @@ export function FormOfficialPdfView({
 
           {isConsolidated && !blankMode && (
             <div className="pdf-meta-cell pdf-meta-cell--full">
-              <span className="pdf-meta-label">ملخص تنفيذ الدفعات</span>
-              <div className="pdf-batches-summary-line">
-                <span>
+              <div className="pdf-batches-summary-head">
+                <span className="pdf-meta-label">ملخص تنفيذ الدفعات</span>
+                <span className="pdf-batches-summary-total">
                   تم التنفيذ على عدد <strong>{formatNumber(allBatches.length)}</strong>{' '}
-                  {allBatches.length === 1 ? 'دفعة' : 'دفعات'}:
-                </span>
-                <span className="pdf-batches-summary-items">
-                  {allBatches.map((b, idx) => (
-                    <span key={b.id} className="pdf-batches-summary-chip">
-                      {b.name || `الدفعة ${formatNumber(idx + 1)}`}
-                      {b.date ? (
-                        <>
-                          {' '}
-                          (<span className="pdf-ltr-token" dir="ltr">{formatSlashDate(b.date)}</span>)
-                        </>
-                      ) : null}
-                    </span>
-                  ))}
+                  {allBatches.length === 1 ? 'دفعة' : 'دفعات'}
                 </span>
               </div>
+              <table className="pdf-batches-summary-table" aria-label="تفاصيل الدفعات المنفذة">
+                <thead>
+                  <tr>
+                    <th className="pdf-bs-col-name">الدفعة</th>
+                    <th className="pdf-bs-col-date">التاريخ</th>
+                    <th className="pdf-bs-col-scope">نطاق / تفاصيل الدفعة</th>
+                    <th className="pdf-bs-col-status">الحالة</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {allBatches.map((b, idx) => {
+                    const bName = b.name?.trim() || `الدفعة ${formatNumber(idx + 1)}`
+                    const bDesc = b.description?.trim() || ''
+                    const bPhotos = photoCountByBatchId.get(b.id) ?? 0
+                    const isDone = b.status === 'completed'
+                    return (
+                      <tr key={b.id}>
+                        <td className="pdf-bs-name">{bName}</td>
+                        <td className="pdf-bs-date">
+                          {b.date ? (
+                            <span className="pdf-ltr-token" dir="ltr">
+                              {formatSlashDate(b.date)}
+                            </span>
+                          ) : (
+                            <span className="pdf-batches-summary-empty">—</span>
+                          )}
+                        </td>
+                        <td className="pdf-bs-scope">
+                          {bDesc || <span className="pdf-batches-summary-empty">—</span>}
+                        </td>
+                        <td className="pdf-bs-status">
+                          <span className={`pdf-bs-pill${isDone ? ' is-done' : ''}`}>
+                            {isDone ? 'مكتملة ✓' : 'جارية'}
+                          </span>
+                          {bPhotos > 0 && (
+                            <span className="pdf-bs-photos">
+                              {formatNumber(bPhotos)} {bPhotos === 1 ? 'صورة' : 'صور'}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
         </section>
@@ -547,9 +591,15 @@ export function FormOfficialPdfView({
                   <div className="pdf-photo-frame">
                     <span className="pdf-photo-badge-num">{photo.codeLabel}</span>
                     <span className="pdf-photo-badge-item">{photo.itemBadge}</span>
-                    {isConsolidated && photo.batchLabel && (
-                      <span className="pdf-photo-badge-batch">{photo.batchLabel}</span>
-                    )}
+                    {isConsolidated && photo.batchLabel && (() => {
+                      const bDesc = batchById.get(photo.batchId)?.description?.trim()
+                      const badgeText = bDesc ? `${photo.batchLabel} — ${bDesc}` : photo.batchLabel
+                      return (
+                        <span className="pdf-photo-badge-batch" title={badgeText}>
+                          {badgeText}
+                        </span>
+                      )
+                    })()}
                     <img
                       src={photo.imageUrl}
                       alt={`${photo.codeLabel} — ${photo.caption}`}

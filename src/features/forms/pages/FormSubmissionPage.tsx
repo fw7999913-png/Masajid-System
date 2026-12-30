@@ -1420,6 +1420,27 @@ export function FormSubmissionPage({
               </button>
             )}
           </div>
+
+          <label className="fe-batch-scope-row">
+            <span className="fe-batch-scope-label">
+              نطاق / تفاصيل {activeBatch.name}:
+            </span>
+            <input
+              type="text"
+              className="fe-batch-scope-input"
+              maxLength={160}
+              placeholder="نطاق / تفاصيل الدفعة (مثال: الأعمدة الشمالية، الميدة الشرقية...)"
+              value={activeBatch.description ?? ''}
+              disabled={!canEdit}
+              onChange={(e) => {
+                const nextDesc = e.target.value
+                mutateActiveBatch((b) => ({
+                  ...b,
+                  description: nextDesc || undefined,
+                }))
+              }}
+            />
+          </label>
         </section>
       )}
 
@@ -2102,12 +2123,18 @@ export function FormSubmissionPage({
                 const selectedInGroup = groupKeys.filter((k) => draftFinalPhotoKeys.has(k)).length
                 const allInGroupSelected =
                   groupKeys.length > 0 && selectedInGroup === groupKeys.length
+                const batchDesc = batches
+                  .find((b) => b.id === group.batchId)
+                  ?.description?.trim()
                 return (
                   <section key={group.batchId} className="fe-final-picker-group">
                     <div className="fe-final-picker-group-head">
                       <div>
                         <strong>
                           {group.batchName}
+                          {batchDesc ? (
+                            <span className="fe-final-picker-desc"> — {batchDesc}</span>
+                          ) : null}
                           {group.batchDate ? (
                             <span className="fe-final-picker-date" dir="ltr">
                               {' '}

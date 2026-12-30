@@ -1999,34 +1999,108 @@
   grid-column: 1 / -1;
 }
 
-.pdf-batches-summary-line {
+.pdf-meta-scope {
+  font-weight: 600;
+  color: #334155;
+}
+
+.pdf-batches-summary-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 10px;
-  font-size: 0.78rem;
-  color: #334155;
-  line-height: 1.5;
+  justify-content: space-between;
+  gap: 6px;
+  margin-block-end: 4px;
 }
 
-.pdf-batches-summary-items {
-  display: inline-flex;
+.pdf-batches-summary-total {
+  font-size: 0.74rem;
+  color: #084c3a;
+  font-weight: 600;
+}
+
+.pdf-batches-summary-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 0.73rem;
+  border: 1px solid #cbd5e1;
+}
+
+.pdf-batches-summary-table th {
+  background: #f0fdf9;
+  color: #084c3a;
+  font-weight: 700;
+  padding: 4px 7px;
+  border: 1px solid #cbd5e1;
+  text-align: start;
+}
+
+.pdf-batches-summary-table td {
+  padding: 4px 7px;
+  border: 1px solid #e2e8f0;
+  color: #0f172a;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.pdf-bs-col-name {
+  width: 18%;
+}
+
+.pdf-bs-col-date {
+  width: 17%;
+}
+
+.pdf-bs-col-scope {
+  width: 45%;
+}
+
+.pdf-bs-col-status {
+  width: 20%;
+}
+
+.pdf-bs-name {
+  font-weight: 700;
+  color: #084c3a;
+}
+
+.pdf-bs-date {
+  white-space: nowrap;
+}
+
+.pdf-bs-status {
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
 }
 
-.pdf-batches-summary-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 1px 8px;
+.pdf-bs-pill {
+  display: inline-block;
+  padding: 1px 6px;
   border-radius: 999px;
-  background: #f0fdf9;
-  border: 1px solid #a7f3d0;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 0.67rem;
+  font-weight: 700;
+}
+
+.pdf-bs-pill.is-done {
+  background: #ecfdf5;
   color: #065f46;
-  font-size: 0.73rem;
+}
+
+.pdf-bs-photos {
+  font-size: 0.67rem;
+  color: #64748b;
   font-weight: 600;
+}
+
+.pdf-batches-summary-empty {
+  color: #94a3b8;
+  font-weight: 400;
 }
 
 .pdf-notice-bar {
@@ -2587,6 +2661,7 @@
   position: absolute;
   bottom: 6px;
   inset-inline-start: 6px;
+  max-width: calc(100% - 12px);
   padding: 1px 7px;
   border-radius: 5px;
   background: rgba(8, 76, 58, 0.92);
@@ -2594,6 +2669,9 @@
   border: 1px solid rgba(255, 255, 255, 0.35);
   font-size: 0.68rem;
   font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .pdf-photo-caption {
@@ -3385,10 +3463,50 @@
   color: #0f172a;
 }
 
+.fe-final-picker-desc {
+  font-weight: 600;
+  color: #084c3a;
+}
+
 .fe-final-picker-date {
   font-weight: 600;
   color: #64748b;
   font-size: 0.8rem;
+}
+
+.fe-batch-scope-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding-block-start: 10px;
+  border-block-start: 1px dashed #e2e8f0;
+}
+
+.fe-batch-scope-label {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #084c3a;
+  white-space: nowrap;
+}
+
+.fe-batch-scope-input {
+  flex: 1 1 260px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 0.86rem;
+  font-family: inherit;
+}
+
+.fe-batch-scope-input:focus-visible {
+  outline: 2px solid #084c3a;
+  border-color: #084c3a;
+  background: #ffffff;
 }
 
 .fe-final-picker-group-meta {
@@ -3603,6 +3721,20 @@
     grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
     gap: 6px 8px !important;
     padding: 8px 10px !important;
+  }
+
+  .pdf-batches-summary-table {
+    font-size: 0.68rem !important;
+  }
+
+  .pdf-batches-summary-table th,
+  .pdf-batches-summary-table td {
+    padding: 3px 6px !important;
+  }
+
+  .pdf-batches-summary-table tr {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
 
   .pdf-signatures-grid {

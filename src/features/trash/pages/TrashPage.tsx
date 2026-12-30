@@ -304,26 +304,34 @@ export function TrashPage({
                 </div>
 
                 <div className="trash-item-actions">
-                  <button
-                    type="button"
-                    className="trash-restore-btn"
-                    disabled={isBusy}
-                    onClick={() => handleRestoreClick(item)}
-                  >
-                    {isBusy ? 'جارٍ الاستعادة…' : '↺ استعادة'}
-                  </button>
-                  {canPurge && (
-                    <button
-                      type="button"
-                      className="trash-purge-btn"
-                      disabled={isBusy}
-                      onClick={() => {
-                        setPurgeError('')
-                        setPurgeTarget(item)
-                      }}
-                    >
-                      🗑 حذف نهائي
-                    </button>
+                  {(!connected || canPurge) ? (
+                    <>
+                      <button
+                        type="button"
+                        className="trash-restore-btn"
+                        disabled={isBusy}
+                        onClick={() => handleRestoreClick(item)}
+                      >
+                        {isBusy ? 'جارٍ الاستعادة…' : '↺ استعادة'}
+                      </button>
+                      {canPurge && (
+                        <button
+                          type="button"
+                          className="trash-purge-btn"
+                          disabled={isBusy}
+                          onClick={() => {
+                            setPurgeError('')
+                            setPurgeTarget(item)
+                          }}
+                        >
+                          🗑 حذف نهائي
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <span className="muted-line" style={{ fontSize: '0.85rem' }}>
+                      الاستعادة متاحة لمدير القسم أو مدير النظام
+                    </span>
                   )}
                 </div>
               </article>

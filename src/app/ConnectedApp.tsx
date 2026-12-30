@@ -35,6 +35,8 @@ import { NotFoundPage } from '../shared/components/NotFoundPage'
 import { api, ApiError, errorMessage } from '../shared/lib/api'
 import { setActiveCustomLabelsUserId } from '../shared/lib/customLabels'
 import {
+  canAccessTrash,
+  canManageProjectsDept,
   hasVisibleModule,
   isExternalAccountUser,
   resolveDefaultLandingPath,
@@ -703,13 +705,13 @@ function ConnectedWorkspace({
         <Route
           path="/trash"
           element={
-            canAccessProjects ? (
+            canAccessTrash(user) ? (
               <>
                 <ContentTopBar breadcrumbs={[{ label: 'المشاريع', to: '/' }, { label: 'سلة المحذوفات' }]} />
-                <TrashPage connected isAdmin={user.isAdmin} onProjectsChanged={bumpProjects} />
+                <TrashPage connected isAdmin={canManageProjectsDept(user)} onProjectsChanged={bumpProjects} />
               </>
             ) : (
-              <ModuleDeniedPanel user={user} sectionLabel="قسم المشاريع" />
+              <ModuleDeniedPanel user={user} sectionLabel="سلة المحذوفات" />
             )
           }
         />

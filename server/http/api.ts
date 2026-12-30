@@ -7,7 +7,7 @@ import { AdminService } from '../services/admin.ts'
 import { ProjectService } from '../services/projects.ts'
 import { FieldService } from '../services/field.ts'
 import { QuantitiesService } from '../services/quantities.ts'
-import { FormsService } from '../services/forms.ts'
+import { FormConflictError, FormsService } from '../services/forms.ts'
 import { DefectsService } from '../services/defects.ts'
 import { SignaturesService } from '../services/signatures.ts'
 import { ArchiveService } from '../services/archive/archiveService.ts'
@@ -346,6 +346,11 @@ export function createApi(
         }
       }
 
+      const visitRafidMatch = reqPath.match(/^\/api\/projects\/([^/]+)\/visits\/([^/]+)\/rafid$/)
+      if (visitRafidMatch?.[1] && visitRafidMatch[2] && method === 'POST') {
+        return send(200, await field.setVisitRafidStatus(actor, visitRafidMatch[1], visitRafidMatch[2], await body(req)))
+      }
+
       const obsProjectId = reqPath.match(/^\/api\/projects\/([^/]+)\/observations$/)?.[1]
       if (obsProjectId && method === 'GET') return send(200, await field.listObservations(actor, obsProjectId))
       if (obsProjectId && method === 'POST') {
@@ -495,6 +500,34 @@ export function createApi(
         return send(204)
       }
 
+      const formSubUnlockMatch = reqPath.match(/^\/api\/projects\/([^/]+)\/forms\/submissions\/([^/]+)\/unlock$/)
+      if (formSubUnlockMatch?.[1] && formSubUnlockMatch[2] && method === 'POST') {
+        await body(req)
+        return send(200, await forms.unlockSubmission(actor, formSubUnlockMatch[1], formSubUnlockMatch[2]))
+      }
+
+      const formSubReleaseMatch = reqPath.match(/^\/api\/projects\/([^/]+)\/forms\/submissions\/([^/]+)\/release$/)
+      if (formSubReleaseMatch?.[1] && formSubReleaseMatch[2] && method === 'POST') {
+        await body(req)
+        return send(200, await forms.releaseSubmissionOwnership(actor, formSubReleaseMatch[1], formSubReleaseMatch[2]))
+      }
+
+      const formSubTransferMatch = reqPath.match(/^\/api\/projects\/([^/]+)\/forms\/submissions\/([^/]+)\/transfer$/)
+      if (formSubTransferMatch?.[1] && formSubTransferMatch[2] && method === 'POST') {
+        return send(
+          200,
+          await forms.transferSubmissionOwnership(actor, formSubTransferMatch[1], formSubTransferMatch[2], await body(req)),
+        )
+      }
+
+      const formSubRafidMatch = reqPath.match(/^\/api\/projects\/([^/]+)\/forms\/submissions\/([^/]+)\/rafid$/)
+      if (formSubRafidMatch?.[1] && formSubRafidMatch[2] && method === 'POST') {
+        return send(
+          200,
+          await forms.setSubmissionRafidTransferred(actor, formSubRafidMatch[1], formSubRafidMatch[2], await body(req)),
+        )
+      }
+
       // Phase 7: Official PDF & Excel Reports (RLS-enforced read-only exports).
       const reportFormMatch = reqPath.match(/^\/api\/projects\/([^/]+)\/reports\/forms\/([^/]+)$/)
       if (reportFormMatch?.[1] && reportFormMatch[2] && method === 'GET') {
@@ -626,7 +659,10 @@ export function createApi(
         return send(200, await archive.getSyncManifest(actor, { scope: scopeParam, projectId: projectIdParam }))
       }
 
-      // Unified Soft Delete & Trash Bin (accessible to all active authenticated users)
+      // Unified Soft Delete & Trash Bin (blocked for viewer; restore & purge restricted to dept_manager / system_admin)
+      if (reqPath === '/api/trash' || reqPath.startsWith('/api/trash/')) {
+        requireModuleAccess(user, 'projects', 'supervisor')
+      }
       if (reqPath === '/api/trash' && method === 'GET') {
         return send(200, await trash.listTrash(actor))
       }
@@ -634,13 +670,16 @@ export function createApi(
         return send(200, await trash.softDelete(actor, await body(req)))
       }
       if (reqPath === '/api/trash/restore' && method === 'POST') {
+        requireModuleAccess(user, 'projects', 'dept_manager')
         return send(200, await trash.restore(actor, await body(req)))
       }
-      // Permanent deletion is administrator-only (re-checked inside PostgreSQL).
+      // Permanent deletion is dept_manager / system_admin only (re-checked inside PostgreSQL).
       if (reqPath === '/api/trash/purge' && method === 'POST') {
+        requireModuleAccess(user, 'projects', 'dept_manager')
         return send(200, await trash.purgeEntity(actor, await body(req)))
       }
       if (reqPath === '/api/trash/purge-all' && method === 'POST') {
+        requireModuleAccess(user, 'projects', 'dept_manager')
         return send(200, await trash.purgeAll(actor))
       }
 
@@ -860,7 +899,7 @@ export function createApi(
 
       throw new HttpError(404, 'المورد غير موجود.')
     } catch (error) {
-      if (error instanceof TrashConflictError) {
+      if (error instanceof TrashConflictError || error instanceof FormConflictError) {
         return send(409, { message: error.message, code: error.code })
       }
       if (error instanceof ForbiddenError && error.message && error.message !== 'Forbidden') {

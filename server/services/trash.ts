@@ -49,6 +49,21 @@ function parseEntityType(raw: unknown): TrashEntityType {
 
 function mapPgTrashError(err: unknown): never {
   const msg = err && typeof err === 'object' && 'message' in err ? String(err.message) : ''
+  if (msg.includes('VIEWER_FORBIDDEN')) {
+    throw new ForbiddenError('مستوى «مطّلع» لا يملك صلاحية الحذف أو الاستعادة في سلة المحذوفات.')
+  }
+  if (msg.includes('DEPT_MANAGER_REQUIRED')) {
+    throw new ForbiddenError('الاستعادة والحذف النهائي مخصصان لمدير القسم أو مدير النظام فقط.')
+  }
+  if (msg.includes('FORM_LOCKED')) {
+    throw new ForbiddenError('لا يمكن حذف استمارة معتمدة ومقفولة إلا بعد فك القفل من مدير القسم.')
+  }
+  if (msg.includes('FORM_OWNED_BY_OTHER')) {
+    throw new ForbiddenError('لا يمكن حذف استمارة مستلَمة بواسطة مشرف آخر إلا لمدير القسم أو مدير النظام.')
+  }
+  if (msg.includes('OWNERSHIP_REQUIRED')) {
+    throw new ForbiddenError('يمكنك حذف السجلات التي أنشأتها فقط؛ حذف سجلات الآخرين مخصص لمدير القسم أو مدير النظام.')
+  }
   if (msg.includes('ADMIN_REQUIRED')) {
     throw new ForbiddenError('هذه العملية متاحة لمدير النظام فقط.')
   }

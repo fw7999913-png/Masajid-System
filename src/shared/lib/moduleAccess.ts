@@ -74,3 +74,14 @@ export function resolveDefaultLandingPath(user: Person | null | undefined): stri
   if (preferred && visible.includes(preferred)) return moduleHomePath(preferred)
   return moduleHomePath(visible[0]!)
 }
+
+export function canAccessTrash(user: Person | null | undefined): boolean {
+  if (!user || isExternalAccountUser(user)) return false
+  const level = getUserModuleAccess(user).projects
+  return level === 'supervisor' || level === 'dept_manager'
+}
+
+export function canManageProjectsDept(user: Person | null | undefined): boolean {
+  if (!user || isExternalAccountUser(user)) return false
+  return Boolean(user.isAdmin) || getUserModuleAccess(user).projects === 'dept_manager'
+}

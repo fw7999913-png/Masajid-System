@@ -18,6 +18,7 @@ import {
 } from '../features/projects/data/projectProgressStore'
 import { Icon } from '../shared/components/Icon'
 import { formatNumber } from '../shared/lib/formatNumber'
+import { canAccessTrash } from '../shared/lib/moduleAccess'
 import { useNavigationGuard } from '../shared/lib/unsavedGuard'
 
 function extractActiveProjectId(pathname: string): string | null {
@@ -414,16 +415,19 @@ export function Sidebar({
                 )}
               </div>
 
+              {(canAccessTrash(user) || user.isAdmin) && (
               <div className="sidebar-group sidebar-group--divider">
-                <Link
-                  className={`sidebar-link${pathname === '/trash' ? ' is-active' : ''}`}
-                  to="/trash"
-                  aria-current={pathname === '/trash' ? 'page' : undefined}
-                  title="سلة المحذوفات"
-                >
-                  <Icon name="archive" />
-                  {!collapsed && <span className="sidebar-link-label">سلة المحذوفات</span>}
-                </Link>
+                {canAccessTrash(user) && (
+                  <Link
+                    className={`sidebar-link${pathname === '/trash' ? ' is-active' : ''}`}
+                    to="/trash"
+                    aria-current={pathname === '/trash' ? 'page' : undefined}
+                    title="سلة المحذوفات"
+                  >
+                    <Icon name="archive" />
+                    {!collapsed && <span className="sidebar-link-label">سلة المحذوفات</span>}
+                  </Link>
+                )}
                 {user.isAdmin && (
                   <Link
                     className={`sidebar-link${pathname.startsWith('/admin') ? ' is-active' : ''}`}
@@ -436,6 +440,7 @@ export function Sidebar({
                   </Link>
                 )}
               </div>
+              )}
             </>
           ) : (
             /* Association Level Navigation */

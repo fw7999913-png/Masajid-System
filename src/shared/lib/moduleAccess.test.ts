@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Person } from '../../../shared/projects'
 import {
+  canAccessTrash,
+  canManageProjectsDept,
   getVisibleModules,
   isExternalAccountUser,
   resolveDefaultLandingPath,
@@ -48,6 +50,33 @@ describe('moduleAccess helpers', () => {
     expect(isExternalAccountUser(contractor)).toBe(true)
     expect(getVisibleModules(contractor)).toEqual([])
     expect(resolveDefaultLandingPath(contractor)).toBe('/portal')
+  })
+
+  it('restricts trash visibility from viewer and restricts trash restore/purge management to dept_manager/admin', () => {
+    const viewer: Person = {
+      id: 'u-v',
+      name: 'موظف رافد',
+      accountType: 'internal',
+      moduleAccess: { projects: 'viewer', inventory: 'hidden', management: 'hidden' },
+    }
+    const sup: Person = {
+      id: 'u-s',
+      name: 'مشرف',
+      accountType: 'internal',
+      moduleAccess: { projects: 'supervisor', inventory: 'hidden', management: 'hidden' },
+    }
+    const mgr: Person = {
+      id: 'u-m',
+      name: 'مدير قسم',
+      accountType: 'internal',
+      moduleAccess: { projects: 'dept_manager', inventory: 'hidden', management: 'hidden' },
+    }
+    expect(canAccessTrash(viewer)).toBe(false)
+    expect(canManageProjectsDept(viewer)).toBe(false)
+    expect(canAccessTrash(sup)).toBe(true)
+    expect(canManageProjectsDept(sup)).toBe(false)
+    expect(canAccessTrash(mgr)).toBe(true)
+    expect(canManageProjectsDept(mgr)).toBe(true)
   })
 })
 

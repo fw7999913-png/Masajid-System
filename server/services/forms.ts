@@ -39,6 +39,14 @@ import { withActor, type TrustedSession } from '../data/session.ts'
 import { ForbiddenError, requirePermission } from '../domain/authorization.ts'
 import { NotFoundError } from '../domain/errors.ts'
 
+export class FormConflictError extends Error {
+  readonly code: 'FORM_OWNED_BY_OTHER' | 'FORM_LOCKED'
+  constructor(code: 'FORM_OWNED_BY_OTHER' | 'FORM_LOCKED', message: string) {
+    super(message)
+    this.code = code
+  }
+}
+
 const validFieldTypes: readonly FormFieldType[] = ['status', 'text', 'textarea', 'number', 'boolean', 'select', 'date']
 const validStatuses: readonly FormSubmissionStatus[] = ['draft', 'completed']
 const validInspectionStatuses = new Set(['unchecked', 'done', 'needs_fix', 'not_applicable'])
@@ -660,7 +668,19 @@ async function selectSingleSubmission(db: PoolClient, projectId: string, submiss
     createdByName: string
     createdAt: Date | string
     updatedAt: Date | string
+    ownerUserId: string | null
+    ownerName: string
+    claimedAt: Date | string | null
+    isLocked: boolean
+    approvedBy: string | null
+    approvedByName: string
+    approvedAt: Date | string | null
+    rafidTransferredAt: Date | string | null
+    rafidTransferredBy: string | null
+    rafidTransferredByName: string
     canEdit: boolean
+    isDeptManager: boolean
+    isOwner: boolean
   }>(
     `SELECT s.id, s.project_id AS "projectId", s.template_id AS "templateId", s.template_code AS "templateCode",
       t.title AS "templateTitle", t.category_code AS "categoryCode", t.category_label AS "categoryLabel",
@@ -669,7 +689,13 @@ async function selectSingleSubmission(db: PoolClient, projectId: string, submiss
       s.stage_start_date AS "stageStartDate", s.stage_end_date AS "stageEndDate", s.status,
       s.payload, s.general_notes AS "generalNotes", s.created_by AS "createdBy",
       s.created_by_name AS "createdByName", s.created_at AS "createdAt", s.updated_at AS "updatedAt",
-      internal.edits_form_submission(s.id) AS "canEdit"
+      s.owner_user_id AS "ownerUserId", s.owner_name AS "ownerName", s.claimed_at AS "claimedAt",
+      s.is_locked AS "isLocked", s.approved_by AS "approvedBy", s.approved_by_name AS "approvedByName",
+      s.approved_at AS "approvedAt", s.rafid_transferred_at AS "rafidTransferredAt",
+      s.rafid_transferred_by AS "rafidTransferredBy", s.rafid_transferred_by_name AS "rafidTransferredByName",
+      internal.edits_form_submission(s.id) AS "canEdit",
+      internal.is_projects_dept_manager() AS "isDeptManager",
+      (s.owner_user_id IS NOT NULL AND s.owner_user_id = internal.actor()) AS "isOwner"
      FROM app.engineering_form_submissions s
      JOIN app.engineering_form_templates t ON t.id = s.template_id
      JOIN app.engineering_form_template_versions v ON v.id = s.template_version_id
@@ -680,6 +706,10 @@ async function selectSingleSubmission(db: PoolClient, projectId: string, submiss
   if (!row) return undefined
   const attachments = await selectSubmissionAttachments(db, projectId, submissionId)
   const v17 = getV17FormByCode(row.templateCode)
+  const canManageOwnership = row.isDeptManager === true
+  const canReleaseOwnership =
+    Boolean(row.ownerUserId) && (canManageOwnership || (row.isOwner === true && !row.isLocked))
+  const canDelete = !row.isLocked && (canManageOwnership || row.isOwner === true)
   return {
     id: row.id,
     projectId: row.projectId,
@@ -703,7 +733,20 @@ async function selectSingleSubmission(db: PoolClient, projectId: string, submiss
     createdByName: row.createdByName,
     createdAt: toIso(row.createdAt),
     updatedAt: toIso(row.updatedAt),
+    ownerUserId: row.ownerUserId,
+    ownerName: row.ownerName || '',
+    claimedAt: row.claimedAt ? toIso(row.claimedAt) : null,
+    isLocked: row.isLocked === true,
+    approvedBy: row.approvedBy,
+    approvedByName: row.approvedByName || '',
+    approvedAt: row.approvedAt ? toIso(row.approvedAt) : null,
+    rafidTransferredAt: row.rafidTransferredAt ? toIso(row.rafidTransferredAt) : null,
+    rafidTransferredBy: row.rafidTransferredBy,
+    rafidTransferredByName: row.rafidTransferredByName || '',
     canEdit: row.canEdit,
+    canManageOwnership,
+    canReleaseOwnership,
+    canDelete,
     attachments,
   }
 }
@@ -815,6 +858,14 @@ export class FormsService {
         createdByName: string
         createdAt: Date | string
         updatedAt: Date | string
+        ownerUserId: string | null
+        ownerName: string
+        claimedAt: Date | string | null
+        isLocked: boolean
+        approvedByName: string
+        approvedAt: Date | string | null
+        rafidTransferredAt: Date | string | null
+        rafidTransferredByName: string
         attachmentCount: string | number
         canEdit: boolean
       }>(
@@ -822,6 +873,9 @@ export class FormsService {
           s.template_version AS "templateVersion", s.title, s.stage_name AS "stageName", s.status,
           s.visit_id AS "visitId", s.payload, s.created_by_name AS "createdByName",
           s.created_at AS "createdAt", s.updated_at AS "updatedAt",
+          s.owner_user_id AS "ownerUserId", s.owner_name AS "ownerName", s.claimed_at AS "claimedAt",
+          s.is_locked AS "isLocked", s.approved_by_name AS "approvedByName", s.approved_at AS "approvedAt",
+          s.rafid_transferred_at AS "rafidTransferredAt", s.rafid_transferred_by_name AS "rafidTransferredByName",
           COALESCE(att.cnt, 0) AS "attachmentCount",
           internal.edits_form_submission(s.id) AS "canEdit"
          FROM app.engineering_form_submissions s
@@ -859,6 +913,14 @@ export class FormsService {
             createdByName: r.createdByName,
             createdAt: toIso(r.createdAt),
             updatedAt: toIso(r.updatedAt),
+            ownerUserId: r.ownerUserId,
+            ownerName: r.ownerName || '',
+            claimedAt: r.claimedAt ? toIso(r.claimedAt) : null,
+            isLocked: r.isLocked === true,
+            approvedByName: r.approvedByName || '',
+            approvedAt: r.approvedAt ? toIso(r.approvedAt) : null,
+            rafidTransferredAt: r.rafidTransferredAt ? toIso(r.rafidTransferredAt) : null,
+            rafidTransferredByName: r.rafidTransferredByName || '',
             attachmentCount: Number(r.attachmentCount),
             canEdit: r.canEdit,
             completedItemsCount: progress.completedItems,
@@ -1215,14 +1277,23 @@ export class FormsService {
       }
 
       const cleanPayload = validatePayload(data.payload, tmpl.schemaSnapshot)
+      const actorRow = await db.query<{ name: string }>('SELECT display_name AS name FROM app.users WHERE id = internal.actor()')
+      const actorName = actorRow.rows[0]?.name ?? ''
+      const lockOnCreate = status === 'completed'
 
       const inserted = await db.query<{ id: string }>(
         `INSERT INTO app.engineering_form_submissions(
           project_id, template_id, template_code, template_version_id, template_version,
           visit_id, title, stage_name, stage_start_date, stage_end_date,
-          status, payload, general_notes, client_request_id
+          status, payload, general_notes, client_request_id,
+          owner_user_id, owner_name, claimed_at,
+          is_locked, approved_by, approved_by_name, approved_at
          )
-         VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14)
+         VALUES(
+          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14,
+          internal.actor(), $15, clock_timestamp(),
+          $16, CASE WHEN $16 THEN internal.actor() ELSE NULL END, CASE WHEN $16 THEN $15 ELSE '' END, CASE WHEN $16 THEN clock_timestamp() ELSE NULL END
+         )
          RETURNING id`,
         [
           pid,
@@ -1239,6 +1310,8 @@ export class FormsService {
           JSON.stringify(cleanPayload),
           generalNotes,
           clientRequestId,
+          actorName,
+          lockOnCreate,
         ],
       )
       const submission = (await selectSingleSubmission(db, pid, inserted.rows[0]!.id))!
@@ -1303,16 +1376,43 @@ export class FormsService {
       const check = await db.query<{
         exists: boolean
         allowed: boolean
+        isLocked: boolean
+        ownerUserId: string | null
+        ownerName: string
+        isDeptManager: boolean
+        actorName: string
         schemaSnapshot: FormSchemaSnapshot
       }>(
-        `SELECT true AS exists, internal.edits_form_submission(s.id) AS allowed, v.schema_snapshot AS "schemaSnapshot"
+        `SELECT true AS exists,
+                internal.edits_form_submission(s.id) AS allowed,
+                s.is_locked AS "isLocked",
+                s.owner_user_id AS "ownerUserId",
+                s.owner_name AS "ownerName",
+                internal.is_projects_dept_manager() AS "isDeptManager",
+                COALESCE((SELECT display_name FROM app.users WHERE id = internal.actor()), '') AS "actorName",
+                v.schema_snapshot AS "schemaSnapshot"
          FROM app.engineering_form_submissions s
          JOIN app.engineering_form_template_versions v ON v.id = s.template_version_id
          WHERE s.project_id=$1 AND s.id=$2 AND s.archived_at IS NULL`,
         [pid, sid],
       )
-      if (!check.rows[0]) throw new NotFoundError('Form submission not found')
-      requirePermission(check.rows[0].allowed === true)
+      const row = check.rows[0]
+      if (!row) throw new NotFoundError('Form submission not found')
+
+      if (row.isLocked) {
+        throw new FormConflictError(
+          'FORM_LOCKED',
+          'هذه الاستمارة معتمدة ومقفولة ولا يمكن تعديلها إلا بعد فك القفل من مدير القسم.',
+        )
+      }
+      if (row.ownerUserId && row.ownerUserId !== session.userId && !row.isDeptManager) {
+        const who = row.ownerName || 'مشرف آخر'
+        throw new FormConflictError(
+          'FORM_OWNED_BY_OTHER',
+          `هذه الاستمارة مستلَمة حاليًا بواسطة ${who}. لا يمكن تعديلها إلا بعد إتاحتها أو تحويل ملكيتها.`,
+        )
+      }
+      requirePermission(row.allowed === true)
 
       if (hasVisit && visitId) {
         const vCheck = await db.query('SELECT 1 FROM app.visits WHERE project_id=$1 AND id=$2', [pid, visitId])
@@ -1330,18 +1430,168 @@ export class FormsService {
       if (stageName !== undefined) add('stage_name', stageName)
       if (hasStart) add('stage_start_date', stageStartDate ?? null)
       if (hasEnd) add('stage_end_date', stageEndDate ?? null)
-      if (status !== undefined) add('status', status)
+      if (status !== undefined) {
+        add('status', status)
+        if (status === 'completed') {
+          sets.push('is_locked=true')
+          sets.push('approved_by=internal.actor()')
+          add('approved_by_name', row.actorName)
+          sets.push('approved_at=clock_timestamp()')
+        }
+      }
       if (data.payload !== undefined) {
-        const cleanPayload = validatePayload(data.payload, check.rows[0].schemaSnapshot)
+        const cleanPayload = validatePayload(data.payload, row.schemaSnapshot)
         add('payload', JSON.stringify(cleanPayload), '::jsonb')
       }
       if (generalNotes !== undefined) add('general_notes', generalNotes)
 
-      const updated = await db.query(
-        `UPDATE app.engineering_form_submissions SET ${sets.join(', ')} WHERE project_id=$1 AND id=$2 AND archived_at IS NULL`,
-        params,
-      )
-      if (updated.rowCount !== 1) throw new NotFoundError('Form submission not found')
+      if (row.ownerUserId === null) {
+        // Atomic conditional claim on first actual edit save: WHERE owner_user_id IS NULL
+        sets.push('owner_user_id=internal.actor()')
+        add('owner_name', row.actorName)
+        sets.push('claimed_at=clock_timestamp()')
+        const claimed = await db.query(
+          `UPDATE app.engineering_form_submissions
+           SET ${sets.join(', ')}
+           WHERE project_id=$1 AND id=$2 AND archived_at IS NULL AND is_locked = false AND owner_user_id IS NULL`,
+          params,
+        )
+        if (claimed.rowCount !== 1) {
+          const latest = await db.query<{ ownerName: string; isLocked: boolean }>(
+            'SELECT owner_name AS "ownerName", is_locked AS "isLocked" FROM app.engineering_form_submissions WHERE project_id=$1 AND id=$2 AND archived_at IS NULL',
+            [pid, sid],
+          )
+          if (!latest.rows[0]) throw new NotFoundError('Form submission not found')
+          if (latest.rows[0].isLocked) {
+            throw new FormConflictError(
+              'FORM_LOCKED',
+              'هذه الاستمارة معتمدة ومقفولة ولا يمكن تعديلها إلا بعد فك القفل من مدير القسم.',
+            )
+          }
+          const who = latest.rows[0].ownerName || 'مشرف آخر'
+          throw new FormConflictError(
+            'FORM_OWNED_BY_OTHER',
+            `تعذّر الحفظ لأن الاستمارة استُلمت قبل لحظات بواسطة ${who}.`,
+          )
+        }
+      } else {
+        const updated = await db.query(
+          `UPDATE app.engineering_form_submissions
+           SET ${sets.join(', ')}
+           WHERE project_id=$1 AND id=$2 AND archived_at IS NULL AND is_locked = false`,
+          params,
+        )
+        if (updated.rowCount !== 1) throw new NotFoundError('Form submission not found')
+      }
+
+      return (await selectSingleSubmission(db, pid, sid))!
+    })
+  }
+
+  async unlockSubmission(
+    session: TrustedSession,
+    projectId: string,
+    submissionId: string,
+  ): Promise<FormSubmissionRecord> {
+    const pid = uuid(projectId, 'projectId')
+    const sid = uuid(submissionId, 'submissionId')
+    return withActor(this.pool, session, async (db) => {
+      try {
+        const res = await db.query<{ ok: boolean }>(
+          'SELECT app.unlock_form_submission($1, $2) AS ok',
+          [pid, sid],
+        )
+        if (!res.rows[0]?.ok) throw new NotFoundError('Form submission not found')
+      } catch (err) {
+        const msg = err && typeof err === 'object' && 'message' in err ? String(err.message) : ''
+        if (msg.includes('DEPT_MANAGER_REQUIRED')) {
+          throw new ForbiddenError('فك قفل الاستمارة مخصص لمدير القسم أو مدير النظام فقط.')
+        }
+        throw err
+      }
+      return (await selectSingleSubmission(db, pid, sid))!
+    })
+  }
+
+  async releaseSubmissionOwnership(
+    session: TrustedSession,
+    projectId: string,
+    submissionId: string,
+  ): Promise<FormSubmissionRecord> {
+    const pid = uuid(projectId, 'projectId')
+    const sid = uuid(submissionId, 'submissionId')
+    return withActor(this.pool, session, async (db) => {
+      try {
+        const res = await db.query<{ ok: boolean }>(
+          'SELECT app.release_form_submission($1, $2) AS ok',
+          [pid, sid],
+        )
+        if (!res.rows[0]?.ok) throw new NotFoundError('Form submission not found')
+      } catch (err) {
+        const msg = err && typeof err === 'object' && 'message' in err ? String(err.message) : ''
+        if (msg.includes('FORM_LOCKED')) {
+          throw new FormConflictError('FORM_LOCKED', 'لا يمكن إتاحة استمارة معتمدة ومقفولة إلا بعد فك القفل من مدير القسم.')
+        }
+        if (msg.includes('FORM_OWNED_BY_OTHER')) {
+          throw new ForbiddenError('إتاحة الاستمارة متاحة لصاحبها فقط أو لمدير القسم / مدير النظام.')
+        }
+        throw err
+      }
+      return (await selectSingleSubmission(db, pid, sid))!
+    })
+  }
+
+  async transferSubmissionOwnership(
+    session: TrustedSession,
+    projectId: string,
+    submissionId: string,
+    input: unknown,
+  ): Promise<FormSubmissionRecord> {
+    const pid = uuid(projectId, 'projectId')
+    const sid = uuid(submissionId, 'submissionId')
+    const obj = inputObject(input, ['newOwnerId'])
+    const newOwnerId = uuid(obj.newOwnerId, 'newOwnerId')
+    return withActor(this.pool, session, async (db) => {
+      try {
+        const res = await db.query<{ ok: boolean }>(
+          'SELECT app.transfer_form_submission($1, $2, $3) AS ok',
+          [pid, sid, newOwnerId],
+        )
+        if (!res.rows[0]?.ok) throw new NotFoundError('Form submission not found')
+      } catch (err) {
+        const msg = err && typeof err === 'object' && 'message' in err ? String(err.message) : ''
+        if (msg.includes('DEPT_MANAGER_REQUIRED')) {
+          throw new ForbiddenError('تحويل ملكية الاستمارة مخصص لمدير القسم أو مدير النظام فقط.')
+        }
+        throw err
+      }
+      return (await selectSingleSubmission(db, pid, sid))!
+    })
+  }
+
+  async setSubmissionRafidTransferred(
+    session: TrustedSession,
+    projectId: string,
+    submissionId: string,
+    input: unknown,
+  ): Promise<FormSubmissionRecord> {
+    const pid = uuid(projectId, 'projectId')
+    const sid = uuid(submissionId, 'submissionId')
+    const obj = inputObject(input, ['transferred'])
+    if (typeof obj.transferred !== 'boolean') {
+      throw new ValidationError('transferred: expected boolean')
+    }
+    return withActor(this.pool, session, async (db) => {
+      try {
+        await db.query('SELECT app.set_form_rafid_transferred($1, $2, $3)', [pid, sid, obj.transferred])
+      } catch (err) {
+        const msg = err && typeof err === 'object' && 'message' in err ? String(err.message) : ''
+        if (msg.includes('ENTITY_NOT_FOUND')) throw new NotFoundError('Form submission not found')
+        if (msg.includes('FORM_NOT_APPROVED')) {
+          throw new ValidationError('لا يمكن تأشير النقل إلى رافد إلا للاستمارات المعتمدة فقط.')
+        }
+        throw err
+      }
       return (await selectSingleSubmission(db, pid, sid))!
     })
   }
@@ -1350,14 +1600,17 @@ export class FormsService {
     const pid = uuid(projectId, 'projectId')
     const sid = uuid(submissionId, 'submissionId')
     await withActor(this.pool, session, async (db) => {
-      const check = await db.query<{ allowed: boolean }>(
-        'SELECT internal.edits_form_submission(id) AS allowed FROM app.engineering_form_submissions WHERE project_id=$1 AND id=$2 AND archived_at IS NULL',
+      const check = await db.query<{ allowed: boolean; isLocked: boolean }>(
+        'SELECT internal.edits_form_submission(id) AS allowed, is_locked AS "isLocked" FROM app.engineering_form_submissions WHERE project_id=$1 AND id=$2 AND archived_at IS NULL',
         [pid, sid],
       )
       if (!check.rows[0]) throw new NotFoundError('Form submission not found')
+      if (check.rows[0].isLocked) {
+        throw new FormConflictError('FORM_LOCKED', 'لا يمكن حذف استمارة معتمدة ومقفولة إلا بعد فك القفل من مدير القسم.')
+      }
       requirePermission(check.rows[0].allowed === true)
       const res = await db.query(
-        'UPDATE app.engineering_form_submissions SET archived_at=clock_timestamp() WHERE project_id=$1 AND id=$2 AND archived_at IS NULL',
+        'UPDATE app.engineering_form_submissions SET archived_at=clock_timestamp() WHERE project_id=$1 AND id=$2 AND archived_at IS NULL AND is_locked = false',
         [pid, sid],
       )
       if (res.rowCount !== 1) throw new NotFoundError('Form submission not found')

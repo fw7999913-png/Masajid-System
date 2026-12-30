@@ -195,6 +195,32 @@ export function FormSubmissionPage({
   const [rafidScope, setRafidScope] = useState<'active' | 'all'>('active')
   const [rafidCopied, setRafidCopied] = useState(false)
 
+  // Ownership, lock, and Rafid transfer state
+  const [ownershipBusy, setOwnershipBusy] = useState(false)
+  const [transferTargetId, setTransferTargetId] = useState<string>(() => project.supervisors[0]?.id ?? '')
+  const [ownershipError, setOwnershipError] = useState('')
+  const [ownershipNotice, setOwnershipNotice] = useState('')
+
+  async function runSubmissionAction(pathSuffix: string, payload: Record<string, unknown>, successMsg: string) {
+    if (!submission) return
+    setOwnershipBusy(true)
+    setOwnershipError('')
+    setOwnershipNotice('')
+    try {
+      await api(
+        `projects/${encodeURIComponent(project.id)}/forms/submissions/${encodeURIComponent(submission.id)}/${pathSuffix}`,
+        'POST',
+        payload,
+      )
+      setOwnershipNotice(successMsg)
+      onRefresh()
+    } catch (err) {
+      setOwnershipError(errorMessage(err))
+    } finally {
+      setOwnershipBusy(false)
+    }
+  }
+
   const [title, setTitle] = useState(() => initialDraft?.title ?? submission?.title ?? '')
   const [stageName, setStageName] = useState(
     () => initialDraft?.stageName ?? submission?.stageName ?? baseForm.portalStageName,
@@ -1022,6 +1048,122 @@ export function FormSubmissionPage({
           </div>
         </div>
 
+        {/* Form Ownership, Lock & Rafid Transfer Bar */}
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '10px',
+            padding: '10px 14px',
+            marginTop: '10px',
+            borderRadius: '10px',
+            background: submission?.isLocked ? '#ecfdf5' : submission?.ownerUserId ? '#fffbeb' : '#f8fafc',
+            border: `1px solid ${submission?.isLocked ? '#86efac' : submission?.ownerUserId ? '#fde68a' : '#e2e8f0'}`,
+          }}
+          role="region"
+          aria-label="ملكية وحالة الاستمارة"
+        >
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', fontSize: '0.9rem' }}>
+            <strong>
+              {submission?.isLocked
+                ? `🔒 معتمدة ومقفولة${submission.ownerName ? ` • ${submission.ownerName}` : ''}`
+                : submission?.ownerUserId
+                  ? `📝 مسودة — غير معتمدة • ${submission.ownerName || submission.createdByName}`
+                  : '🟢 متاحة (تُستلم تلقائيًا عند أول حفظ تعديل فعلي)'}
+            </strong>
+            {submission?.rafidTransferredAt && (
+              <span className="status-pill status-pill--done">
+                ✓ تم النقل إلى رافد{submission.rafidTransferredByName ? ` (${submission.rafidTransferredByName})` : ''}
+              </span>
+            )}
+          </div>
+
+          {submission && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+              {submission.status === 'completed' && (
+                <button
+                  type="button"
+                  className={submission.rafidTransferredAt ? 'fe-btn fe-btn--outline' : 'fe-btn fe-btn--primary'}
+                  disabled={ownershipBusy}
+                  onClick={() =>
+                    void runSubmissionAction(
+                      'rafid',
+                      { transferred: !submission.rafidTransferredAt },
+                      submission.rafidTransferredAt
+                        ? 'تم إلغاء تأشير النقل إلى رافد.'
+                        : '✓ تم تأشير الاستمارة كـ «تم النقل إلى رافد».',
+                    )
+                  }
+                >
+                  {submission.rafidTransferredAt ? 'إلغاء تأشير رافد' : '✓ تم النقل إلى رافد'}
+                </button>
+              )}
+
+              {submission.isLocked && submission.canManageOwnership && (
+                <button
+                  type="button"
+                  className="fe-btn fe-btn--outline"
+                  disabled={ownershipBusy}
+                  onClick={() =>
+                    void runSubmissionAction('unlock', {}, 'تم فك قفل الاستمارة وإعادتها إلى حالة مسودة للتعديل.')
+                  }
+                >
+                  🔓 فك القفل
+                </button>
+              )}
+
+              {submission.canReleaseOwnership && (
+                <button
+                  type="button"
+                  className="fe-btn fe-btn--outline"
+                  disabled={ownershipBusy}
+                  onClick={() =>
+                    void runSubmissionAction('release', {}, 'تمت إتاحة الاستمارة لاستلامها من أي مشرف عند الحفظ.')
+                  }
+                >
+                  إتاحة الاستمارة
+                </button>
+              )}
+
+              {submission.canManageOwnership && project.supervisors.length > 0 && (
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  <select
+                    aria-label="اختيار المشرف الجديد لتحويل الملكية"
+                    value={transferTargetId}
+                    disabled={ownershipBusy}
+                    onChange={(e) => setTransferTargetId(e.target.value)}
+                    style={{ minHeight: '38px', borderRadius: '8px', padding: '4px 8px' }}
+                  >
+                    {project.supervisors.map((sup) => (
+                      <option key={sup.id} value={sup.id}>
+                        {sup.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="fe-btn fe-btn--outline"
+                    disabled={ownershipBusy || !transferTargetId}
+                    onClick={() =>
+                      void runSubmissionAction(
+                        'transfer',
+                        { newOwnerId: transferTargetId },
+                        'تم تحويل ملكية الاستمارة بنجاح.',
+                      )
+                    }
+                  >
+                    تحويل الملكية
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+        {ownershipNotice && <p className="success-banner" role="status" style={{ marginTop: '8px' }}>{ownershipNotice}</p>}
+        {ownershipError && <p className="field-error" role="alert" style={{ marginTop: '8px' }}>{ownershipError}</p>}
+
         {/* Overall Item Closure Banner (for Multi-Batch Forms: F04, F07, F08, F14 or >1 batch) */}
         {isMultiBatchMode && (
           <div className={`fe-closure-banner${isItemClosed ? ' is-closed' : ''}`}>
@@ -1830,7 +1972,7 @@ export function FormSubmissionPage({
                   </button>
                 </div>
               )}
-              {submission && (
+              {submission && !submission.isLocked && submission.canDelete !== false && (
                 <button
                   type="button"
                   className="fe-btn fe-btn--danger-ghost"

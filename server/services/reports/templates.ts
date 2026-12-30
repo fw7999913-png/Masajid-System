@@ -62,8 +62,8 @@ const inspectionLabels: Record<InspectionItemStatus, string> = {
 }
 
 const subStatusLabels: Record<FormSubmissionStatus, string> = {
-  draft: 'مسودة محفوظة',
-  completed: 'مكتملة',
+  draft: 'مسودة — غير معتمدة',
+  completed: 'معتمدة ومقفولة',
 }
 
 const methodLabels: Record<MeasurementMethod, string> = {

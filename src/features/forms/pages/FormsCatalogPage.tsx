@@ -78,6 +78,9 @@ export function FormsCatalogPage({
         updatedAt: string
         attachmentCount: number
         canEdit: boolean
+        ownerName: string
+        isLocked: boolean
+        rafidTransferredAt: string | null
       }
     >()
     for (const sub of catalog.submissions) {
@@ -100,6 +103,9 @@ export function FormsCatalogPage({
           updatedAt: sub.updatedAt,
           attachmentCount: sub.attachmentCount,
           canEdit: sub.canEdit,
+          ownerName: sub.ownerName ?? '',
+          isLocked: sub.isLocked === true,
+          rafidTransferredAt: sub.rafidTransferredAt ?? null,
         })
       } else {
         existing.totalCount += 1
@@ -328,10 +334,10 @@ export function FormsCatalogPage({
             {(
               [
                 ['all', 'الكل'],
+                ['completed', 'المعتمدة فقط ✓'],
+                ['draft', 'مسودة — غير معتمدة'],
                 ['multi_batch', 'متعددة الدفعات'],
-                ['draft', 'جارية'],
-                ['completed', 'مكتملة'],
-                ['not_started', 'لم تبدأ'],
+                ['not_started', 'متاحة'],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -375,8 +381,13 @@ export function FormsCatalogPage({
                 : (act?.completedItems ?? 0)
             const progressPct = totalItems > 0 ? Math.min(100, Math.round((doneItems / totalItems) * 100)) : 0
 
+            const ownerText = act?.ownerName ? ` • ${act.ownerName}` : ''
             const statusLabel =
-              statusKey === 'completed' ? 'مكتملة ✓' : statusKey === 'draft' ? 'جارية' : 'لم تبدأ'
+              statusKey === 'completed'
+                ? `معتمدة ومقفولة${ownerText}`
+                : statusKey === 'draft'
+                  ? `مسودة — غير معتمدة${ownerText}`
+                  : 'متاحة'
 
             const primaryTo = act
               ? `${base}/forms/submissions/${encodeURIComponent(act.latestId)}`
@@ -403,6 +414,11 @@ export function FormsCatalogPage({
                     <span className="fc-weight-badge">وزن {formatWeightPercent(item.weight)}</span>
                     {item.layout === 'zone_matrix' && (
                       <span className="fc-matrix-badge">مصفوفة مناطق</span>
+                    )}
+                    {act?.rafidTransferredAt && (
+                      <span className="fc-matrix-badge" style={{ background: '#dcfce7', color: '#166534' }}>
+                        ✓ نُقلت لرافد
+                      </span>
                     )}
                   </div>
                   <span className={`fc-status-badge fc-status-badge--${statusKey}`}>

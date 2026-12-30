@@ -837,4 +837,31 @@ export class FieldService {
       if (result.rowCount !== 1) throw new NotFoundError('Attachment not found')
     })
   }
+
+  async setVisitRafidStatus(
+    session: TrustedSession,
+    projectId: string,
+    visitId: string,
+    input: unknown,
+  ): Promise<{ visitId: string; rafidStatus: 'pending' | 'uploaded'; rafidUploadedAt: string | null }> {
+    const pid = uuid(projectId, 'projectId')
+    const vid = uuid(visitId, 'visitId')
+    const obj = inputObject(input, ['rafidStatus'])
+    const status = obj.rafidStatus === 'uploaded' ? 'uploaded' : obj.rafidStatus === 'pending' ? 'pending' : null
+    if (!status) {
+      throw new ValidationError('rafidStatus: expected pending or uploaded')
+    }
+    return withActor(this.pool, session, async (db) => {
+      try {
+        const res = await db.query<{
+          result: { visitId: string; rafidStatus: 'pending' | 'uploaded'; rafidUploadedAt: string | null }
+        }>('SELECT app.set_visit_rafid_status($1, $2, $3) AS result', [pid, vid, status])
+        return res.rows[0]!.result
+      } catch (err) {
+        const msg = err && typeof err === 'object' && 'message' in err ? String(err.message) : ''
+        if (msg.includes('ENTITY_NOT_FOUND')) throw new NotFoundError('Visit not found')
+        throw err
+      }
+    })
+  }
 }

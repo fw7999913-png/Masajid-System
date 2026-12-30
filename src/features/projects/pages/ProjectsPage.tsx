@@ -113,6 +113,26 @@ export function ProjectsPage({
     () => activeProjects.reduce((sum, p) => sum + (p.metrics?.visitsCount ?? 0), 0),
     [activeProjects],
   )
+  const totalCompletedFormsCount = useMemo(
+    () =>
+      activeProjects.reduce(
+        (sum, p) => sum + (p.metrics?.completedFormsCount ?? p.metrics?.completedTemplatesCount ?? 0),
+        0,
+      ),
+    [activeProjects],
+  )
+  const todayArabicDate = useMemo(() => {
+    try {
+      return new Intl.DateTimeFormat('ar-SA-u-ca-gregory', {
+        timeZone: 'Asia/Riyadh',
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+      }).format(new Date())
+    } catch {
+      return ''
+    }
+  }, [])
 
   async function handleConfirmDeleteProject() {
     if (!deleteTarget) return
@@ -185,31 +205,33 @@ export function ProjectsPage({
     planned: { label: 'مخطط' },
   }
 
-  const firstName = supervisor.name.trim().split(/\s+/)[0] || supervisor.name
-
   return (
     <div className="bento-page bento-projects-home">
-      {/* 1. Compact Single-Row Welcome / Info Card (above-the-fold friendly) */}
+      <h1 id="portal-page-title" className="sr-only">
+        المشاريع الميدانية
+      </h1>
+
+      {/* 1. Compact Warm-Cream Welcome Strip (matching reference image 1) */}
       <section className="bento-welcome-compact" aria-labelledby="portal-page-title">
         <div className="bento-welcome-compact-start">
-          <div className="bento-welcome-compact-line">
-            <h1 id="portal-page-title" className="bento-welcome-compact-title">
-              المشاريع الميدانية
-            </h1>
-            <span className="bento-welcome-greeting">· مرحبًا، {firstName}</span>
-          </div>
+          <strong className="bento-welcome-greeting">مرحبًا {supervisor.name}</strong>
+          {todayArabicDate && <span className="bento-welcome-date">{todayArabicDate}</span>}
         </div>
 
         <div className="bento-welcome-compact-end">
-          <div className="bento-mini-metrics" aria-label="ملخص سريع">
-            <span className="bento-mini-pill">
+          <div className="bento-inline-counters" aria-label="ملخص سريع">
+            <div className="bento-inline-counter">
               <strong>{formatNumber(kpis.total)}</strong>
-              <span>مشروع</span>
-            </span>
-            <span className="bento-mini-pill bento-mini-pill--emerald">
+              <span>مشاريع</span>
+            </div>
+            <div className="bento-inline-counter">
+              <strong>{formatNumber(totalCompletedFormsCount)}</strong>
+              <span>استمارة</span>
+            </div>
+            <div className="bento-inline-counter">
               <strong>{formatNumber(totalVisitsCount)}</strong>
-              <span>زيارة</span>
-            </span>
+              <span>زيارات</span>
+            </div>
           </div>
 
           {connected && (
@@ -255,7 +277,7 @@ export function ProjectsPage({
             >
               <div className="bento-action-top">
                 <span className="bento-action-icon bento-action-icon--sand" aria-hidden="true">
-                  <Icon name="layers" />
+                  <Icon name="clipboard" />
                 </span>
                 <span className="bento-action-arrow" aria-hidden="true">
                   <Icon name="arrowUpRight" />

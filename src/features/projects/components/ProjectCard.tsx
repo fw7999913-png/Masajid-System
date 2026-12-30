@@ -4,6 +4,13 @@ import { deriveProjectPortalSummary, TOTAL_ENGINEERING_FORMS } from '../domain/p
 import { Icon } from '../../../shared/components/Icon'
 import { formatNumber } from '../../../shared/lib/formatNumber'
 
+function initialOf(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return 'م'
+  const meaningful = parts.length >= 2 && parts[0]!.length <= 2 ? parts[1]! : parts[0]!
+  return meaningful.charAt(0) || 'م'
+}
+
 export function ProjectCard({
   project,
   manualPercent,
@@ -32,34 +39,24 @@ export function ProjectCard({
       ? Math.min(100, Math.round((clampedCompletedForms / TOTAL_ENGINEERING_FORMS) * 100))
       : summary.completionPercent
 
-  const supervisorsSummary =
-    project.supervisors.length === 0
-      ? 'غير مكلّف بعد'
-      : project.supervisors.length === 1
-        ? project.supervisors[0]!.name
-        : `${project.supervisors[0]!.name} +${formatNumber(project.supervisors.length - 1)}`
+  const visibleSupervisors = project.supervisors.slice(0, 2)
+  const extraSupervisors = Math.max(0, project.supervisors.length - visibleSupervisors.length)
+  const supervisorsTitle = project.supervisors.map((s) => s.name).join('، ') || 'غير مكلّف بعد'
 
   return (
     <article className="portal-card bento-mosque-card" aria-labelledby={`card-title-${project.id}`}>
+      {/* Top Row: Mosque Title + Area/Stage on Right, Soft Mint % Badge on Left (no extra icon box) */}
       <div className="bento-mosque-top">
-        <div className="bento-mosque-identity">
-          <span
-            className={`bento-mosque-avatar bento-mosque-avatar--${summary.displayStatus}`}
-            aria-hidden="true"
-          >
-            <Icon name="mosque" />
-          </span>
-          <div className="bento-mosque-titles">
-            <h3 id={`card-title-${project.id}`}>{mosqueTitle}</h3>
-            <p className="bento-mosque-sub">
-              {trimmedArea && <span className="project-area">{trimmedArea}</span>}
-              {trimmedArea && <span aria-hidden="true"> · </span>}
-              <span>{summary.stageLabel}</span>
-            </p>
-            {distinctProjectName && (
-              <p className="bento-mosque-project-name">{distinctProjectName}</p>
-            )}
-          </div>
+        <div className="bento-mosque-titles">
+          <h3 id={`card-title-${project.id}`}>{mosqueTitle}</h3>
+          <p className="bento-mosque-sub">
+            {trimmedArea && <span className="project-area">{trimmedArea}</span>}
+            {trimmedArea && <span aria-hidden="true"> · </span>}
+            <span>{summary.stageLabel}</span>
+          </p>
+          {distinctProjectName && (
+            <p className="bento-mosque-project-name">{distinctProjectName}</p>
+          )}
         </div>
 
         <span
@@ -86,13 +83,29 @@ export function ProjectCard({
         </div>
       </div>
 
-      {/* Footer Meta & Actions */}
+      {/* Footer: Overlapping Supervisor Initials + Quiet Open/Action Controls */}
       <div className="bento-mosque-foot">
-        <div className="bento-mosque-meta">
-          <span className="bento-mosque-supervisor" title={supervisorsSummary}>
-            <Icon name="user" />
-            <span>{supervisorsSummary}</span>
-          </span>
+        <div className="bento-supervisor-stack" title={supervisorsTitle}>
+          {visibleSupervisors.length > 0 ? (
+            <>
+              {visibleSupervisors.map((sup, idx) => (
+                <span
+                  key={sup.id}
+                  className={`bento-sup-circle${idx === 1 ? ' bento-sup-circle--alt' : ''}`}
+                  aria-hidden="true"
+                >
+                  {initialOf(sup.name)}
+                </span>
+              ))}
+              {extraSupervisors > 0 && (
+                <span className="bento-sup-circle bento-sup-circle--extra" aria-hidden="true">
+                  +{formatNumber(extraSupervisors)}
+                </span>
+              )}
+            </>
+          ) : (
+            <span className="bento-sup-empty">بلا مشرف</span>
+          )}
         </div>
 
         <div className="bento-mosque-actions">

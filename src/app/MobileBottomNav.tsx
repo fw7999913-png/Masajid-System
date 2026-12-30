@@ -129,7 +129,7 @@ export function MobileBottomNav({
           aria-current={isFormsActive ? 'page' : undefined}
           onClick={handleFormsTabClick}
         >
-          <Icon name="layers" />
+          <Icon name="clipboard" />
           <span>الاستمارات</span>
         </button>
 
@@ -149,16 +149,14 @@ export function MobileBottomNav({
           className="quick-action-sheet-backdrop no-print"
           role="dialog"
           aria-modal="true"
-          aria-label="قائمة الإجراءات السريعة"
+          aria-label="إجراء سريع جديد"
           onClick={() => setSheetStep(null)}
         >
           <div className="quick-action-sheet" onClick={(e) => e.stopPropagation()}>
-            <div className="quick-action-sheet-handle" aria-hidden="true" />
-
             {sheetStep === 'menu' && (
               <>
                 <div className="quick-action-sheet-head">
-                  <h2>إجراء سريع</h2>
+                  <h2>إجراء سريع جديد</h2>
                   <button
                     type="button"
                     className="quick-action-sheet-close"
@@ -172,47 +170,41 @@ export function MobileBottomNav({
                 <div className="quick-action-sheet-list">
                   <button
                     type="button"
-                    className="quick-action-sheet-btn"
+                    className="quick-action-sheet-btn quick-action-sheet-btn--mint"
                     onClick={handleStartVisit}
                   >
                     <span className="bento-action-icon bento-action-icon--mint" aria-hidden="true">
                       <Icon name="camera" />
                     </span>
                     <span className="quick-action-sheet-text">
-                      <strong>تسجيل زيارة ميدانية</strong>
-                      <span>توثيق الصور والأوسمة والمتابعة اليومية</span>
+                      <strong>تسجيل زيارة ميدانية جديدة</strong>
                     </span>
-                    <Icon name="chevronLeft" className="quick-action-sheet-caret" />
                   </button>
 
                   <button
                     type="button"
-                    className="quick-action-sheet-btn"
+                    className="quick-action-sheet-btn quick-action-sheet-btn--sand"
                     onClick={handleStartForm}
                   >
                     <span className="bento-action-icon bento-action-icon--sand" aria-hidden="true">
-                      <Icon name="layers" />
+                      <Icon name="clipboard" />
                     </span>
                     <span className="quick-action-sheet-text">
-                      <strong>فتح استمارة</strong>
-                      <span>استعراض وتعبئة الاستمارات الهندسية الـ 41</span>
+                      <strong>تعبئة استمارة جديدة</strong>
                     </span>
-                    <Icon name="chevronLeft" className="quick-action-sheet-caret" />
                   </button>
 
                   <button
                     type="button"
-                    className="quick-action-sheet-btn"
+                    className="quick-action-sheet-btn quick-action-sheet-btn--sky"
                     onClick={() => goTo('/projects/new')}
                   >
                     <span className="bento-action-icon bento-action-icon--sky" aria-hidden="true">
-                      <Icon name="plus" />
+                      <Icon name="mosque" />
                     </span>
                     <span className="quick-action-sheet-text">
-                      <strong>إضافة مشروع</strong>
-                      <span>إنشاء ملف مشروع مسجد جديد</span>
+                      <strong>إضافة مشروع جديد</strong>
                     </span>
-                    <Icon name="chevronLeft" className="quick-action-sheet-caret" />
                   </button>
                 </div>
               </>
@@ -260,7 +252,7 @@ export function MobileBottomNav({
                         </span>
                         <span className="quick-action-sheet-text">
                           <strong>{p.mosqueName || p.name}</strong>
-                          <span>{p.area ? `${p.area} • ` : ''}{p.name}</span>
+                          <span>{p.area ? `${p.area} · ` : ''}{p.name}</span>
                         </span>
                         <Icon name="chevronLeft" className="quick-action-sheet-caret" />
                       </button>

@@ -10,14 +10,23 @@
 
 ## التشغيل المحلي للتطوير والاختبار
 
-استخدم `Node.js` (`>=24.7.0 <25`، انظر `.nvmrc`) وDocker محليًا. من جذر المشروع شغّل:
+استخدم `Node.js` (`>=24.7.0 <25`، انظر `.nvmrc`) وDocker محليًا (بوضع حاويات Linux). من جذر المشروع شغّل:
 
 ```sh
 npm ci
 npm run dev
 ```
 
-افتح العنوان الذي يطبعه المشغّل واستخدم أحد الحسابات التجريبية التي ينشئها في الطرفية عند التشغيل الأول. يحفظ PostgreSQL البيانات بين مرات التشغيل. راجع [دليل التطوير](docs/DEVELOPMENT.md) لتجديد بيانات الدخول وتهيئة بيئة نظيفة وتشغيل الاختبارات.
+- افتح العنوان الذي يطبعه المشغّل (يستمع Vite على `http://127.0.0.1:5173`) واستخدم أحد الحسابات التجريبية التي ينشئها في الطرفية عند التشغيل الأول (`supervisor1`–`supervisor3`).
+- **إدارة حسابات التطوير المحلية:** لإنشاء مشرف محلي أو إعادة تعيين كلمة مروره (مع إبطال جلساته السابقة والحفاظ على مشاريعه):
+  ```sh
+  npm run dev:account -- supervisor1 "المشرف الأول"
+  ```
+- **إيقاف أو إعادة تهيئة بيئة التطوير:** يحتفظ Docker بقاعدة `masajid-local-dev` والصور في `.local-data/` بين مرات التشغيل؛ للإيقاف المؤقت استخدم `docker stop masajid-local-dev`، وللبدء ببيئة نظيفة تمامًا احذف الحاوية ومجلد `.local-data/`:
+  ```sh
+  docker rm -fv masajid-local-dev
+  ```
+- **أوامر الفحص والاختبار القابلة للإعادة:** `npm run check`، `npm run typecheck:server`، `npm run test:server`، `npm run test:e2e` (اضبط `CHROMIUM_PATH` عند وجود Chromium/Chrome مثبّتًا مسبقًا، أو ثبّت `npx playwright install chromium`)، و`npm run test:offline`. راجع [دليل التشغيل والاستخدام الشامل](docs/specs/USER-AND-OPS-GUIDE.md) لتفاصيل التشغيل الإنتاجي والنسخ الاحتياطي.
 
 ---
 
@@ -52,23 +61,30 @@ npm run dev
 
 ## المعاينة المستقلة دون خادم (`Masajid-Preview.html`)
 
-ملف HTML واحد مولّد عبر `npm run build:offline` يتيح معاينة واجهات المشاريع المحدّثة (قائمة المشاريع، رئيسية المشروع المطوّرة، الكشكول، خزنة المستندات، الأخطاء وبنك الدروس المستفادة) ببيانات افتراضية دون خادم، بينما تتطلب بقية المسارات وضع التشغيل المتصل. [فتح/تنزيل المعاينة المستقلة](Masajid-Preview.html)
+ملف HTML واحد مولّد عبر `npm run build:offline` يتيح معاينة واجهات المشاريع المحدّثة (قائمة المشاريع، رئيسية المشروع المطوّرة، الكشكول، خزنة المستندات، الأخطاء وبنك الدروس المستفادة) ببيانات افتراضية دون خادم أو إنترنت أو Node.js:
+- **للمعاينة المحلية على Windows أو سطح المكتب:** نزّل الملف [Masajid-Preview.html](Masajid-Preview.html) (بصيغة Raw مع الحفاظ على امتداد `.html`) وافتحه مباشرة في Microsoft Edge أو Google Chrome؛ علامة `#` في العنوان طبيعية لعمل `HashRouter` دون خادم.
+- **للمطورين:** أعد بناء الملف بـ `npm run build:offline` واختبره عبر `npm run test:offline` عند تعديل الواجهات، ولا تعدّل الملف المولّد يدويًا.
 
 ---
 
-## ملفات المرجع والحوكمة في الجذر (المرجع المعتمد الأحدث)
+## ملفات الحوكمة والمواصفات الحية (المرجع المعتمد الأحدث)
 
 - [تعليمات التطوير وحوكمة الوكلاء والفروع (`AGENTS.md`)](AGENTS.md)
-- [01 — المتطلبات والهيكل الوظيفي](01-المتطلبات-والهيكل.md)
-- [02 — نموذج البيانات ومعايير العزل](02-نموذج-البيانات.md)
-- [03 — مصفوفة الصلاحيات والحوكمة](03-الصلاحيات.md)
-- [04 — خطة التنفيذ والتقنية والاختبارات](04-خطة-التنفيذ-والاختبارات.md)
-- [05 — سجل القرارات](05-سجل-القرارات.md)
 - [سجل التغييرات (`CHANGELOG.md`)](CHANGELOG.md)
+- **المواصفات الحية (`docs/specs/`):**
+  - [01 — المتطلبات والهيكل الوظيفي](docs/specs/01-المتطلبات-والهيكل.md)
+  - [02 — نموذج البيانات ومعايير العزل](docs/specs/02-نموذج-البيانات.md)
+  - [03 — مصفوفة الصلاحيات والحوكمة](docs/specs/03-الصلاحيات.md)
+  - [04 — خطة التنفيذ والتقنية والاختبارات](docs/specs/04-خطة-التنفيذ-والاختبارات.md)
+  - [05 — سجل القرارات](docs/specs/05-سجل-القرارات.md)
+  - [دليل التشغيل والاستخدام الشامل](docs/specs/USER-AND-OPS-GUIDE.md)
+- **مساحات الأقسام المعزولة:**
+  - [قسم المشاريع الميدانية (`docs/projects/`)](docs/projects/README.md)
+  - [قسم المخزون (`docs/inventory/`)](docs/inventory/README.md)
+  - [قسم الإدارة (`docs/management/`)](docs/management/README.md)
 
-## الأدلة والتقارير التاريخية في `docs/`
+## الأرشيف التاريخي (`docs/archive/`)
 
-- [دليل التشغيل والاستخدام الشامل](docs/USER-AND-OPS-GUIDE.md) · [دليل التطوير](docs/DEVELOPMENT.md) · [المعاينة المستقلة](docs/OFFLINE-PREVIEW.md)
-- [توسعة المتطلبات — المتابعة الهندسية والبوابة والأرشفة (10 ديسمبر 2026)](docs/FIELD-FOLLOWUP-AND-ARCHIVE.md)
-- تقارير المراحل المنجزة: [1](docs/PHASE-1-REPORT.md) · [2](docs/PHASE-2-REPORT.md) · [3](docs/PHASE-3.md) · [4](docs/PHASE-4-REPORT.md) · [5](docs/PHASE-5-REPORT.md) · [6](docs/PHASE-6-REPORT.md) · [7](docs/PHASE-7-REPORT.md) · [8](docs/PHASE-8-REPORT.md) · [9](docs/PHASE-9-REPORT.md)
-- أرشيف المخطط التأسيسي الأول (`v0.1`): [docs/planning/README-v0.1.md](docs/planning/README-v0.1.md)
+تُحفظ تقارير المراحل المنجزة (`PHASE-1` حتى `PHASE-9`) والمستندات التاريخية القديمة داخل `docs/archive/` للسجل فقط ولا تُستخدم كمرجع للعمل اليومي:
+- تقارير المراحل: [1](docs/archive/PHASE-1-REPORT.md) · [2](docs/archive/PHASE-2-REPORT.md) · [3](docs/archive/PHASE-3.md) · [4](docs/archive/PHASE-4-REPORT.md) · [5](docs/archive/PHASE-5-REPORT.md) · [6](docs/archive/PHASE-6-REPORT.md) · [7](docs/archive/PHASE-7-REPORT.md) · [8](docs/archive/PHASE-8-REPORT.md) · [9](docs/archive/PHASE-9-REPORT.md)
+- المخطط التأسيسي الأول (`v0.1`): [docs/archive/planning/README-v0.1.md](docs/archive/planning/README-v0.1.md)

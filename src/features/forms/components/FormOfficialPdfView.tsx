@@ -4,6 +4,7 @@ import type {
   V17FormPayload,
   V17FormTemplate,
   V17ItemData,
+  V17PhotoDensity,
 } from '../../../../shared/forms'
 import type { ProjectRecord } from '../../../../shared/projects'
 import { Icon } from '../../../shared/components/Icon'
@@ -13,8 +14,17 @@ import {
   formatSlashDate,
   formatWeightPercent,
   getMultiDaySummary,
+  normalizePhotoDensity,
+  resolveSubfieldColumns,
+  resolveSubfieldEntryRowCount,
   type IndexedPdfPhoto,
 } from '../domain/v17FormState'
+
+const PHOTO_DENSITY_LABELS: Record<V17PhotoDensity, string> = {
+  4: 'نسق 4 صور/صفحة (2×2)',
+  8: 'نسق 8 صور/صفحة (2×4)',
+  12: 'نسق 12 صورة/صفحة (3×4)',
+}
 
 const F22_MATRIX_TITLES: Record<number, string> = {
   1: 'أولًا: المسجد والواجهات — أعمال التأسيس والطرطشة والوزن',
@@ -41,13 +51,14 @@ function PdfSubfieldsTable({
   data: V17ItemData | undefined
   blankMode: boolean
 }) {
-  const cols = item.columns ?? []
+  const cols = resolveSubfieldColumns(item, blankMode ? undefined : data)
   if (cols.length === 0) return null
   const values = data?.subfields ?? {}
+  const denseClass = cols.length > 5 ? ' pdf-subtable--dense' : ''
 
   if (item.subRows && item.subRows.length > 0) {
     return (
-      <table className="pdf-subtable">
+      <table className={`pdf-subtable${denseClass}`}>
         <thead>
           <tr>
             <th className="pdf-subtable-rowhead">العنصر</th>
@@ -72,8 +83,9 @@ function PdfSubfieldsTable({
   }
 
   if (item.entryRows && item.entryRows > 0) {
+    const rowCount = blankMode ? item.entryRows : resolveSubfieldEntryRowCount(item, data)
     return (
-      <table className="pdf-subtable">
+      <table className={`pdf-subtable${denseClass}`}>
         <thead>
           <tr>
             {cols.map((col, ci) => (
@@ -82,7 +94,7 @@ function PdfSubfieldsTable({
           </tr>
         </thead>
         <tbody>
-          {Array.from({ length: item.entryRows }, (_, ri) => (
+          {Array.from({ length: rowCount }, (_, ri) => (
             <tr key={ri}>
               {cols.map((_, ci) => {
                 const raw = values[`r${ri}_c${ci}`]?.trim() ?? ''
@@ -101,7 +113,7 @@ function PdfSubfieldsTable({
   }
 
   return (
-    <table className="pdf-subtable">
+    <table className={`pdf-subtable${denseClass}`}>
       <thead>
         <tr>
           {cols.map((col, ci) => (
@@ -145,18 +157,19 @@ export function FormOfficialPdfView({
   generalNotes: string
   allPhotos: readonly IndexedPdfPhoto[]
   byItemNumber: ReadonlyMap<number, IndexedPdfPhoto[]>
-  photoDensity: 12 | 16
+  photoDensity: V17PhotoDensity | 16
   blankMode: boolean
 }) {
+  const effectiveDensity = normalizePhotoDensity(photoDensity)
   const progress = computeBatchProgress(form, activeBatch)
-  const photoPages = blankMode ? [] : chunkArray(allPhotos, photoDensity)
+  const photoPages = blankMode ? [] : chunkArray(allPhotos, effectiveDensity)
   const totalPagesEstimate = 1 + photoPages.length
   const projectCode = v17.projectCode?.trim() || `MSJ-${project.id.slice(0, 6).toUpperCase()}`
   const supervisorDisplay =
     activeBatch.supervisorName?.trim() ||
     v17.supervisorName?.trim() ||
     project.supervisors[0]?.name ||
-    '—'
+    ''
   const managerDisplay = v17.managerName?.trim() || ''
   const batchDate = activeBatch.date || v17.visitDate || ''
   const batchItems = activeBatch.items ?? v17.items ?? {}
@@ -206,7 +219,9 @@ export function FormOfficialPdfView({
           </div>
           <div className="pdf-meta-cell">
             <span className="pdf-meta-label">رقم المشروع</span>
-            <strong className="pdf-meta-value" dir="ltr">{projectCode}</strong>
+            <strong className="pdf-meta-value">
+              <span className="pdf-ltr-token" dir="ltr">{projectCode}</span>
+            </strong>
           </div>
           <div className="pdf-meta-cell">
             <span className="pdf-meta-label">
@@ -219,36 +234,58 @@ export function FormOfficialPdfView({
             <strong className="pdf-meta-value">
               {isMultiBatchMode
                 ? blankMode
-                  ? '____________'
+                  ? <span className="pdf-blank-line" aria-hidden="true" />
                   : `${activeBatch.name}${activeBatch.description ? ` (${activeBatch.description})` : ''}`
                 : form.hasStageNumberField
-                  ? (blankMode ? '______' : (v17.stageNumber?.trim() || '1'))
+                  ? (blankMode ? <span className="pdf-blank-line pdf-blank-line--sm" aria-hidden="true" /> : (v17.stageNumber?.trim() || '1'))
                   : `${formatNumber(form.portalStage)}. ${form.portalStageName}`}
             </strong>
           </div>
           <div className="pdf-meta-cell">
             <span className="pdf-meta-label">{isMultiBatchMode ? 'تاريخ الصب / التنفيذ' : 'تاريخ الزيارة'}</span>
-            <strong className="pdf-meta-value" dir="ltr">
-              {blankMode ? '____/__/__' : (batchDate ? formatSlashDate(batchDate) : '—')}
+            <strong className={`pdf-meta-value${!blankMode && !batchDate ? ' pdf-meta-value--empty' : ''}`}>
+              {blankMode ? (
+                <span className="pdf-ltr-token" dir="ltr">____/__/__</span>
+              ) : batchDate ? (
+                <span className="pdf-ltr-token" dir="ltr">{formatSlashDate(batchDate)}</span>
+              ) : (
+                '—'
+              )}
             </strong>
           </div>
 
           <div className="pdf-meta-cell">
             <span className="pdf-meta-label">بداية المرحلة</span>
-            <strong className="pdf-meta-value" dir="ltr">
-              {blankMode ? '____/__/__' : (stageStartDate ? formatSlashDate(stageStartDate) : '—')}
+            <strong className={`pdf-meta-value${!blankMode && !stageStartDate ? ' pdf-meta-value--empty' : ''}`}>
+              {blankMode ? (
+                <span className="pdf-ltr-token" dir="ltr">____/__/__</span>
+              ) : stageStartDate ? (
+                <span className="pdf-ltr-token" dir="ltr">{formatSlashDate(stageStartDate)}</span>
+              ) : (
+                '—'
+              )}
             </strong>
           </div>
           <div className="pdf-meta-cell">
             <span className="pdf-meta-label">نهاية المرحلة</span>
-            <strong className="pdf-meta-value" dir="ltr">
-              {blankMode ? '____/__/__' : (stageEndDate ? formatSlashDate(stageEndDate) : '—')}
+            <strong className={`pdf-meta-value${!blankMode && !stageEndDate ? ' pdf-meta-value--empty' : ''}`}>
+              {blankMode ? (
+                <span className="pdf-ltr-token" dir="ltr">____/__/__</span>
+              ) : stageEndDate ? (
+                <span className="pdf-ltr-token" dir="ltr">{formatSlashDate(stageEndDate)}</span>
+              ) : (
+                '—'
+              )}
             </strong>
           </div>
           <div className="pdf-meta-cell">
             <span className="pdf-meta-label">اسم المشرف</span>
-            <strong className="pdf-meta-value">
-              {blankMode ? '___________________' : supervisorDisplay}
+            <strong className={`pdf-meta-value${!blankMode && !supervisorDisplay ? ' pdf-meta-value--empty' : ''}`}>
+              {blankMode ? (
+                <span className="pdf-blank-line" aria-hidden="true" />
+              ) : (
+                supervisorDisplay || '—'
+              )}
             </strong>
           </div>
           <div className="pdf-meta-cell">
@@ -385,12 +422,12 @@ export function FormOfficialPdfView({
           <div className="pdf-signature-card">
             <h3 className="pdf-signature-role">مشرف المشروع — الاسم والتوقيع</h3>
             <p className="pdf-signature-name">
-              الاسم: <strong>{blankMode ? '______________________' : supervisorDisplay}</strong>
+              الاسم: <strong>{blankMode ? '______________________' : (supervisorDisplay || '—')}</strong>
             </p>
             <div className="pdf-signature-line" />
             <div className="pdf-signature-foot">
               <span>التوقيع</span>
-              <span dir="ltr">التاريخ: {blankMode ? '____ / __ / 2026' : (batchDate ? formatSlashDate(batchDate) : '____ / __ / 2026')}</span>
+              <span>التاريخ: <span className="pdf-ltr-token" dir="ltr">{blankMode ? '____ / __ / 2026' : (batchDate ? formatSlashDate(batchDate) : '____ / __ / 2026')}</span></span>
             </div>
           </div>
 
@@ -402,13 +439,13 @@ export function FormOfficialPdfView({
             <div className="pdf-signature-line" />
             <div className="pdf-signature-foot">
               <span>التوقيع والختم</span>
-              <span dir="ltr">التاريخ: ____ / __ / 2026</span>
+              <span>التاريخ: <span className="pdf-ltr-token" dir="ltr">____ / __ / 2026</span></span>
             </div>
           </div>
         </footer>
       </article>
 
-      {/* Compact Photo Appendix Pages (Active Batch Photos Only — 12 or 16 per A4 sheet) */}
+      {/* Compact Photo Appendix Pages (Active Batch Photos Only — 4, 8, or 12 per A4 sheet) */}
       {photoPages.map((pagePhotos, pageIdx) => {
         const pageNumber = pageIdx + 2
         return (
@@ -421,13 +458,13 @@ export function FormOfficialPdfView({
               <div className="pdf-appendix-head-right">
                 <span className="pdf-appendix-code" dir="ltr">{form.code}</span>
                 <h3>
-                  ملحق التوثيق المصوّر المضغوط
+                  ملحق التوثيق المصوّر
                   {isMultiBatchMode ? ` — ${activeBatch.name}` : ''}
                 </h3>
               </div>
               <div className="pdf-appendix-head-left">
                 <span className="pdf-appendix-density-pill">
-                  {photoDensity === 12 ? 'نسق 12 صورة/صفحة (3×4)' : 'نسق 16 صورة/صفحة (4×4)'}
+                  {PHOTO_DENSITY_LABELS[effectiveDensity]}
                 </span>
                 <span className="pdf-appendix-page-num">
                   صفحة {formatNumber(pageNumber)} من {formatNumber(totalPagesEstimate)}
@@ -435,7 +472,7 @@ export function FormOfficialPdfView({
               </div>
             </header>
 
-            <div className={`pdf-photo-grid pdf-photo-grid--${photoDensity}`}>
+            <div className={`pdf-photo-grid pdf-photo-grid--${effectiveDensity}`}>
               {pagePhotos.map((photo) => (
                 <figure
                   key={photo.photoIndex}

@@ -64,12 +64,18 @@ export interface V17DayEntry {
   done: boolean
 }
 
+export type V17PhotoDensity = 4 | 8 | 12
+
 export interface V17ItemData {
   checked: boolean
   note: string
   days?: V17DayEntry[]
   /** Grid values keyed by `r{rowIdx}_c{colIdx}` */
   subfields?: Record<string, string>
+  /** تسميات الخانات الإضافية للأعمدة المتكررة (مثل: الطبقة الخامسة، خلاط 5...) */
+  extraColumns?: string[]
+  /** عدد الصفوف الإضافية لجداول الإدخال المتكررة (entryRows) */
+  extraEntryRows?: number
 }
 
 export interface V17MatrixData {
@@ -118,7 +124,8 @@ export interface V17FormPayload {
   items?: Record<string, V17ItemData>
   matrices?: Record<string, V17MatrixData>
   fixedNotesChecked?: boolean[]
-  photoDensity?: 12 | 16
+  /** Supported densities: 4 (2×2), 8 (2×4), 12 (3×4); legacy 16 is normalized gracefully to 12. */
+  photoDensity?: V17PhotoDensity | 16
   batches?: V17BatchRecord[]
   activeBatchId?: string
   itemClosed?: boolean

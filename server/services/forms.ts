@@ -190,6 +190,17 @@ function validateV17ItemsMap(raw: unknown, prefix: string): Record<string, V17It
       }
       entry.subfields = cleanSub
     }
+    if (Array.isArray(it.extraColumns)) {
+      const cleanCols = it.extraColumns
+        .slice(0, 50)
+        .filter((c): c is string => typeof c === 'string')
+        .map((c) => c.trim().slice(0, 80))
+        .filter(Boolean)
+      if (cleanCols.length > 0) entry.extraColumns = cleanCols
+    }
+    if (typeof it.extraEntryRows === 'number' && Number.isInteger(it.extraEntryRows) && it.extraEntryRows > 0) {
+      entry.extraEntryRows = Math.min(it.extraEntryRows, 50)
+    }
     cleanItems[itemKey] = entry
   }
   return cleanItems
@@ -286,8 +297,10 @@ function validateV17Payload(raw: unknown): V17FormPayload | undefined {
   if (src.managerName !== undefined && src.managerName !== null) {
     out.managerName = optionalText(src.managerName, 'payload.v17.managerName', 120)
   }
-  if (src.photoDensity === 12 || src.photoDensity === 16) {
+  if (src.photoDensity === 4 || src.photoDensity === 8 || src.photoDensity === 12) {
     out.photoDensity = src.photoDensity
+  } else if (src.photoDensity === 16) {
+    out.photoDensity = 12
   }
   if (typeof src.itemClosed === 'boolean') {
     out.itemClosed = src.itemClosed

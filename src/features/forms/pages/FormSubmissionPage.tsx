@@ -24,6 +24,7 @@ import type {
   V17FormPayload,
   V17FormTemplate,
   V17ItemData,
+  V17PhotoDensity,
 } from '../../../../shared/forms'
 import type { Person, ProjectRecord } from '../../../../shared/projects'
 import { BurstCameraModal } from '../../../shared/components/BurstCameraModal'
@@ -46,9 +47,12 @@ import {
 } from '../domain/formsEngine'
 import {
   addFlexibleDay,
+  addSubfieldColumn,
+  addSubfieldEntryRow,
   buildIndexedPdfPhotos,
   computeBatchProgress,
   createFreshBatch,
+  detectRepeatableColumnSeries,
   extractShortItemLabel,
   formatShortMonthDay,
   formatSlashDate,
@@ -59,7 +63,12 @@ import {
   initializeV17Payload,
   itemAttachmentFieldKey,
   nextBatchId,
+  normalizePhotoDensity,
   removeDayEntry,
+  removeSubfieldColumn,
+  removeSubfieldEntryRow,
+  resolveSubfieldColumns,
+  resolveSubfieldEntryRowCount,
   syncFlatMirrorsFromActiveBatch,
   todaySaudiIsoDate,
   toggleFixedDay,
@@ -208,8 +217,8 @@ export function FormSubmissionPage({
     [baseForm, v17.customization],
   )
 
-  const [photoDensity, setPhotoDensity] = useState<12 | 16>(() =>
-    v17.photoDensity === 16 ? 16 : 12,
+  const [photoDensity, setPhotoDensity] = useState<V17PhotoDensity>(() =>
+    normalizePhotoDensity(v17.photoDensity),
   )
   const [hasUnsavedLocal, setHasUnsavedLocal] = useState<boolean>(
     () => Boolean(initialDraft) || !submission,
@@ -1027,28 +1036,26 @@ export function FormSubmissionPage({
             <div className="fe-density-group" aria-label="كثافة ملحق الصور في ملف PDF">
               <span className="fe-density-label">ملحق الصور في PDF:</span>
               <div className="fe-density-pills">
-                <button
-                  type="button"
-                  className={`fe-density-btn${photoDensity === 12 ? ' is-active' : ''}`}
-                  aria-pressed={photoDensity === 12}
-                  onClick={() => {
-                    setPhotoDensity(12)
-                    if (canEdit) markDirty()
-                  }}
-                >
-                  12 صورة/صفحة (3×4)
-                </button>
-                <button
-                  type="button"
-                  className={`fe-density-btn${photoDensity === 16 ? ' is-active' : ''}`}
-                  aria-pressed={photoDensity === 16}
-                  onClick={() => {
-                    setPhotoDensity(16)
-                    if (canEdit) markDirty()
-                  }}
-                >
-                  16 صورة/صفحة (4×4)
-                </button>
+                {(
+                  [
+                    { value: 4, label: '4 صور/صفحة (2×2)' },
+                    { value: 8, label: '8 صور/صفحة (2×4)' },
+                    { value: 12, label: '12 صورة/صفحة (3×4)' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    className={`fe-density-btn${photoDensity === opt.value ? ' is-active' : ''}`}
+                    aria-pressed={photoDensity === opt.value}
+                    onClick={() => {
+                      setPhotoDensity(opt.value)
+                      if (canEdit) markDirty()
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -1492,6 +1499,18 @@ export function FormSubmissionPage({
                           }
                           onChangeSubfield={(cellKey, val) =>
                             updateSubfield(item.number, cellKey, val)
+                          }
+                          onAddSubfieldColumn={() =>
+                            updateItem(item.number, (prev) => addSubfieldColumn(item, prev))
+                          }
+                          onRemoveSubfieldColumn={(colIdx) =>
+                            updateItem(item.number, (prev) => removeSubfieldColumn(item, prev, colIdx))
+                          }
+                          onAddSubfieldEntryRow={() =>
+                            updateItem(item.number, (prev) => addSubfieldEntryRow(item, prev))
+                          }
+                          onRemoveSubfieldEntryRow={(rowIdx) =>
+                            updateItem(item.number, (prev) => removeSubfieldEntryRow(item, prev, rowIdx))
                           }
                           onAddDay={() =>
                             updateItem(item.number, (prev) => ({
@@ -1950,6 +1969,10 @@ function V17ItemCard({
   onToggleChecked,
   onChangeNote,
   onChangeSubfield,
+  onAddSubfieldColumn,
+  onRemoveSubfieldColumn,
+  onAddSubfieldEntryRow,
+  onRemoveSubfieldEntryRow,
   onAddDay,
   onToggleFixedDay,
   onRemoveDay,
@@ -1970,6 +1993,10 @@ function V17ItemCard({
   onToggleChecked: () => void
   onChangeNote: (val: string) => void
   onChangeSubfield: (cellKey: string, val: string) => void
+  onAddSubfieldColumn: () => void
+  onRemoveSubfieldColumn: (colIdx: number) => void
+  onAddSubfieldEntryRow: () => void
+  onRemoveSubfieldEntryRow: (rowIdx: number) => void
   onAddDay: () => void
   onToggleFixedDay: (dayId: string) => void
   onRemoveDay: (dayId: string) => void
@@ -2158,9 +2185,13 @@ function V17ItemCard({
       {item.itemType === 'subfields' && item.columns && item.columns.length > 0 && (
         <V17SubfieldsEditor
           item={item}
-          values={data.subfields ?? {}}
+          data={data}
           canEdit={canEdit}
           onChange={onChangeSubfield}
+          onAddColumn={onAddSubfieldColumn}
+          onRemoveColumn={onRemoveSubfieldColumn}
+          onAddEntryRow={onAddSubfieldEntryRow}
+          onRemoveEntryRow={onRemoveSubfieldEntryRow}
         />
       )}
 
@@ -2241,128 +2272,235 @@ function V17ItemCard({
 
 function V17SubfieldsEditor({
   item,
-  values,
+  data,
   canEdit,
   onChange,
+  onAddColumn,
+  onRemoveColumn,
+  onAddEntryRow,
+  onRemoveEntryRow,
 }: {
   item: V17FormItem
-  values: Readonly<Record<string, string>>
+  data: V17ItemData
   canEdit: boolean
   onChange: (cellKey: string, val: string) => void
+  onAddColumn: () => void
+  onRemoveColumn: (colIdx: number) => void
+  onAddEntryRow: () => void
+  onRemoveEntryRow: (rowIdx: number) => void
 }) {
-  const cols = item.columns ?? []
+  const baseColsLen = item.columns?.length ?? 0
+  const cols = resolveSubfieldColumns(item, data)
+  const values = data.subfields ?? {}
+  const columnSeries = detectRepeatableColumnSeries(item.columns)
 
   if (item.subRows && item.subRows.length > 0) {
     return (
-      <div className="fe-subtable-scroll">
-        <table className="fe-subtable">
-          <thead>
-            <tr>
-              <th className="fe-subtable-corner">العنصر</th>
-              {cols.map((col, ci) => (
-                <th key={ci}>{col}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {item.subRows.map((rowLabel, ri) => (
-              <tr key={ri}>
-                <th scope="row" className="fe-subtable-rowhead">{rowLabel}</th>
+      <div className="fe-subfields-block">
+        <div className="fe-subtable-scroll">
+          <table className="fe-subtable">
+            <thead>
+              <tr>
+                <th className="fe-subtable-corner">العنصر</th>
                 {cols.map((col, ci) => {
-                  const key = `r${ri}_c${ci}`
-                  const cellVal = values[key] ?? ''
+                  const isAdded = ci >= baseColsLen
                   return (
-                    <td key={ci}>
-                      <div className="fe-field-count-wrap">
-                        <input
-                          type="text"
-                          maxLength={SUBFIELD_MAX}
-                          className="fe-subtable-input"
-                          aria-label={`${item.text} — ${rowLabel} — ${col}`}
-                          placeholder="—"
-                          disabled={!canEdit}
-                          value={cellVal}
-                          onChange={(e) => onChange(key, e.target.value.slice(0, SUBFIELD_MAX))}
-                        />
-                        <CharCounter value={cellVal} max={SUBFIELD_MAX} />
+                    <th key={ci}>
+                      <div className="fe-subtable-th-inner">
+                        <span>{col}</span>
+                        {isAdded && canEdit && (
+                          <button
+                            type="button"
+                            className="fe-subfield-del-btn"
+                            aria-label={`حذف ${col}`}
+                            title={`حذف ${col}`}
+                            onClick={() => onRemoveColumn(ci)}
+                          >
+                            ×
+                          </button>
+                        )}
                       </div>
-                    </td>
+                    </th>
                   )
                 })}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {item.subRows.map((rowLabel, ri) => (
+                <tr key={ri}>
+                  <th scope="row" className="fe-subtable-rowhead">{rowLabel}</th>
+                  {cols.map((col, ci) => {
+                    const key = `r${ri}_c${ci}`
+                    const cellVal = values[key] ?? ''
+                    return (
+                      <td key={ci}>
+                        <div className="fe-field-count-wrap">
+                          <input
+                            type="text"
+                            maxLength={SUBFIELD_MAX}
+                            className="fe-subtable-input"
+                            aria-label={`${item.text} — ${rowLabel} — ${col}`}
+                            placeholder="—"
+                            disabled={!canEdit}
+                            value={cellVal}
+                            onChange={(e) => onChange(key, e.target.value.slice(0, SUBFIELD_MAX))}
+                          />
+                          <CharCounter value={cellVal} max={SUBFIELD_MAX} />
+                        </div>
+                      </td>
+                    )
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {columnSeries && canEdit && (
+          <div className="fe-subfield-actions">
+            <button
+              type="button"
+              className="fe-subfield-add-btn"
+              onClick={onAddColumn}
+            >
+              {columnSeries.addButtonLabel}
+            </button>
+          </div>
+        )}
       </div>
     )
   }
 
   if (item.entryRows && item.entryRows > 0) {
+    const baseEntryRows = item.entryRows
+    const totalRows = resolveSubfieldEntryRowCount(item, data)
+    const hasAddedRows = totalRows > baseEntryRows
     return (
-      <div className="fe-subtable-scroll">
-        <table className="fe-subtable">
-          <thead>
-            <tr>
-              {cols.map((col, ci) => (
-                <th key={ci}>{col}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {Array.from({ length: item.entryRows }, (_, ri) => (
-              <tr key={ri}>
-                {cols.map((col, ci) => {
-                  const key = `r${ri}_c${ci}`
-                  const cellVal = values[key] ?? ''
-                  return (
-                    <td key={ci}>
-                      <div className="fe-field-count-wrap">
-                        <input
-                          type="text"
-                          maxLength={SUBFIELD_MAX}
-                          className="fe-subtable-input"
-                          aria-label={`${item.text} — صف ${ri + 1} — ${col}`}
-                          placeholder={ci === 0 ? String(ri + 1) : 'أدخل القيمة…'}
-                          disabled={!canEdit}
-                          value={cellVal}
-                          onChange={(e) => onChange(key, e.target.value.slice(0, SUBFIELD_MAX))}
-                        />
-                        <CharCounter value={cellVal} max={SUBFIELD_MAX} />
-                      </div>
-                    </td>
-                  )
-                })}
+      <div className="fe-subfields-block">
+        <div className="fe-subtable-scroll">
+          <table className="fe-subtable">
+            <thead>
+              <tr>
+                {cols.map((col, ci) => (
+                  <th key={ci}>{col}</th>
+                ))}
+                {hasAddedRows && canEdit && (
+                  <th className="fe-subtable-act-col" aria-label="حذف صف" />
+                )}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {Array.from({ length: totalRows }, (_, ri) => {
+                const isAddedRow = ri >= baseEntryRows
+                return (
+                  <tr key={ri}>
+                    {cols.map((col, ci) => {
+                      const key = `r${ri}_c${ci}`
+                      const cellVal = values[key] ?? ''
+                      return (
+                        <td key={ci}>
+                          <div className="fe-field-count-wrap">
+                            <input
+                              type="text"
+                              maxLength={SUBFIELD_MAX}
+                              className="fe-subtable-input"
+                              aria-label={`${item.text} — صف ${ri + 1} — ${col}`}
+                              placeholder={ci === 0 ? String(ri + 1) : 'أدخل القيمة…'}
+                              disabled={!canEdit}
+                              value={cellVal}
+                              onChange={(e) => onChange(key, e.target.value.slice(0, SUBFIELD_MAX))}
+                            />
+                            <CharCounter value={cellVal} max={SUBFIELD_MAX} />
+                          </div>
+                        </td>
+                      )
+                    })}
+                    {hasAddedRows && canEdit && (
+                      <td className="fe-subtable-act-cell">
+                        {isAddedRow && (
+                          <button
+                            type="button"
+                            className="fe-subfield-del-btn"
+                            aria-label={`حذف الصف ${ri + 1}`}
+                            title={`حذف الصف ${ri + 1}`}
+                            onClick={() => onRemoveEntryRow(ri)}
+                          >
+                            ×
+                          </button>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+        {canEdit && (
+          <div className="fe-subfield-actions">
+            <button
+              type="button"
+              className="fe-subfield-add-btn"
+              onClick={onAddEntryRow}
+            >
+              + إضافة صف
+            </button>
+          </div>
+        )}
       </div>
     )
   }
 
   return (
-    <div className="fe-subcards-grid">
-      {cols.map((col, ci) => {
-        const key = `r0_c${ci}`
-        const cellVal = values[key] ?? ''
-        return (
-          <label key={ci} className="fe-subcard">
-            <span className="fe-subcard-label">{col}</span>
-            <div className="fe-field-count-wrap">
-              <input
-                type="text"
-                maxLength={SUBFIELD_MAX}
-                className="fe-subcard-input"
-                placeholder="أدخل القيمة…"
-                disabled={!canEdit}
-                value={cellVal}
-                onChange={(e) => onChange(key, e.target.value.slice(0, SUBFIELD_MAX))}
-              />
-              <CharCounter value={cellVal} max={SUBFIELD_MAX} />
+    <div className="fe-subfields-block">
+      <div className="fe-subcards-grid">
+        {cols.map((col, ci) => {
+          const key = `r0_c${ci}`
+          const cellVal = values[key] ?? ''
+          const isAdded = ci >= baseColsLen
+          return (
+            <div key={ci} className="fe-subcard">
+              <div className="fe-subcard-head">
+                <span className="fe-subcard-label">{col}</span>
+                {isAdded && canEdit && (
+                  <button
+                    type="button"
+                    className="fe-subfield-del-btn"
+                    aria-label={`حذف ${col}`}
+                    title={`حذف ${col}`}
+                    onClick={() => onRemoveColumn(ci)}
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+              <div className="fe-field-count-wrap">
+                <input
+                  type="text"
+                  maxLength={SUBFIELD_MAX}
+                  className="fe-subcard-input"
+                  aria-label={`${item.text} — ${col}`}
+                  placeholder="أدخل القيمة…"
+                  disabled={!canEdit}
+                  value={cellVal}
+                  onChange={(e) => onChange(key, e.target.value.slice(0, SUBFIELD_MAX))}
+                />
+                <CharCounter value={cellVal} max={SUBFIELD_MAX} />
+              </div>
             </div>
-          </label>
-        )
-      })}
+          )
+        })}
+      </div>
+      {columnSeries && canEdit && (
+        <div className="fe-subfield-actions">
+          <button
+            type="button"
+            className="fe-subfield-add-btn"
+            onClick={onAddColumn}
+          >
+            {columnSeries.addButtonLabel}
+          </button>
+        </div>
+      )}
     </div>
   )
 }

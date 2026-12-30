@@ -20,8 +20,282 @@ import type {
   V17FormTemplate,
   V17ItemData,
   V17MatrixData,
+  V17PhotoDensity,
 } from '../../../../shared/forms'
 import { normalizeArabicSearch } from './formsEngine'
+
+export function normalizePhotoDensity(raw: unknown): V17PhotoDensity {
+  if (raw === 4 || raw === 8 || raw === 12) return raw
+  return 12
+}
+
+const FEMININE_ORDINALS = [
+  'الأولى',
+  'الثانية',
+  'الثالثة',
+  'الرابعة',
+  'الخامسة',
+  'السادسة',
+  'السابعة',
+  'الثامنة',
+  'التاسعة',
+  'العاشرة',
+] as const
+
+const MASCULINE_ORDINALS = [
+  'الأول',
+  'الثاني',
+  'الثالث',
+  'الرابع',
+  'الخامس',
+  'السادس',
+  'السابع',
+  'الثامن',
+  'التاسع',
+  'العاشر',
+] as const
+
+function toIndefiniteNoun(prefix: string): string {
+  const trimmed = prefix.trim()
+  if (trimmed.startsWith('ال') && trimmed.length > 3) {
+    return trimmed.slice(2)
+  }
+  return trimmed
+}
+
+export interface RepeatableColumnSeries {
+  addButtonLabel: string
+  labelForExtraIndex: (extraIdx: number) => string
+}
+
+/**
+ * Detects numbered or Arabic-ordinal repeated column series (e.g. "خلاط 1..4",
+ * "الطبقة الأولى..الرابعة", "المرحلة 1..3", "الوجه الأول..الثاني") so users can
+ * freely append/remove additional slots without a hard 4-slot cap.
+ */
+export function detectRepeatableColumnSeries(
+  columns: readonly string[] | undefined,
+): RepeatableColumnSeries | null {
+  if (!columns || columns.length < 2) return null
+  const last = columns[columns.length - 1]?.trim() ?? ''
+  const prev = columns[columns.length - 2]?.trim() ?? ''
+
+  // 1) Numeric suffix pattern: "خلاط 1", "خلاط 2", ... or "المرحلة 1", "المرحلة 2", ...
+  const numLast = /^(.+?)\s+(\d+)$/.exec(last)
+  const numPrev = /^(.+?)\s+(\d+)$/.exec(prev)
+  if (numLast && numPrev && numLast[1]!.trim() === numPrev[1]!.trim()) {
+    const lastN = Number(numLast[2])
+    const prevN = Number(numPrev[2])
+    if (Number.isInteger(lastN) && lastN === prevN + 1) {
+      const prefix = numLast[1]!.trim()
+      const noun = toIndefiniteNoun(prefix)
+      return {
+        addButtonLabel: `+ إضافة ${noun}`,
+        labelForExtraIndex: (extraIdx) => `${prefix} ${lastN + extraIdx + 1}`,
+      }
+    }
+  }
+
+  // 2) Feminine Arabic ordinal pattern: "الطبقة الأولى", "الطبقة الثانية", ...
+  const femLastIdx = FEMININE_ORDINALS.findIndex((ord) => last === ord || last.endsWith(` ${ord}`))
+  const femPrevIdx = FEMININE_ORDINALS.findIndex((ord) => prev === ord || prev.endsWith(` ${ord}`))
+  if (femLastIdx >= 1 && femPrevIdx === femLastIdx - 1) {
+    const lastOrd = FEMININE_ORDINALS[femLastIdx]!
+    const prevOrd = FEMININE_ORDINALS[femPrevIdx]!
+    const lastPrefix = last === lastOrd ? '' : last.slice(0, last.length - lastOrd.length).trim()
+    const prevPrefix = prev === prevOrd ? '' : prev.slice(0, prev.length - prevOrd.length).trim()
+    if (lastPrefix === prevPrefix) {
+      const noun = lastPrefix ? toIndefiniteNoun(lastPrefix) : 'عنصر'
+      return {
+        addButtonLabel: `+ إضافة ${noun}`,
+        labelForExtraIndex: (extraIdx) => {
+          const ordIndex = femLastIdx + extraIdx + 1
+          const suffix =
+            ordIndex < FEMININE_ORDINALS.length ? FEMININE_ORDINALS[ordIndex]! : String(ordIndex + 1)
+          return lastPrefix ? `${lastPrefix} ${suffix}` : suffix
+        },
+      }
+    }
+  }
+
+  // 3) Masculine Arabic ordinal pattern: "الوجه الأول", "الوجه الثاني", ...
+  const mascLastIdx = MASCULINE_ORDINALS.findIndex((ord) => last === ord || last.endsWith(` ${ord}`))
+  const mascPrevIdx = MASCULINE_ORDINALS.findIndex((ord) => prev === ord || prev.endsWith(` ${ord}`))
+  if (mascLastIdx >= 1 && mascPrevIdx === mascLastIdx - 1) {
+    const lastOrd = MASCULINE_ORDINALS[mascLastIdx]!
+    const prevOrd = MASCULINE_ORDINALS[mascPrevIdx]!
+    const lastPrefix = last === lastOrd ? '' : last.slice(0, last.length - lastOrd.length).trim()
+    const prevPrefix = prev === prevOrd ? '' : prev.slice(0, prev.length - prevOrd.length).trim()
+    if (lastPrefix === prevPrefix) {
+      const noun = lastPrefix ? toIndefiniteNoun(lastPrefix) : 'عنصر'
+      return {
+        addButtonLabel: `+ إضافة ${noun}`,
+        labelForExtraIndex: (extraIdx) => {
+          const ordIndex = mascLastIdx + extraIdx + 1
+          const suffix =
+            ordIndex < MASCULINE_ORDINALS.length ? MASCULINE_ORDINALS[ordIndex]! : String(ordIndex + 1)
+          return lastPrefix ? `${lastPrefix} ${suffix}` : suffix
+        },
+      }
+    }
+  }
+
+  return null
+}
+
+export function resolveSubfieldColumns(
+  item: V17FormItem,
+  data: V17ItemData | undefined,
+): string[] {
+  const base = item.columns ? [...item.columns] : []
+  if (base.length === 0) return base
+
+  const extra = Array.isArray(data?.extraColumns) ? [...data.extraColumns] : []
+  const series = detectRepeatableColumnSeries(base)
+
+  // Also ensure any persisted subfield column indices beyond base + extra remain visible
+  if (series && data?.subfields) {
+    let maxColIdx = base.length + extra.length - 1
+    for (const key of Object.keys(data.subfields)) {
+      const m = /^r\d+_c(\d+)$/.exec(key)
+      if (!m) continue
+      const ci = Number(m[1])
+      if (ci > maxColIdx) maxColIdx = ci
+    }
+    const targetExtraCount = Math.max(extra.length, maxColIdx - base.length + 1)
+    while (extra.length < targetExtraCount) {
+      extra.push(series.labelForExtraIndex(extra.length))
+    }
+  }
+
+  return [...base, ...extra]
+}
+
+export function resolveSubfieldEntryRowCount(
+  item: V17FormItem,
+  data: V17ItemData | undefined,
+): number {
+  const baseRows = item.entryRows ?? 0
+  if (baseRows <= 0) return 0
+  let total = baseRows + Math.max(0, data?.extraEntryRows ?? 0)
+  if (data?.subfields) {
+    for (const key of Object.keys(data.subfields)) {
+      const m = /^r(\d+)_c\d+$/.exec(key)
+      if (!m) continue
+      const ri = Number(m[1])
+      if (ri + 1 > total) total = ri + 1
+    }
+  }
+  return total
+}
+
+export function addSubfieldColumn(item: V17FormItem, prev: V17ItemData): V17ItemData {
+  const series = detectRepeatableColumnSeries(item.columns)
+  if (!series) return prev
+  const baseLen = item.columns?.length ?? 0
+  const currentCols = resolveSubfieldColumns(item, prev)
+  const currentExtras = currentCols.slice(baseLen)
+  const nextLabel = series.labelForExtraIndex(currentExtras.length)
+  return {
+    ...prev,
+    extraColumns: [...currentExtras, nextLabel],
+  }
+}
+
+export function removeSubfieldColumn(
+  item: V17FormItem,
+  prev: V17ItemData,
+  colIdxToRemove: number,
+): V17ItemData {
+  const baseLen = item.columns?.length ?? 0
+  if (colIdxToRemove < baseLen) return prev
+  const series = detectRepeatableColumnSeries(item.columns)
+  const currentCols = resolveSubfieldColumns(item, prev)
+  const currentExtras = currentCols.slice(baseLen)
+  const removeExtraIdx = colIdxToRemove - baseLen
+  if (removeExtraIdx < 0 || removeExtraIdx >= currentExtras.length) return prev
+
+  const nextExtraCount = currentExtras.length - 1
+  const nextExtras =
+    series
+      ? Array.from({ length: nextExtraCount }, (_, i) => series.labelForExtraIndex(i))
+      : currentExtras.filter((_, i) => i !== removeExtraIdx)
+
+  const nextSubfields: Record<string, string> = {}
+  for (const [key, val] of Object.entries(prev.subfields ?? {})) {
+    const m = /^r(\d+)_c(\d+)$/.exec(key)
+    if (!m) continue
+    const ri = Number(m[1])
+    const ci = Number(m[2])
+    if (ci === colIdxToRemove) continue
+    const nextCi = ci > colIdxToRemove ? ci - 1 : ci
+    nextSubfields[`r${ri}_c${nextCi}`] = val
+  }
+
+  const out: V17ItemData = {
+    ...prev,
+    subfields: nextSubfields,
+  }
+  if (nextExtras.length > 0) {
+    out.extraColumns = nextExtras
+  } else {
+    delete out.extraColumns
+  }
+  return out
+}
+
+export function addSubfieldEntryRow(item: V17FormItem, prev: V17ItemData): V17ItemData {
+  const baseRows = item.entryRows ?? 0
+  if (baseRows <= 0) return prev
+  const currentTotal = resolveSubfieldEntryRowCount(item, prev)
+  const nextRowIdx = currentTotal
+  return {
+    ...prev,
+    extraEntryRows: currentTotal - baseRows + 1,
+    subfields: {
+      ...(prev.subfields ?? {}),
+      [`r${nextRowIdx}_c0`]: String(nextRowIdx + 1),
+    },
+  }
+}
+
+export function removeSubfieldEntryRow(
+  item: V17FormItem,
+  prev: V17ItemData,
+  rowIdxToRemove: number,
+): V17ItemData {
+  const baseRows = item.entryRows ?? 0
+  if (baseRows <= 0 || rowIdxToRemove < baseRows) return prev
+  const currentTotal = resolveSubfieldEntryRowCount(item, prev)
+  if (rowIdxToRemove >= currentTotal) return prev
+
+  const nextSubfields: Record<string, string> = {}
+  for (const [key, val] of Object.entries(prev.subfields ?? {})) {
+    const m = /^r(\d+)_c(\d+)$/.exec(key)
+    if (!m) continue
+    const ri = Number(m[1])
+    const ci = Number(m[2])
+    if (ri === rowIdxToRemove) continue
+    const nextRi = ri > rowIdxToRemove ? ri - 1 : ri
+    const nextVal =
+      ci === 0 && ri > rowIdxToRemove && val.trim() === String(ri + 1)
+        ? String(nextRi + 1)
+        : val
+    nextSubfields[`r${nextRi}_c${ci}`] = nextVal
+  }
+
+  const nextExtra = Math.max(0, currentTotal - 1 - baseRows)
+  const out: V17ItemData = {
+    ...prev,
+    subfields: nextSubfields,
+  }
+  if (nextExtra > 0) {
+    out.extraEntryRows = nextExtra
+  } else {
+    delete out.extraEntryRows
+  }
+  return out
+}
 
 export function todaySaudiIsoDate(): string {
   try {
@@ -208,6 +482,18 @@ function buildDefaultItemsMap(
             ...(def.subfields ?? {}),
             ...(saved.subfields && typeof saved.subfields === 'object' ? saved.subfields : {}),
           }
+          if (Array.isArray(saved.extraColumns) && saved.extraColumns.length > 0) {
+            merged.extraColumns = saved.extraColumns
+              .filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
+              .map((c) => c.trim())
+          }
+          if (
+            typeof saved.extraEntryRows === 'number' &&
+            Number.isInteger(saved.extraEntryRows) &&
+            saved.extraEntryRows > 0
+          ) {
+            merged.extraEntryRows = saved.extraEntryRows
+          }
         }
         items[key] = merged
       } else {
@@ -297,7 +583,7 @@ export function initializeV17Payload(
     projectCode: rawV17?.projectCode ?? defaults?.projectCode ?? '',
     supervisorName: defaultSupervisor,
     managerName: rawV17?.managerName ?? defaults?.managerName ?? '',
-    photoDensity: rawV17?.photoDensity === 16 ? 16 : 12,
+    photoDensity: normalizePhotoDensity(rawV17?.photoDensity),
   }
 
   // Extract soft fallback from legacy `contexts` only when no V17 data exists at all
@@ -711,12 +997,14 @@ export function computeLiveProgress(form: V17FormTemplate, v17: V17FormPayload) 
   return computeV17SubmissionProgress(form, { v17 })
 }
 
-function formatSubfieldsInline(item: V17FormItem, subfields: Record<string, string> | undefined): string {
-  if (!subfields || !item.columns || item.columns.length === 0) return ''
+function formatSubfieldsInline(item: V17FormItem, data: V17ItemData | undefined): string {
+  const subfields = data?.subfields
+  const cols = resolveSubfieldColumns(item, data)
+  if (!subfields || cols.length === 0) return ''
   const parts: string[] = []
   if (item.subRows && item.subRows.length > 0) {
     item.subRows.forEach((rowLabel, ri) => {
-      const vals = item.columns!
+      const vals = cols
         .map((col, ci) => {
           const v = subfields[`r${ri}_c${ci}`]?.trim()
           return v ? `${col}: ${v}` : ''
@@ -725,8 +1013,9 @@ function formatSubfieldsInline(item: V17FormItem, subfields: Record<string, stri
       if (vals.length > 0) parts.push(`${rowLabel} (${vals.join('، ')})`)
     })
   } else if (item.entryRows && item.entryRows > 0) {
-    for (let ri = 0; ri < item.entryRows; ri++) {
-      const vals = item.columns
+    const totalRows = resolveSubfieldEntryRowCount(item, data)
+    for (let ri = 0; ri < totalRows; ri++) {
+      const vals = cols
         .map((col, ci) => {
           const v = subfields[`r${ri}_c${ci}`]?.trim()
           return v ? `${col}: ${v}` : ''
@@ -735,7 +1024,7 @@ function formatSubfieldsInline(item: V17FormItem, subfields: Record<string, stri
       if (vals.length > 1) parts.push(vals.join(' | '))
     }
   } else {
-    item.columns.forEach((col, ci) => {
+    cols.forEach((col, ci) => {
       const v = subfields[`r0_c${ci}`]?.trim()
       if (v) parts.push(`${col}: ${v}`)
     })
@@ -811,7 +1100,7 @@ function buildRafidSectionForBatch(
         }
       }
 
-      const subSummary = item.itemType === 'subfields' ? formatSubfieldsInline(item, data.subfields) : ''
+      const subSummary = item.itemType === 'subfields' ? formatSubfieldsInline(item, data) : ''
       const cleanNote = data.note?.trim() ?? ''
 
       if (data.checked) {

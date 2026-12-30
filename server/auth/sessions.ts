@@ -33,17 +33,56 @@ export interface SessionOptions {
   renewIntervalSeconds?: number
 }
 
+import type {
+  AccountType,
+  LandingModule,
+  ModuleAccessLevel,
+  ModuleAccessMap,
+} from '../../shared/projects.ts'
+
 export interface AuthenticatedSessionUser {
   id: string
   name: string
   roles: string[]
   isAdmin: boolean
+  accountType: AccountType
+  moduleAccess: ModuleAccessMap
+  defaultLandingModule: LandingModule
 }
 
 export interface ResolvedSession {
   user: AuthenticatedSessionUser
   renewed: boolean
   expiresAt: string
+}
+
+function normalizeAccountType(raw: unknown): AccountType {
+  if (raw === 'contractor' || raw === 'consultant') return raw
+  return 'internal'
+}
+
+function normalizeAccessLevel(raw: unknown): ModuleAccessLevel {
+  if (raw === 'viewer' || raw === 'supervisor' || raw === 'dept_manager') return raw
+  return 'hidden'
+}
+
+function normalizeModuleAccess(raw: unknown, accountType: AccountType): ModuleAccessMap {
+  if (accountType !== 'internal' || !raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { projects: 'hidden', inventory: 'hidden', management: 'hidden' }
+  }
+  const obj = raw as Record<string, unknown>
+  return {
+    projects: normalizeAccessLevel(obj.projects),
+    inventory: normalizeAccessLevel(obj.inventory),
+    management: normalizeAccessLevel(obj.management),
+  }
+}
+
+function normalizeLandingModule(raw: unknown): LandingModule {
+  if (raw === 'portal' || raw === 'projects' || raw === 'inventory' || raw === 'management') {
+    return raw
+  }
+  return 'projects'
 }
 
 export const validLogin = /^[a-z0-9][a-z0-9._-]{2,63}$/
@@ -126,20 +165,27 @@ export class Sessions {
       id: string
       name: string
       roles: string[]
+      account_type: string
+      module_access: unknown
+      default_landing_module: string
       renewed: boolean
       expires_at: Date | string
     }>(
-      'SELECT id, name, roles, renewed, expires_at FROM internal.session_user_v3($1,$2,$3)',
+      'SELECT id, name, roles, account_type, module_access, default_landing_module, renewed, expires_at FROM internal.session_user_v4($1,$2,$3)',
       [digest(token), this.ttlSeconds, this.renewIntervalSeconds],
     )).rows[0]
     if (!row) return undefined
     const roles = Array.isArray(row.roles) ? row.roles : []
+    const accountType = normalizeAccountType(row.account_type)
     return {
       user: {
         id: row.id,
         name: row.name,
         roles,
-        isAdmin: roles.includes('system_admin'),
+        isAdmin: accountType === 'internal' && roles.includes('system_admin'),
+        accountType,
+        moduleAccess: normalizeModuleAccess(row.module_access, accountType),
+        defaultLandingModule: normalizeLandingModule(row.default_landing_module),
       },
       renewed: row.renewed === true,
       expiresAt: row.expires_at instanceof Date ? row.expires_at.toISOString() : String(row.expires_at),

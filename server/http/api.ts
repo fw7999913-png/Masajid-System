@@ -14,7 +14,7 @@ import { ArchiveService } from '../services/archive/archiveService.ts'
 import { TrashConflictError, TrashService } from '../services/trash.ts'
 import { WorkspaceService, type BinaryContentResult } from '../services/workspace.ts'
 import { parseReportFormat, ReportsService, type GeneratedReport } from '../services/reports/reportsService.ts'
-import { ForbiddenError } from '../domain/authorization.ts'
+import { ForbiddenError, requireModuleAccess } from '../domain/authorization.ts'
 import { NotFoundError } from '../domain/errors.ts'
 import { ValidationError } from '../contracts/validation.ts'
 import { MAX_IMAGE_BYTES, PayloadTooLargeError, UnsupportedMediaError } from '../storage/imageValidation.ts'
@@ -277,6 +277,30 @@ export function createApi(
         res.setHeader('Set-Cookie', cookie('', 0))
         return send(204)
       }
+
+      // Central module access enforcement (blocks hidden modules and external contractor/consultant accounts)
+      if (reqPath === '/api/inventory' || reqPath.startsWith('/api/inventory/')) {
+        requireModuleAccess(user, 'inventory', 'viewer')
+      } else if (reqPath === '/api/mgmt' || reqPath.startsWith('/api/mgmt/')) {
+        requireModuleAccess(user, 'management', 'viewer')
+      } else if (
+        reqPath === '/api/projects' ||
+        reqPath.startsWith('/api/projects/') ||
+        reqPath === '/api/project-files' ||
+        reqPath === '/api/observation-categories' ||
+        reqPath === '/api/forms' ||
+        reqPath.startsWith('/api/forms/') ||
+        reqPath === '/api/sync/manifest' ||
+        reqPath === '/api/trash' ||
+        reqPath.startsWith('/api/trash/') ||
+        reqPath === '/api/notebook' ||
+        reqPath.startsWith('/api/notebook/') ||
+        reqPath === '/api/lessons' ||
+        reqPath.startsWith('/api/lessons/')
+      ) {
+        requireModuleAccess(user, 'projects', 'viewer')
+      }
+
       if (reqPath === '/api/project-files' && method === 'GET') return send(200, await projects.fileChoices(actor))
       if (reqPath === '/api/observation-categories' && method === 'GET') return send(200, await field.listCategories(actor))
       if (reqPath === '/api/projects' && method === 'GET') return send(200, await projects.list(actor))
@@ -800,6 +824,11 @@ export function createApi(
         const adminRoleUserId = reqPath.match(/^\/api\/admin\/users\/([^/]+)\/role$/)?.[1]
         if (adminRoleUserId && method === 'PATCH') {
           await admin.setUserRole(actor, adminRoleUserId, await body(req))
+          return send(204)
+        }
+        const adminAccessUserId = reqPath.match(/^\/api\/admin\/users\/([^/]+)\/access$/)?.[1]
+        if (adminAccessUserId && method === 'PATCH') {
+          await admin.setUserAccess(actor, adminAccessUserId, await body(req))
           return send(204)
         }
         const adminResetUserId = reqPath.match(/^\/api\/admin\/users\/([^/]+)\/reset-password$/)?.[1]

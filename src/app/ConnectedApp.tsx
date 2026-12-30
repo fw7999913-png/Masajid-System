@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router'
 import type { ProjectArchiveSummary } from '../../shared/archive'
 import type { ProjectDefectsResponse } from '../../shared/defects'
 import type { ObservationCategory, ObservationRecord, VisitRecord } from '../../shared/field'
@@ -33,6 +33,12 @@ import { ReadOnlyBanner } from '../shared/components/ReadOnlyBanner'
 import { RemoteData } from '../shared/components/RemoteData'
 import { NotFoundPage } from '../shared/components/NotFoundPage'
 import { api, ApiError, errorMessage } from '../shared/lib/api'
+import { setActiveCustomLabelsUserId } from '../shared/lib/customLabels'
+import {
+  hasVisibleModule,
+  isExternalAccountUser,
+  resolveDefaultLandingPath,
+} from '../shared/lib/moduleAccess'
 import { UnsavedChangesProvider } from '../shared/components/UnsavedChangesProvider'
 import { AppShell } from './AppShell'
 import { AssociationPortalPage } from './AssociationPortalPage'
@@ -477,6 +483,24 @@ function ConnectedProjectIssues() {
   )
 }
 
+function ModuleDeniedPanel({ user, sectionLabel }: { user: Person; sectionLabel: string }) {
+  const isExternal = isExternalAccountUser(user)
+  const fallback = resolveDefaultLandingPath(user)
+  return (
+    <section className="detail-panel" role="alert">
+      <h1>صلاحية غير متاحة</h1>
+      <p className="muted-line">
+        {isExternal
+          ? 'حسابات المقاولين والمكاتب الهندسية معزولة عن الأقسام الداخلية للجمعية.'
+          : `ليس لديك صلاحية الوصول إلى ${sectionLabel}.`}
+      </p>
+      {!isExternal && fallback !== '/portal' && (
+        <Link className="button-link" to={fallback}>الانتقال إلى القسم المتاح</Link>
+      )}
+    </section>
+  )
+}
+
 function ConnectedWorkspace({
   user,
   onLogout,
@@ -485,6 +509,7 @@ function ConnectedWorkspace({
   onLogout: () => void
 }) {
   const { pathname } = useLocation()
+  const navigate = useNavigate()
   const [sidebarProjects, setSidebarProjects] = useState<ProjectRecord[]>([])
   const [projectsTick, setProjectsTick] = useState(0)
   const [pageRefreshTick, setPageRefreshTick] = useState(0)
@@ -497,9 +522,32 @@ function ConnectedWorkspace({
     }
   })
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const landedForUserRef = useRef<string | null>(null)
+
+  const canAccessProjects = hasVisibleModule(user, 'projects')
+  const canAccessInventory = hasVisibleModule(user, 'inventory')
+  const canAccessManagement = hasVisibleModule(user, 'management')
+  const defaultLandingPath = resolveDefaultLandingPath(user)
+
+  // Isolate client-side custom labels cache & sync by authenticated userId
+  useEffect(() => {
+    setActiveCustomLabelsUserId(user.id)
+  }, [user.id])
+
+  // Apply default landing module once on initial entry to '/'
+  useEffect(() => {
+    if (landedForUserRef.current === user.id) return
+    landedForUserRef.current = user.id
+    if (pathname === '/' && defaultLandingPath !== '/') {
+      navigate(defaultLandingPath, { replace: true })
+    }
+  }, [user.id, pathname, defaultLandingPath, navigate])
 
   // Keep Quick Project Switcher synchronized with the user's real projects list
   useEffect(() => {
+    if (!canAccessProjects) {
+      return
+    }
     const controller = new AbortController()
     api<ProjectRecord[]>('projects', 'GET', undefined, controller.signal)
       .then((list) => {
@@ -507,7 +555,9 @@ function ConnectedWorkspace({
       })
       .catch(() => {})
     return () => controller.abort()
-  }, [user.id, projectsTick, pathname])
+  }, [user.id, projectsTick, pathname, canAccessProjects])
+
+  const effectiveSidebarProjects = canAccessProjects ? sidebarProjects : []
 
   const handleToggleCollapse = useCallback(() => {
     setSidebarCollapsed((prev) => {
@@ -539,7 +589,8 @@ function ConnectedWorkspace({
   return (
     <AppShell
       connected
-      projects={sidebarProjects}
+      user={user}
+      projects={effectiveSidebarProjects}
       sidebarCollapsed={sidebarCollapsed}
       mobileNavOpen={mobileNavOpen}
       onOpenMobileNav={() => setMobileNavOpen(true)}
@@ -548,7 +599,7 @@ function ConnectedWorkspace({
       sidebar={
         <Sidebar
           user={user}
-          projects={sidebarProjects}
+          projects={effectiveSidebarProjects}
           collapsed={sidebarCollapsed}
           mobileOpen={mobileNavOpen}
           onToggleCollapse={handleToggleCollapse}
@@ -561,86 +612,122 @@ function ConnectedWorkspace({
         <Route
           path="/"
           element={
-            <RemoteData<ProjectRecord[]> key={`projects-home:${projectsTick}`} path="projects">
-              {(projects) => (
-                <ProjectsPage
-                  projects={projects}
-                  supervisor={user}
-                  connected
-                  onProjectsChanged={bumpProjects}
-                />
-              )}
-            </RemoteData>
+            canAccessProjects ? (
+              <RemoteData<ProjectRecord[]> key={`projects-home:${projectsTick}`} path="projects">
+                {(projects) => (
+                  <ProjectsPage
+                    projects={projects}
+                    supervisor={user}
+                    connected
+                    onProjectsChanged={bumpProjects}
+                  />
+                )}
+              </RemoteData>
+            ) : defaultLandingPath !== '/' ? (
+              <Navigate to={defaultLandingPath} replace />
+            ) : (
+              <ModuleDeniedPanel user={user} sectionLabel="قسم المشاريع" />
+            )
           }
         />
         <Route
           path="/projects"
           element={
-            <RemoteData<ProjectRecord[]> key={`projects-all:${projectsTick}`} path="projects">
-              {(projects) => (
-                <ProjectsPage
-                  projects={projects}
-                  supervisor={user}
-                  connected
-                  initialFocus="directory"
-                  onProjectsChanged={bumpProjects}
-                />
-              )}
-            </RemoteData>
+            canAccessProjects ? (
+              <RemoteData<ProjectRecord[]> key={`projects-all:${projectsTick}`} path="projects">
+                {(projects) => (
+                  <ProjectsPage
+                    projects={projects}
+                    supervisor={user}
+                    connected
+                    initialFocus="directory"
+                    onProjectsChanged={bumpProjects}
+                  />
+                )}
+              </RemoteData>
+            ) : (
+              <ModuleDeniedPanel user={user} sectionLabel="قسم المشاريع" />
+            )
           }
         />
         <Route
           path="/portal"
-          element={<AssociationPortalPage user={user} projects={sidebarProjects} />}
+          element={<AssociationPortalPage user={user} projects={effectiveSidebarProjects} />}
         />
         <Route
           path="/profile"
-          element={<ProfilePage user={user} projects={sidebarProjects} onLogout={onLogout} />}
+          element={<ProfilePage user={user} projects={effectiveSidebarProjects} onLogout={onLogout} />}
         />
         <Route
           path="/inv"
           element={
-            <ModuleComingSoonPage
-              title="قسم المخزون"
-              description="إدارة المستودع والجرد السنوي والتدوير السنوي والعجز والزيادة وسلة الصرف وتنبيهات الانخفاض."
-              icon="box"
-              tone="sand"
-            />
+            canAccessInventory ? (
+              <ModuleComingSoonPage
+                title="قسم المخزون"
+                description="إدارة المستودع والجرد السنوي والتدوير السنوي والعجز والزيادة وسلة الصرف وتنبيهات الانخفاض."
+                icon="box"
+                tone="sand"
+              />
+            ) : (
+              <ModuleDeniedPanel user={user} sectionLabel="قسم المخزون" />
+            )
           }
         />
         <Route
           path="/mgmt"
           element={
-            <ModuleComingSoonPage
-              title="قسم الإدارة"
-              description="إدارة العمليات الإدارية العامة للجمعية والمراسلات والملفات والتقارير التشغيلية."
-              icon="briefcase"
-              tone="sky"
-            />
+            canAccessManagement ? (
+              <ModuleComingSoonPage
+                title="قسم الإدارة"
+                description="إدارة العمليات الإدارية العامة للجمعية والمراسلات والملفات والتقارير التشغيلية."
+                icon="briefcase"
+                tone="sky"
+              />
+            ) : (
+              <ModuleDeniedPanel user={user} sectionLabel="قسم الإدارة" />
+            )
           }
         />
-        <Route path="/notebook" element={<NotebookPage project={null} connected />} />
-        <Route path="/lessons" element={<LessonsBankPage connected />} />
+        <Route
+          path="/notebook"
+          element={
+            canAccessProjects ? <NotebookPage project={null} connected /> : <ModuleDeniedPanel user={user} sectionLabel="قسم المشاريع" />
+          }
+        />
+        <Route
+          path="/lessons"
+          element={
+            canAccessProjects ? <LessonsBankPage connected /> : <ModuleDeniedPanel user={user} sectionLabel="قسم المشاريع" />
+          }
+        />
         <Route
           path="/trash"
           element={
-            <>
-              <ContentTopBar breadcrumbs={[{ label: 'المشاريع', to: '/' }, { label: 'سلة المحذوفات' }]} />
-              <TrashPage connected isAdmin={user.isAdmin} onProjectsChanged={bumpProjects} />
-            </>
+            canAccessProjects ? (
+              <>
+                <ContentTopBar breadcrumbs={[{ label: 'المشاريع', to: '/' }, { label: 'سلة المحذوفات' }]} />
+                <TrashPage connected isAdmin={user.isAdmin} onProjectsChanged={bumpProjects} />
+              </>
+            ) : (
+              <ModuleDeniedPanel user={user} sectionLabel="قسم المشاريع" />
+            )
           }
         />
         <Route
           path="/calculator"
           element={
-            <RemoteData<ProjectRecord[]> path="projects">
-              {(projects) => (
-                <>
-                  <ContentTopBar breadcrumbs={[{ label: 'المشاريع', to: '/' }, { label: 'الحاسبة الهندسية' }]} />
-                  <CalculatorPage projects={projects} />
-                </>
-              )}
-            </RemoteData>
+            canAccessProjects ? (
+              <RemoteData<ProjectRecord[]> path="projects">
+                {(projects) => (
+                  <>
+                    <ContentTopBar breadcrumbs={[{ label: 'المشاريع', to: '/' }, { label: 'الحاسبة الهندسية' }]} />
+                    <CalculatorPage projects={projects} />
+                  </>
+                )}
+              </RemoteData>
+            ) : (
+              <ModuleDeniedPanel user={user} sectionLabel="قسم المشاريع" />
+            )
           }
         />
         <Route
@@ -663,7 +750,7 @@ function ConnectedWorkspace({
                 <section className="detail-panel" role="alert">
                   <h1>صلاحية غير متاحة</h1>
                   <p className="muted-line">إدارة النظام وسجل التدقيق مخصصة لمدير النظام فقط.</p>
-                  <Link className="button-link" to="/">العودة إلى المشاريع</Link>
+                  <Link className="button-link" to={defaultLandingPath}>العودة</Link>
                 </section>
               )}
             </>
@@ -672,32 +759,36 @@ function ConnectedWorkspace({
         <Route
           path="/projects/new"
           element={
-            <RemoteData<FileChoice[]> path="project-files">
-              {(files) => (
-                <>
-                  <ContentTopBar breadcrumbs={[{ label: 'المشاريع', to: '/' }, { label: 'إنشاء مشروع جديد' }]} />
-                  <CreateProject user={user} files={files} />
-                </>
-              )}
-            </RemoteData>
+            canAccessProjects ? (
+              <RemoteData<FileChoice[]> path="project-files">
+                {(files) => (
+                  <>
+                    <ContentTopBar breadcrumbs={[{ label: 'المشاريع', to: '/' }, { label: 'إنشاء مشروع جديد' }]} />
+                    <CreateProject user={user} files={files} />
+                  </>
+                )}
+              </RemoteData>
+            ) : (
+              <ModuleDeniedPanel user={user} sectionLabel="قسم المشاريع" />
+            )
           }
         />
-        <Route path="/projects/:projectId" element={<ConnectedDetail user={user} onProjectsChanged={bumpProjects} />} />
-        <Route path="/projects/:projectId/daily-followup" element={<ConnectedDailyFollowUp user={user} />} />
-        <Route path="/projects/:projectId/daily-followup/:visitId" element={<ConnectedDailyFollowUp user={user} />} />
-        <Route path="/projects/:projectId/notebook" element={<ConnectedProjectNotebook />} />
-        <Route path="/projects/:projectId/documents" element={<ConnectedProjectDocuments />} />
-        <Route path="/projects/:projectId/issues" element={<ConnectedProjectIssues />} />
-        <Route path="/projects/:projectId/visits" element={<ConnectedVisits />} />
-        <Route path="/projects/:projectId/observations" element={<ConnectedObservations user={user} />} />
-        <Route path="/projects/:projectId/forms" element={<ConnectedFormsCatalog />} />
-        <Route path="/projects/:projectId/forms/templates/:templateId/new" element={<ConnectedNewFormSubmission user={user} />} />
-        <Route path="/projects/:projectId/forms/submissions/:submissionId" element={<ConnectedEditFormSubmission user={user} />} />
-        <Route path="/projects/:projectId/quantities" element={<ConnectedQuantities />} />
+        <Route path="/projects/:projectId" element={canAccessProjects ? <ConnectedDetail user={user} onProjectsChanged={bumpProjects} /> : <ModuleDeniedPanel user={user} sectionLabel="قسم المشاريع" />} />
+        <Route path="/projects/:projectId/daily-followup" element={canAccessProjects ? <ConnectedDailyFollowUp user={user} /> : <ModuleDeniedPanel user={user} sectionLabel="قسم المشاريع" />} />
+        <Route path="/projects/:projectId/daily-followup/:visitId" element={canAccessProjects ? <ConnectedDailyFollowUp user={user} /> : <ModuleDeniedPanel user={user} sectionLabel="قسم المشاريع" />} />
+        <Route path="/projects/:projectId/notebook" element={canAccessProjects ? <ConnectedProjectNotebook /> : <ModuleDeniedPanel user={user} sectionLabel="قسم المشاريع" />} />
+        <Route path="/projects/:projectId/documents" element={canAccessProjects ? <ConnectedProjectDocuments /> : <ModuleDeniedPanel user={user} sectionLabel="قسم المشاريع" />} />
+        <Route path="/projects/:projectId/issues" element={canAccessProjects ? <ConnectedProjectIssues /> : <ModuleDeniedPanel user={user} sectionLabel="قسم المشاريع" />} />
+        <Route path="/projects/:projectId/visits" element={canAccessProjects ? <ConnectedVisits /> : <ModuleDeniedPanel user={user} sectionLabel="قسم المشاريع" />} />
+        <Route path="/projects/:projectId/observations" element={canAccessProjects ? <ConnectedObservations user={user} /> : <ModuleDeniedPanel user={user} sectionLabel="قسم المشاريع" />} />
+        <Route path="/projects/:projectId/forms" element={canAccessProjects ? <ConnectedFormsCatalog /> : <ModuleDeniedPanel user={user} sectionLabel="قسم المشاريع" />} />
+        <Route path="/projects/:projectId/forms/templates/:templateId/new" element={canAccessProjects ? <ConnectedNewFormSubmission user={user} /> : <ModuleDeniedPanel user={user} sectionLabel="قسم المشاريع" />} />
+        <Route path="/projects/:projectId/forms/submissions/:submissionId" element={canAccessProjects ? <ConnectedEditFormSubmission user={user} /> : <ModuleDeniedPanel user={user} sectionLabel="قسم المشاريع" />} />
+        <Route path="/projects/:projectId/quantities" element={canAccessProjects ? <ConnectedQuantities /> : <ModuleDeniedPanel user={user} sectionLabel="قسم المشاريع" />} />
         <Route path="/projects/:projectId/costs" element={<ConnectedCostsRedirect />} />
-        <Route path="/projects/:projectId/defects" element={<ConnectedDefects />} />
-        <Route path="/projects/:projectId/reports" element={<ConnectedReports />} />
-        <Route path="/projects/:projectId/archive" element={<ConnectedArchive />} />
+        <Route path="/projects/:projectId/defects" element={canAccessProjects ? <ConnectedDefects /> : <ModuleDeniedPanel user={user} sectionLabel="قسم المشاريع" />} />
+        <Route path="/projects/:projectId/reports" element={canAccessProjects ? <ConnectedReports /> : <ModuleDeniedPanel user={user} sectionLabel="قسم المشاريع" />} />
+        <Route path="/projects/:projectId/archive" element={canAccessProjects ? <ConnectedArchive /> : <ModuleDeniedPanel user={user} sectionLabel="قسم المشاريع" />} />
         <Route path="*" element={<NotFoundPage connected />} />
       </Routes>
     </AppShell>
@@ -711,18 +802,33 @@ export function ConnectedApp() {
 
   useEffect(() => {
     const controller = new AbortController()
-    const end = () => { setError(''); setUser(null) }
+    const end = () => {
+      setActiveCustomLabelsUserId(null)
+      setError('')
+      setUser(null)
+    }
     window.addEventListener('masajid-session-ended', end)
     api<Person>('session', 'GET', undefined, controller.signal).then(
-      (person) => { if (!controller.signal.aborted) setUser(person) },
+      (person) => {
+        if (!controller.signal.aborted) {
+          setActiveCustomLabelsUserId(person.id)
+          setUser(person)
+        }
+      },
       (err) => { if (!controller.signal.aborted && !(err instanceof ApiError && err.status === 401)) setError(errorMessage(err)) },
     )
     return () => { window.removeEventListener('masajid-session-ended', end); controller.abort() }
   }, [attempt])
 
   async function logout() {
-    try { await api('logout', 'POST', {}); setError(''); setUser(null) }
-    catch (err) { if (!(err instanceof ApiError && err.status === 401)) setError(errorMessage(err)) }
+    try {
+      await api('logout', 'POST', {})
+      setActiveCustomLabelsUserId(null)
+      setError('')
+      setUser(null)
+    } catch (err) {
+      if (!(err instanceof ApiError && err.status === 401)) setError(errorMessage(err))
+    }
   }
 
   if (user) {

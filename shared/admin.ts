@@ -45,7 +45,17 @@ export interface AdminUserRecord {
   displayName: string
   active: boolean
   roles: string[]
+  accountType: import('./projects.ts').AccountType
+  moduleAccess: import('./projects.ts').ModuleAccessMap
+  defaultLandingModule: import('./projects.ts').LandingModule
   createdAt: string
+}
+
+export interface AdminUserAccessInput {
+  accountType: import('./projects.ts').AccountType
+  isSystemAdmin: boolean
+  moduleAccess: import('./projects.ts').ModuleAccessMap
+  defaultLandingModule: import('./projects.ts').LandingModule
 }
 
 export interface AdminAuditEventRecord {
@@ -64,6 +74,9 @@ export interface AdminCreateUserResponse {
   login: string
   displayName: string
   role: AssignableUserRole
+  accountType?: import('./projects.ts').AccountType
+  moduleAccess?: import('./projects.ts').ModuleAccessMap
+  defaultLandingModule?: import('./projects.ts').LandingModule
 }
 
 export interface AdminProjectMember {

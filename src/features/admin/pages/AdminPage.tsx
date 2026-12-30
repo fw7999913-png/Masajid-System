@@ -10,22 +10,25 @@ import type {
   AdminAuditEventRecord,
   AdminProjectSummary,
   AdminSystemStatus,
+  AdminUserAccessInput,
   AdminUserRecord,
-  AssignableUserRole,
 } from '../../../../shared/admin'
+import type {
+  AccountType,
+  LandingModule,
+  ModuleAccessLevel,
+} from '../../../../shared/projects'
 import { Icon } from '../../../shared/components/Icon'
 import { SlideOverDrawer } from '../../../shared/components/SlideOverDrawer'
 import { api, errorMessage } from '../../../shared/lib/api'
 import { formatSaudiDateTime } from '../../../shared/lib/formatDateTime'
+import {
+  ACCOUNT_TYPE_LABELS,
+  LANDING_MODULE_LABELS,
+  MODULE_LEVEL_LABELS,
+} from '../../../shared/lib/moduleAccess'
 
 type AdminTab = 'users' | 'projects' | 'status' | 'audit'
-
-const ROLE_LABELS: Record<string, string> = {
-  system_admin: 'مدير النظام',
-  supervisor: 'مشرف ميداني',
-  employee: 'موظف',
-  lesson_approver: 'معتمد دروس',
-}
 
 const PROJECT_ROLE_LABELS: Record<string, string> = {
   responsible: 'مشرف مسؤول',
@@ -53,10 +56,28 @@ function parseTab(raw: string | null): AdminTab {
   return 'users'
 }
 
-function primaryRoleForUser(u: AdminUserRecord): AssignableUserRole {
-  if (u.roles.includes('system_admin')) return 'system_admin'
-  if (u.roles.includes('supervisor')) return 'supervisor'
-  return 'employee'
+function accessProfileFromUser(u: AdminUserRecord): AdminUserAccessInput {
+  return {
+    accountType: u.accountType ?? 'internal',
+    isSystemAdmin: u.roles.includes('system_admin'),
+    moduleAccess: {
+      projects: u.moduleAccess?.projects ?? 'hidden',
+      inventory: u.moduleAccess?.inventory ?? 'hidden',
+      management: u.moduleAccess?.management ?? 'hidden',
+    },
+    defaultLandingModule: u.defaultLandingModule ?? 'projects',
+  }
+}
+
+function accessProfilesEqual(a: AdminUserAccessInput, b: AdminUserAccessInput): boolean {
+  return (
+    a.accountType === b.accountType &&
+    a.isSystemAdmin === b.isSystemAdmin &&
+    a.moduleAccess.projects === b.moduleAccess.projects &&
+    a.moduleAccess.inventory === b.moduleAccess.inventory &&
+    a.moduleAccess.management === b.moduleAccess.management &&
+    a.defaultLandingModule === b.defaultLandingModule
+  )
 }
 
 export function AdminPage({ currentUserId }: { currentUserId: string }) {
@@ -75,12 +96,17 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
   const [createUserOpen, setCreateUserOpen] = useState(false)
   const [newLogin, setNewLogin] = useState('')
   const [newName, setNewName] = useState('')
-  const [newRole, setNewRole] = useState<AssignableUserRole>('supervisor')
+  const [newAccountType, setNewAccountType] = useState<AccountType>('internal')
+  const [newIsSystemAdmin, setNewIsSystemAdmin] = useState(false)
+  const [newProjectsLevel, setNewProjectsLevel] = useState<ModuleAccessLevel>('supervisor')
+  const [newInventoryLevel, setNewInventoryLevel] = useState<ModuleAccessLevel>('hidden')
+  const [newManagementLevel, setNewManagementLevel] = useState<ModuleAccessLevel>('hidden')
+  const [newDefaultLanding, setNewDefaultLanding] = useState<LandingModule>('projects')
   const [newPassword, setNewPassword] = useState('')
   const [userBusy, setUserBusy] = useState(false)
 
-  // Inline role selection map per user
-  const [roleDrafts, setRoleDrafts] = useState<Record<string, AssignableUserRole>>({})
+  // Unified access drafts per user
+  const [accessDrafts, setAccessDrafts] = useState<Record<string, AdminUserAccessInput>>({})
 
   // Reset password slide-over drawer
   const [resetTarget, setResetTarget] = useState<AdminUserRecord | null>(null)
@@ -99,12 +125,12 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
   const [toDate, setToDate] = useState('')
   const [auditBusy, setAuditBusy] = useState(false)
 
-  function syncRoleDrafts(userList: AdminUserRecord[]) {
-    const next: Record<string, AssignableUserRole> = {}
+  function syncAccessDrafts(userList: AdminUserRecord[]) {
+    const next: Record<string, AdminUserAccessInput> = {}
     for (const u of userList) {
-      next[u.id] = primaryRoleForUser(u)
+      next[u.id] = accessProfileFromUser(u)
     }
-    setRoleDrafts(next)
+    setAccessDrafts(next)
   }
 
   async function refreshAll() {
@@ -116,7 +142,7 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
     ])
     setStatus(st)
     setUsers(us)
-    syncRoleDrafts(us)
+    syncAccessDrafts(us)
     setProjects(pr)
     setAudits(au)
     if (!assignProjectId && pr[0]) setAssignProjectId(pr[0].id)
@@ -137,7 +163,7 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
         if (!active) return
         setStatus(st)
         setUsers(us)
-        syncRoleDrafts(us)
+        syncAccessDrafts(us)
         setProjects(pr)
         setAudits(au)
         if (pr[0]) setAssignProjectId(pr[0].id)
@@ -165,14 +191,30 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
     setNotice('')
     setUserBusy(true)
     try {
+      const isExternal = newAccountType !== 'internal'
       const created = await api<{ id: string; login: string; displayName: string }>('admin/users', 'POST', {
         login: newLogin.trim(),
         displayName: newName.trim(),
-        role: newRole,
         password: newPassword,
+        accountType: newAccountType,
+        isSystemAdmin: isExternal ? false : newIsSystemAdmin,
+        moduleAccess: isExternal
+          ? { projects: 'hidden', inventory: 'hidden', management: 'hidden' }
+          : {
+              projects: newProjectsLevel,
+              inventory: newInventoryLevel,
+              management: newManagementLevel,
+            },
+        defaultLandingModule: isExternal ? 'portal' : newDefaultLanding,
       })
       setNewLogin('')
       setNewName('')
+      setNewAccountType('internal')
+      setNewIsSystemAdmin(false)
+      setNewProjectsLevel('supervisor')
+      setNewInventoryLevel('hidden')
+      setNewManagementLevel('hidden')
+      setNewDefaultLanding('projects')
       setNewPassword('')
       setCreateUserOpen(false)
       await refreshAll()
@@ -184,15 +226,32 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
     }
   }
 
-  async function handleUpdateRole(u: AdminUserRecord) {
-    const targetRole = roleDrafts[u.id] ?? primaryRoleForUser(u)
+  function updateUserDraft(userId: string, updater: (prev: AdminUserAccessInput) => AdminUserAccessInput) {
+    const user = users.find((x) => x.id === userId)
+    if (!user) return
+    setAccessDrafts((prev) => {
+      const base = prev[userId] ?? accessProfileFromUser(user)
+      return { ...prev, [userId]: updater(base) }
+    })
+  }
+
+  async function handleSaveUserAccess(u: AdminUserRecord) {
+    const draft = accessDrafts[u.id] ?? accessProfileFromUser(u)
     setError('')
     setNotice('')
     setUserBusy(true)
     try {
-      await api(`admin/users/${encodeURIComponent(u.id)}/role`, 'PATCH', { role: targetRole })
+      const isExternal = draft.accountType !== 'internal'
+      await api(`admin/users/${encodeURIComponent(u.id)}/access`, 'PATCH', {
+        accountType: draft.accountType,
+        isSystemAdmin: isExternal ? false : draft.isSystemAdmin,
+        moduleAccess: isExternal
+          ? { projects: 'hidden', inventory: 'hidden', management: 'hidden' }
+          : draft.moduleAccess,
+        defaultLandingModule: isExternal ? 'portal' : draft.defaultLandingModule,
+      })
       await refreshAll()
-      setNotice(`تم تحديث صلاحية «${u.displayName}» إلى «${ROLE_LABELS[targetRole] ?? targetRole}».`)
+      setNotice(`تم حفظ صلاحيات «${u.displayName}» بنجاح.`)
     } catch (err) {
       setError(errorMessage(err))
     } finally {
@@ -363,67 +422,192 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
               <div className="admin-users-list">
                 {users.map((u) => {
                   const isSelf = u.id === currentUserId
-                  const currentPrimary = primaryRoleForUser(u)
-                  const draftedRole = roleDrafts[u.id] ?? currentPrimary
-                  const roleChanged = draftedRole !== currentPrimary
+                  const savedProfile = accessProfileFromUser(u)
+                  const draft = accessDrafts[u.id] ?? savedProfile
+                  const isExternal = draft.accountType !== 'internal'
+                  const changed = !accessProfilesEqual(draft, savedProfile)
                   return (
-                    <article key={u.id} className="admin-user-card">
-                      <div className="admin-user-info">
-                        <strong>{u.displayName}</strong>
-                        <span className="muted-line" dir="ltr">{u.login ?? '—'}</span>
-                        <div className="badge-row">
-                          <span className={`status-pill ${u.active ? 'status-pill--done' : 'status-pill--fix'}`}>
-                            {u.active ? 'نشط' : 'معطّل'}
-                          </span>
-                          {u.roles.map((r) => (
-                            <span key={r} className="role-chip">{ROLE_LABELS[r] ?? r}</span>
-                          ))}
+                    <article key={u.id} className="admin-user-card" style={{ flexDirection: 'column', alignItems: 'stretch', gap: '12px' }}>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                        <div className="admin-user-info">
+                          <strong>{u.displayName}</strong>
+                          <span className="muted-line" dir="ltr">{u.login ?? '—'}</span>
+                          <div className="badge-row">
+                            <span className={`status-pill ${u.active ? 'status-pill--done' : 'status-pill--fix'}`}>
+                              {u.active ? 'نشط' : 'معطّل'}
+                            </span>
+                            <span className="role-chip">{ACCOUNT_TYPE_LABELS[savedProfile.accountType]}</span>
+                            {savedProfile.isSystemAdmin && <span className="role-chip">مدير النظام</span>}
+                            {savedProfile.accountType === 'internal' && (
+                              <>
+                                <span className="role-chip">المشاريع: {MODULE_LEVEL_LABELS[savedProfile.moduleAccess.projects]}</span>
+                                <span className="role-chip">المخزون: {MODULE_LEVEL_LABELS[savedProfile.moduleAccess.inventory]}</span>
+                                <span className="role-chip">الإدارة: {MODULE_LEVEL_LABELS[savedProfile.moduleAccess.management]}</span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                        <div className="button-row">
+                          <button
+                            type="button"
+                            className="button-secondary compact-btn"
+                            disabled={userBusy || !u.login}
+                            onClick={() => { setError(''); setResetTarget(u); setResetPassword('') }}
+                          >
+                            إعادة تعيين كلمة المرور
+                          </button>
+                          <button
+                            type="button"
+                            className="button-secondary compact-btn"
+                            disabled={userBusy || (isSelf && u.active)}
+                            onClick={() => void handleToggleActive(u)}
+                          >
+                            {u.active ? 'تعطيل الحساب' : 'تفعيل الحساب'}
+                          </button>
                         </div>
                       </div>
-                      <div className="button-row">
-                        <label className="visually-hidden" htmlFor={`role-select-${u.id}`}>
-                          تغيير دور {u.displayName}
+
+                      <div
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+                          gap: '10px',
+                          alignItems: 'end',
+                          paddingTop: '8px',
+                          borderTop: '1px solid var(--border-subtle, #e2e8f0)',
+                        }}
+                      >
+                        <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.88rem' }}>
+                          <span>نوع الحساب</span>
+                          <select
+                            aria-label={`نوع حساب ${u.displayName}`}
+                            value={draft.accountType}
+                            disabled={userBusy || isSelf}
+                            onChange={(e) => {
+                              const nextType = e.target.value as AccountType
+                              updateUserDraft(u.id, (prev) =>
+                                nextType === 'internal'
+                                  ? { ...prev, accountType: nextType }
+                                  : {
+                                      accountType: nextType,
+                                      isSystemAdmin: false,
+                                      moduleAccess: { projects: 'hidden', inventory: 'hidden', management: 'hidden' },
+                                      defaultLandingModule: 'portal',
+                                    },
+                              )
+                            }}
+                          >
+                            <option value="internal">داخلي</option>
+                            <option value="contractor">مقاول</option>
+                            <option value="consultant">مكتب هندسي</option>
+                          </select>
                         </label>
-                        <select
-                          id={`role-select-${u.id}`}
-                          aria-label={`دور ${u.displayName}`}
-                          value={draftedRole}
-                          disabled={userBusy || isSelf}
-                          onChange={(e) =>
-                            setRoleDrafts((prev) => ({
-                              ...prev,
-                              [u.id]: e.target.value as AssignableUserRole,
-                            }))
-                          }
-                        >
-                          <option value="supervisor">مشرف ميداني</option>
-                          <option value="employee">موظف</option>
-                          <option value="system_admin">مدير نظام</option>
-                        </select>
-                        <button
-                          type="button"
-                          className="button-secondary compact-btn"
-                          disabled={userBusy || isSelf || !roleChanged}
-                          onClick={() => void handleUpdateRole(u)}
-                        >
-                          حفظ الدور
-                        </button>
-                        <button
-                          type="button"
-                          className="button-secondary compact-btn"
-                          disabled={userBusy || !u.login}
-                          onClick={() => { setError(''); setResetTarget(u); setResetPassword('') }}
-                        >
-                          إعادة تعيين كلمة المرور
-                        </button>
-                        <button
-                          type="button"
-                          className="button-secondary compact-btn"
-                          disabled={userBusy || (isSelf && u.active)}
-                          onClick={() => void handleToggleActive(u)}
-                        >
-                          {u.active ? 'تعطيل الحساب' : 'تفعيل الحساب'}
-                        </button>
+
+                        <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.88rem' }}>
+                          <span>قسم المشاريع</span>
+                          <select
+                            aria-label={`صلاحية المشاريع لـ ${u.displayName}`}
+                            value={isExternal ? 'hidden' : draft.moduleAccess.projects}
+                            disabled={userBusy || isExternal}
+                            onChange={(e) =>
+                              updateUserDraft(u.id, (prev) => ({
+                                ...prev,
+                                moduleAccess: { ...prev.moduleAccess, projects: e.target.value as ModuleAccessLevel },
+                              }))
+                            }
+                          >
+                            <option value="hidden">مخفي</option>
+                            <option value="viewer">مطّلع</option>
+                            <option value="supervisor">مشرف</option>
+                            <option value="dept_manager">مدير قسم</option>
+                          </select>
+                        </label>
+
+                        <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.88rem' }}>
+                          <span>قسم المخزون</span>
+                          <select
+                            aria-label={`صلاحية المخزون لـ ${u.displayName}`}
+                            value={isExternal ? 'hidden' : draft.moduleAccess.inventory}
+                            disabled={userBusy || isExternal}
+                            onChange={(e) =>
+                              updateUserDraft(u.id, (prev) => ({
+                                ...prev,
+                                moduleAccess: { ...prev.moduleAccess, inventory: e.target.value as ModuleAccessLevel },
+                              }))
+                            }
+                          >
+                            <option value="hidden">مخفي</option>
+                            <option value="viewer">مطّلع</option>
+                            <option value="supervisor">مشرف</option>
+                            <option value="dept_manager">مدير قسم</option>
+                          </select>
+                        </label>
+
+                        <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.88rem' }}>
+                          <span>قسم الإدارة</span>
+                          <select
+                            aria-label={`صلاحية الإدارة لـ ${u.displayName}`}
+                            value={isExternal ? 'hidden' : draft.moduleAccess.management}
+                            disabled={userBusy || isExternal}
+                            onChange={(e) =>
+                              updateUserDraft(u.id, (prev) => ({
+                                ...prev,
+                                moduleAccess: { ...prev.moduleAccess, management: e.target.value as ModuleAccessLevel },
+                              }))
+                            }
+                          >
+                            <option value="hidden">مخفي</option>
+                            <option value="viewer">مطّلع</option>
+                            <option value="supervisor">مشرف</option>
+                            <option value="dept_manager">مدير قسم</option>
+                          </select>
+                        </label>
+
+                        <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.88rem' }}>
+                          <span>القسم الافتراضي</span>
+                          <select
+                            aria-label={`القسم الافتراضي لـ ${u.displayName}`}
+                            value={isExternal ? 'portal' : draft.defaultLandingModule}
+                            disabled={userBusy || isExternal}
+                            onChange={(e) =>
+                              updateUserDraft(u.id, (prev) => ({
+                                ...prev,
+                                defaultLandingModule: e.target.value as LandingModule,
+                              }))
+                            }
+                          >
+                            <option value="projects">{LANDING_MODULE_LABELS.projects}</option>
+                            <option value="inventory">{LANDING_MODULE_LABELS.inventory}</option>
+                            <option value="management">{LANDING_MODULE_LABELS.management}</option>
+                            <option value="portal">{LANDING_MODULE_LABELS.portal}</option>
+                          </select>
+                        </label>
+
+                        <label style={{ display: 'flex', alignItems: 'center', gap: '8px', minHeight: '44px', fontSize: '0.9rem' }}>
+                          <input
+                            type="checkbox"
+                            checked={!isExternal && draft.isSystemAdmin}
+                            disabled={userBusy || isSelf || isExternal}
+                            onChange={(e) =>
+                              updateUserDraft(u.id, (prev) => ({
+                                ...prev,
+                                isSystemAdmin: e.target.checked,
+                              }))
+                            }
+                          />
+                          <span>مدير النظام</span>
+                        </label>
+
+                        <div>
+                          <button
+                            type="button"
+                            className="button-link compact-btn"
+                            disabled={userBusy || !changed}
+                            onClick={() => void handleSaveUserAccess(u)}
+                          >
+                            حفظ الصلاحيات
+                          </button>
+                        </div>
                       </div>
                     </article>
                   )
@@ -434,7 +618,7 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
               <SlideOverDrawer
                 open={createUserOpen}
                 title="إنشاء حساب جديد"
-                subtitle="إضافة مشرف ميداني أو موظف أو مدير نظام بصلاحية محددة"
+                subtitle="تحديد نوع الحساب ومستويات الأقسام الثلاثة والقسم الافتراضي"
                 onClose={() => setCreateUserOpen(false)}
               >
                 <form className="project-form inline-edit-form" onSubmit={(e) => void handleCreateUser(e)}>
@@ -465,17 +649,95 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
                     />
                   </div>
                   <div className="field-group">
-                    <label htmlFor="admin-new-role">الصلاحية / الدور</label>
+                    <label htmlFor="admin-new-account-type">نوع الحساب</label>
                     <select
-                      id="admin-new-role"
-                      value={newRole}
-                      onChange={(e) => setNewRole(e.target.value as AssignableUserRole)}
+                      id="admin-new-account-type"
+                      value={newAccountType}
+                      onChange={(e) => {
+                        const next = e.target.value as AccountType
+                        setNewAccountType(next)
+                        if (next !== 'internal') {
+                          setNewIsSystemAdmin(false)
+                          setNewProjectsLevel('hidden')
+                          setNewInventoryLevel('hidden')
+                          setNewManagementLevel('hidden')
+                          setNewDefaultLanding('portal')
+                        }
+                      }}
                     >
-                      <option value="supervisor">مشرف ميداني (supervisor)</option>
-                      <option value="employee">موظف (employee)</option>
-                      <option value="system_admin">مدير نظام (system_admin)</option>
+                      <option value="internal">داخلي (موظف / مشرف الجمعية)</option>
+                      <option value="contractor">مقاول (معزول عن الأقسام الداخلية)</option>
+                      <option value="consultant">مكتب هندسي (معزول عن الأقسام الداخلية)</option>
                     </select>
                   </div>
+
+                  {newAccountType === 'internal' && (
+                    <>
+                      <div className="form-grid-two">
+                        <div className="field-group">
+                          <label htmlFor="admin-new-projects">قسم المشاريع</label>
+                          <select
+                            id="admin-new-projects"
+                            value={newProjectsLevel}
+                            onChange={(e) => setNewProjectsLevel(e.target.value as ModuleAccessLevel)}
+                          >
+                            <option value="hidden">مخفي</option>
+                            <option value="viewer">مطّلع</option>
+                            <option value="supervisor">مشرف</option>
+                            <option value="dept_manager">مدير قسم</option>
+                          </select>
+                        </div>
+                        <div className="field-group">
+                          <label htmlFor="admin-new-inventory">قسم المخزون</label>
+                          <select
+                            id="admin-new-inventory"
+                            value={newInventoryLevel}
+                            onChange={(e) => setNewInventoryLevel(e.target.value as ModuleAccessLevel)}
+                          >
+                            <option value="hidden">مخفي</option>
+                            <option value="viewer">مطّلع</option>
+                            <option value="supervisor">مشرف</option>
+                            <option value="dept_manager">مدير قسم</option>
+                          </select>
+                        </div>
+                        <div className="field-group">
+                          <label htmlFor="admin-new-management">قسم الإدارة</label>
+                          <select
+                            id="admin-new-management"
+                            value={newManagementLevel}
+                            onChange={(e) => setNewManagementLevel(e.target.value as ModuleAccessLevel)}
+                          >
+                            <option value="hidden">مخفي</option>
+                            <option value="viewer">مطّلع</option>
+                            <option value="supervisor">مشرف</option>
+                            <option value="dept_manager">مدير قسم</option>
+                          </select>
+                        </div>
+                        <div className="field-group">
+                          <label htmlFor="admin-new-landing">القسم الافتراضي عند الدخول</label>
+                          <select
+                            id="admin-new-landing"
+                            value={newDefaultLanding}
+                            onChange={(e) => setNewDefaultLanding(e.target.value as LandingModule)}
+                          >
+                            <option value="projects">{LANDING_MODULE_LABELS.projects}</option>
+                            <option value="inventory">{LANDING_MODULE_LABELS.inventory}</option>
+                            <option value="management">{LANDING_MODULE_LABELS.management}</option>
+                            <option value="portal">{LANDING_MODULE_LABELS.portal}</option>
+                          </select>
+                        </div>
+                      </div>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '8px', minHeight: '44px' }}>
+                        <input
+                          type="checkbox"
+                          checked={newIsSystemAdmin}
+                          onChange={(e) => setNewIsSystemAdmin(e.target.checked)}
+                        />
+                        <span>منح صلاحية «مدير النظام» (إدارة الحسابات وسجل التدقيق)</span>
+                      </label>
+                    </>
+                  )}
+
                   <div className="field-group">
                     <label htmlFor="admin-new-pw">كلمة المرور المبدئية (10+ أحرف وأرقام)</label>
                     <input

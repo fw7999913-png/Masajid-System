@@ -15,15 +15,31 @@ import {
 import type { UserPreferencesRecord } from '../../../shared/signatures'
 import { api } from './api'
 
-const STORAGE_KEY = 'masajid:custom-labels:v1'
+const STORAGE_KEY_PREFIX = 'masajid:custom-labels:v1'
 export const CUSTOM_LABELS_CHANGED_EVENT = 'masajid-custom-labels-changed'
 
-let serverSyncAttempted = false
+let activeUserId: string | null = null
+let syncedUserId: string | null | undefined = undefined
 
-export function loadStoredCustomLabels(): CustomLabelsPreferences {
+function storageKeyForUser(userId: string | null): string {
+  const clean = userId?.trim()
+  return clean ? `${STORAGE_KEY_PREFIX}:${clean}` : STORAGE_KEY_PREFIX
+}
+
+export function setActiveCustomLabelsUserId(userId: string | null): void {
+  const next = userId?.trim() || null
+  if (activeUserId === next) return
+  activeUserId = next
+  syncedUserId = undefined
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(CUSTOM_LABELS_CHANGED_EVENT))
+  }
+}
+
+export function loadStoredCustomLabels(userId: string | null = activeUserId): CustomLabelsPreferences {
   try {
     if (typeof localStorage === 'undefined') return {}
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = localStorage.getItem(storageKeyForUser(userId))
     if (!raw) return {}
     return sanitizeCustomLabelsPreferences(JSON.parse(raw))
   } catch {
@@ -31,11 +47,14 @@ export function loadStoredCustomLabels(): CustomLabelsPreferences {
   }
 }
 
-export function saveStoredCustomLabels(prefs: CustomLabelsPreferences): void {
+export function saveStoredCustomLabels(
+  prefs: CustomLabelsPreferences,
+  userId: string | null = activeUserId,
+): void {
   const clean = sanitizeCustomLabelsPreferences(prefs)
   try {
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(clean))
+      localStorage.setItem(storageKeyForUser(userId), JSON.stringify(clean))
     }
   } catch {
     // Ignore storage quota or restricted file:// mode
@@ -107,53 +126,58 @@ export function removeLabelFromList(
 }
 
 export function resetCustomLabelsCacheForTests(): void {
-  serverSyncAttempted = false
+  activeUserId = null
+  syncedUserId = undefined
 }
 
-export function useCustomLabels(scope: LabelScope, connected: boolean) {
-  const [prefs, setPrefs] = useState<CustomLabelsPreferences>(() => loadStoredCustomLabels())
+export function useCustomLabels(scope: LabelScope, connected: boolean, explicitUserId?: string | null) {
+  const effectiveUserId = explicitUserId !== undefined ? (explicitUserId?.trim() || null) : activeUserId
+  const [prefsState, setPrefsState] = useState<{ userId: string | null; prefs: CustomLabelsPreferences }>(() => ({
+    userId: effectiveUserId,
+    prefs: loadStoredCustomLabels(effectiveUserId),
+  }))
   const [saving, setSaving] = useState(false)
+
+  const prefs =
+    prefsState.userId === effectiveUserId ? prefsState.prefs : loadStoredCustomLabels(effectiveUserId)
 
   useEffect(() => {
     if (typeof window === 'undefined') return
-    const onChanged = () => setPrefs(loadStoredCustomLabels())
+    const onChanged = () =>
+      setPrefsState({ userId: effectiveUserId, prefs: loadStoredCustomLabels(effectiveUserId) })
     window.addEventListener(CUSTOM_LABELS_CHANGED_EVENT, onChanged)
     return () => window.removeEventListener(CUSTOM_LABELS_CHANGED_EVENT, onChanged)
-  }, [])
+  }, [effectiveUserId])
 
   useEffect(() => {
-    if (!connected || serverSyncAttempted) return
-    serverSyncAttempted = true
+    if (!connected || syncedUserId === effectiveUserId) return
+    syncedUserId = effectiveUserId
     const controller = new AbortController()
     api<UserPreferencesRecord>('me/preferences', 'GET', undefined, controller.signal)
       .then((res) => {
         if (controller.signal.aborted) return
-        if (res.customLabels) {
-          const remote = sanitizeCustomLabelsPreferences(res.customLabels)
-          const local = loadStoredCustomLabels()
-          const merged: CustomLabelsPreferences = { ...local, ...remote }
-          saveStoredCustomLabels(merged)
-          setPrefs(merged)
-        }
+        const remote = sanitizeCustomLabelsPreferences(res.customLabels ?? {})
+        saveStoredCustomLabels(remote, effectiveUserId)
+        setPrefsState({ userId: effectiveUserId, prefs: remote })
       })
       .catch(() => {
         // Keep localStorage preferences silently on transient network failure
-        serverSyncAttempted = false
+        if (syncedUserId === effectiveUserId) syncedUserId = undefined
       })
     return () => controller.abort()
-  }, [connected])
+  }, [connected, effectiveUserId])
 
   const labels = getLabelsForScope(prefs, scope)
   const isCustomized = Boolean(prefs[scope] && prefs[scope]!.length > 0)
 
   const persistScope = useCallback(
     async (nextList: LabelItem[] | null) => {
-      const current = loadStoredCustomLabels()
+      const current = loadStoredCustomLabels(effectiveUserId)
       const updated: CustomLabelsPreferences = { ...current }
       if (nextList === null) delete updated[scope]
       else updated[scope] = nextList
-      saveStoredCustomLabels(updated)
-      setPrefs(updated)
+      saveStoredCustomLabels(updated, effectiveUserId)
+      setPrefsState({ userId: effectiveUserId, prefs: updated })
 
       if (!connected) return
       setSaving(true)
@@ -163,8 +187,8 @@ export function useCustomLabels(scope: LabelScope, connected: boolean) {
         })
         if (res.customLabels) {
           const synced = sanitizeCustomLabelsPreferences(res.customLabels)
-          saveStoredCustomLabels(synced)
-          setPrefs(synced)
+          saveStoredCustomLabels(synced, effectiveUserId)
+          setPrefsState({ userId: effectiveUserId, prefs: synced })
         }
       } catch {
         // Local storage already saved; keep UI smooth even if network fails transiently
@@ -172,7 +196,7 @@ export function useCustomLabels(scope: LabelScope, connected: boolean) {
         setSaving(false)
       }
     },
-    [connected, scope],
+    [connected, effectiveUserId, scope],
   )
 
   const addLabel = useCallback(

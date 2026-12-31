@@ -340,11 +340,9 @@ export function ApprovalsListWidget({
                     <span className="appr-card-turn">
                       {item.currentSignerName
                         ? `الدور: ${item.currentSignerName}`
-                        : item.verificationCode
-                          ? `رمز التحقق: ${item.verificationCode}`
-                          : item.returnReason
-                            ? 'مُعاد للتعديل'
-                            : 'معتمد ومقفول'}
+                        : item.returnReason
+                          ? 'مُعاد للتعديل'
+                          : 'معتمد ومقفول نهائيًا'}
                     </span>
                   </div>
 

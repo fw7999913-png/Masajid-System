@@ -1,7 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
+import type { OfficialStampInfo } from '../../shared/approvals'
 import type { Person, ProjectRecord } from '../../shared/projects'
 import type { SavedSignatureRecord } from '../../shared/signatures'
+import {
+  archiveOfficialStamp,
+  getOfficialStampStatus,
+  officialStampContentUrl,
+  uploadOfficialStamp,
+} from '../features/approvals/data/approvalsClient'
 import { SignaturePadModal } from '../features/signatures/components/SignaturePadModal'
 import { Icon } from '../shared/components/Icon'
 import { api, errorMessage, uploadBinaryEndpoint } from '../shared/lib/api'
@@ -17,6 +24,7 @@ function getUserInitials(name: string): string {
 }
 
 function getUserRoleLabel(user: Person): string {
+  if (user.canApplyOfficialStamp) return 'المدير التنفيذي'
   if (user.isAdmin) return 'مدير النظام'
   if (user.roles?.includes('supervisor')) return 'مشرف مشاريع ميدانية'
   if (user.roles?.includes('employee')) return 'موظف الجمعية'
@@ -43,6 +51,20 @@ export function ProfilePage({
   const [sigNotice, setSigNotice] = useState('')
   const [sigError, setSigError] = useState('')
 
+  const canManageOfficialStamp =
+    user.accountType !== 'contractor' &&
+    user.accountType !== 'consultant' &&
+    (user.canApplyOfficialStamp === true || user.isAdmin === true)
+
+  const [officialStamp, setOfficialStamp] = useState<OfficialStampInfo | null>(null)
+  const [officialStampRev, setOfficialStampRev] = useState(0)
+  const [demoOfficialStampUrl, setDemoOfficialStampUrl] = useState<string | null>(null)
+  const [officialStampLoading, setOfficialStampLoading] = useState(connected && canManageOfficialStamp)
+  const [officialStampBusy, setOfficialStampBusy] = useState(false)
+  const [officialStampNotice, setOfficialStampNotice] = useState('')
+  const [officialStampError, setOfficialStampError] = useState('')
+  const officialStampInputRef = useRef<HTMLInputElement>(null)
+
   useEffect(() => {
     document.title = 'البروفايل | نظام مساجد'
   }, [])
@@ -63,10 +85,74 @@ export function ProfilePage({
           setSigLoading(false)
         }
       })
+    if (canManageOfficialStamp) {
+      getOfficialStampStatus(connected)
+        .then((res) => {
+          if (active) {
+            setOfficialStamp(res.stamp ?? null)
+            setOfficialStampLoading(false)
+          }
+        })
+        .catch(() => {
+          if (active) {
+            setOfficialStamp(null)
+            setOfficialStampLoading(false)
+          }
+        })
+    }
     return () => {
       active = false
     }
-  }, [connected])
+  }, [connected, canManageOfficialStamp])
+
+  async function handleUploadOfficialStamp(file: File | null) {
+    if (!file) return
+    setOfficialStampError('')
+    setOfficialStampNotice('')
+    setOfficialStampBusy(true)
+    try {
+      if (!connected) {
+        const reader = new FileReader()
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          reader.onload = () => resolve(String(reader.result ?? ''))
+          reader.onerror = () => reject(new Error('تعذّر قراءة ملف الختم.'))
+          reader.readAsDataURL(file)
+        })
+        setDemoOfficialStampUrl(dataUrl)
+        setOfficialStampNotice('تم حفظ صورة ختم الجمعية الرسمي في جلسة المعاينة.')
+        return
+      }
+      const res = await uploadOfficialStamp(file, file.name)
+      setOfficialStamp(res.stamp)
+      setOfficialStampRev((r) => r + 1)
+      setOfficialStampNotice('تم حفظ ختم الجمعية الرسمي الشفاف بنجاح، وأصبح متاحًا للمدير التنفيذي عند التوقيع.')
+    } catch (err) {
+      setOfficialStampError(errorMessage(err))
+    } finally {
+      setOfficialStampBusy(false)
+      if (officialStampInputRef.current) officialStampInputRef.current.value = ''
+    }
+  }
+
+  async function handleArchiveOfficialStamp() {
+    setOfficialStampError('')
+    setOfficialStampNotice('')
+    setOfficialStampBusy(true)
+    try {
+      if (!connected) {
+        setDemoOfficialStampUrl(null)
+        setOfficialStampNotice('تم حذف الختم من جلسة المعاينة.')
+        return
+      }
+      await archiveOfficialStamp()
+      setOfficialStamp(null)
+      setOfficialStampNotice('تم إزالة صورة ختم الجمعية الرسمي.')
+    } catch (err) {
+      setOfficialStampError(errorMessage(err))
+    } finally {
+      setOfficialStampBusy(false)
+    }
+  }
 
   async function handleSavePersonalSignature(payload: { blob: Blob }) {
     setSigError('')
@@ -115,6 +201,7 @@ export function ProfilePage({
   const totalVisits = projects.reduce((sum, p) => sum + (p.metrics?.visitsCount ?? 0), 0)
   const completedForms = projects.reduce((sum, p) => sum + (p.metrics?.completedFormsCount ?? 0), 0)
   const hasSavedSig = connected ? Boolean(savedSignature) : Boolean(demoSigDataUrl)
+  const hasOfficialStamp = connected ? Boolean(officialStamp) : Boolean(demoOfficialStampUrl)
 
   function handleLogout() {
     guardNavigation(() => {
@@ -222,6 +309,91 @@ export function ProfilePage({
           </div>
         </div>
       </section>
+
+      {/* Official Association Stamp Card (Strictly visible to CEO or System Admin only) */}
+      {canManageOfficialStamp && (
+        <section className="bento-section" aria-labelledby="profile-official-stamp-title">
+          <div className="bento-section-head">
+            <h2 id="profile-official-stamp-title">ختم الجمعية الرسمي</h2>
+            <span className="bento-status-pill bento-status-pill--live">
+              {hasOfficialStamp ? 'مرفوع وجاهز للمدير التنفيذي' : 'غير مرفوع بعد'}
+            </span>
+          </div>
+
+          <div className="bento-card appr-profile-sig-card">
+            <p className="appr-profile-sig-hint">
+              ارفع صورة ختم الجمعية الرسمي الشفاف (PNG بخلفية شفافة) مرة واحدة؛ ويقتصر إرفاقه عند التوقيع على حساب المدير التنفيذي فقط.
+            </p>
+
+            <input
+              ref={officialStampInputRef}
+              type="file"
+              accept="image/png,image/webp"
+              className="sr-only"
+              aria-label="رفع صورة ختم الجمعية الرسمي الشفاف PNG"
+              onChange={(e) => void handleUploadOfficialStamp(e.target.files?.[0] ?? null)}
+            />
+
+            {officialStampLoading ? (
+              <div className="appr-profile-sig-preview appr-profile-sig-preview--empty">
+                <span>جارٍ تحميل ختم الجمعية...</span>
+              </div>
+            ) : hasOfficialStamp ? (
+              <div className="appr-profile-sig-preview">
+                <img
+                  src={connected ? officialStampContentUrl(officialStampRev) : (demoOfficialStampUrl ?? '')}
+                  alt="ختم جمعية عمارة بيوت الله الرسمي"
+                />
+              </div>
+            ) : (
+              <div className="appr-profile-sig-preview appr-profile-sig-preview--empty">
+                <Icon name="shield" />
+                <span>لم يتم رفع صورة ختم الجمعية الشفاف (PNG) بعد</span>
+              </div>
+            )}
+
+            {officialStampNotice && (
+              <p className="appr-inline-notice" role="status">
+                {officialStampNotice}
+              </p>
+            )}
+            {officialStampError && (
+              <p className="appr-inline-error" role="alert">
+                {officialStampError}
+              </p>
+            )}
+
+            <div className="appr-profile-sig-actions">
+              <button
+                type="button"
+                className="bento-new-project-btn"
+                disabled={officialStampBusy}
+                onClick={() => officialStampInputRef.current?.click()}
+              >
+                <Icon name="shield" />
+                <span>
+                  {officialStampBusy
+                    ? 'جارٍ الرفع...'
+                    : hasOfficialStamp
+                      ? 'تحديث صورة الختم الرسمي (PNG)'
+                      : 'رفع ختم الجمعية الشفاف (PNG)'}
+                </span>
+              </button>
+              {hasOfficialStamp && (
+                <button
+                  type="button"
+                  className="button-secondary"
+                  disabled={officialStampBusy}
+                  onClick={() => void handleArchiveOfficialStamp()}
+                >
+                  <Icon name="trash" />
+                  <span>حذف الختم</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Settings & Preferences Grouped List */}
       <section className="bento-section" aria-label="الإعدادات والتفضيلات">

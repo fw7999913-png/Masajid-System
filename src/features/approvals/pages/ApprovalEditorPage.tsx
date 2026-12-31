@@ -1,8 +1,7 @@
 // Create / Edit / Resubmit Approval Request page (Green Soft Bento PWA):
-// 1) Clean single-line top header (Title right, Back pill left — zero overlap with AppShell header)
-// 2) Card 1: Request details + Mint Dropzone + Toggle Switch
-// 3) Card 2: Signers selector bar + (+ إضافة موقّع) directly linked above the HiDPI document preview
-// 4) Bottom submit bar placed strictly BELOW the document preview with safe bottom clearance on mobile
+// - Mobile (< 768px): 3-Step Wizard inside a Soft Bento Bottom Sheet matching the approved reference design:
+//   Step 1 (١. الملف) -> Step 2 (٢. الموقّعون) -> Step 3 (٣. المواقع) with HiDPI preview, drag & resize.
+// - Desktop (>= 768px): Balanced 2-column Soft Bento layout with strict min-width: 0 / zero horizontal clipping.
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import type {
@@ -41,6 +40,8 @@ interface DraftSlot {
   boxHPct: number
 }
 
+type WizardStep = 1 | 2 | 3
+
 function parseModule(raw: string | null): ModuleKey {
   if (raw === 'inventory' || raw === 'management') return raw
   return 'projects'
@@ -52,6 +53,23 @@ function detectMediaType(file: File): ApprovalSourceMediaType {
   if (file.type === 'image/jpeg' || lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg'
   if (file.type === 'image/webp' || lower.endsWith('.webp')) return 'image/webp'
   return 'image/png'
+}
+
+function useIsMobileViewport(): boolean {
+  const [isMobile, setIsMobile] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+    return window.matchMedia('(max-width: 767px)').matches
+  })
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const mq = window.matchMedia('(max-width: 767px)')
+    const onChange = (event: MediaQueryListEvent) => setIsMobile(event.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
+
+  return isMobile
 }
 
 export function ApprovalEditorPage({
@@ -68,7 +86,9 @@ export function ApprovalEditorPage({
   const [searchParams] = useSearchParams()
   const isEditMode = Boolean(approvalId)
   const initialModule = parseModule(searchParams.get('module'))
+  const isMobile = useIsMobileViewport()
 
+  const [wizardStep, setWizardStep] = useState<WizardStep>(1)
   const [moduleKey, setModuleKey] = useState<ModuleKey>(initialModule)
   const [existing, setExisting] = useState<ApprovalRequestDetail | null>(null)
   const [title, setTitle] = useState('')
@@ -202,7 +222,6 @@ export function ApprovalEditorPage({
       }
 
       if (detectedType === 'application/pdf') {
-        // Read binary locally immediately -> instant HiDPI pdfjs rendering from Uint8Array
         const arrayBuf = await file.arrayBuffer()
         setSourceBytes(new Uint8Array(arrayBuf))
         setPreviewUrl('')
@@ -288,6 +307,12 @@ export function ApprovalEditorPage({
     )
   }
 
+  function handleResizeBox(key: string, nextWPct: number, nextHPct: number) {
+    setSlots((prev) =>
+      prev.map((s) => (s.key === key ? { ...s, boxWPct: nextWPct, boxHPct: nextHPct } : s)),
+    )
+  }
+
   function handleApplyTemplate(template: ApprovalTemplateRecord) {
     const fallbackSigner = signers[0]?.id ?? ''
     const applied: DraftSlot[] = (Array.isArray(template.slots) ? template.slots : []).map((sl, idx) => ({
@@ -343,19 +368,45 @@ export function ApprovalEditorPage({
     }
   }
 
+  function handleWizardGoNext() {
+    setError('')
+    if (wizardStep === 1) {
+      if (!title.trim()) {
+        setError('أدخل عنوان طلب الاعتماد أولًا.')
+        return
+      }
+      if (!isEditMode && !sourceStorageKey && !hasPreviewDocument) {
+        setError('ارفع الورقة الأصلية (PDF أو صورة PNG/JPG) قبل المتابعة.')
+        return
+      }
+      setWizardStep(2)
+      return
+    }
+    if (wizardStep === 2) {
+      if (slots.length === 0 || slots.some((s) => !s.signerUserId)) {
+        setError('أضف موقّعًا واحدًا على الأقل قبل تحديد المواقع.')
+        return
+      }
+      setWizardStep(3)
+    }
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setError('')
     if (!title.trim()) {
       setError('أدخل عنوان طلب الاعتماد.')
+      if (isMobile) setWizardStep(1)
       return
     }
     if (!isEditMode && !sourceStorageKey) {
       setError('ارفع الورقة الأصلية (PDF أو صورة PNG/JPG) أولًا.')
+      if (isMobile) setWizardStep(1)
       return
     }
     if (slots.length === 0 || slots.some((s) => !s.signerUserId)) {
       setError('أضف موقّعًا واحدًا على الأقل وحدد اسم كل موقّع.')
+      if (isMobile) setWizardStep(2)
       return
     }
 
@@ -464,9 +515,474 @@ export function ApprovalEditorPage({
       ? `/approvals/${encodeURIComponent(approvalId)}`
       : `/approvals?module=${moduleKey}`
 
+  // Shared File + Metadata Fields block
+  const fileMetadataFields = (
+    <>
+      <label className="appr-field">
+        <span>عنوان طلب الاعتماد *</span>
+        <input
+          type="text"
+          required
+          maxLength={240}
+          placeholder="عنوان الطلب (مثال: خطاب ترسية مقاول)"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+        />
+      </label>
+
+      {moduleKey === 'projects' && projects.length > 0 && (
+        <label className="appr-field">
+          <span>المشروع المرتبط (اختياري)</span>
+          <select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+            <option value="">إدارة المشاريع — غير مرتبط بمشروع محدد</option>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.mosqueName || p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
+      <label className="appr-field">
+        <span>ملاحظات مختصرة (اختياري)</span>
+        <textarea
+          rows={2}
+          maxLength={4000}
+          placeholder="تفاصيل إضافية للموقّعين..."
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+        />
+      </label>
+
+      {/* Mint Dashed Dropzone */}
+      <div
+        className={`appr-dropzone${dragOver ? ' is-drag-over' : ''}${sourceFilename ? ' has-file' : ''}`}
+        onDragOver={(e) => {
+          e.preventDefault()
+          setDragOver(true)
+        }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={handleDrop}
+      >
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="application/pdf,image/png,image/jpeg,image/webp"
+          className="sr-only"
+          aria-label="رفع الورقة الأصلية"
+          onChange={(e) => void handleFileSelect(e.target.files?.[0] ?? null)}
+        />
+
+        {sourceFilename ? (
+          <div className="appr-dropzone-file">
+            <span className="appr-dropzone-file-icon" aria-hidden="true">
+              <Icon name="report" />
+            </span>
+            <div className="appr-dropzone-file-info">
+              <strong className="appr-dropzone-filename" dir="auto" title={sourceFilename}>
+                {sourceFilename}
+              </strong>
+              <span className="appr-dropzone-meta">
+                {uploading
+                  ? 'جارٍ رفع وفحص الورقة...'
+                  : `${formatNumber(pageCount)} ${pageCount === 1 ? 'صفحة' : 'صفحات'}`}
+              </span>
+            </div>
+            <button
+              type="button"
+              className="appr-soft-btn"
+              disabled={uploading}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              استبدال
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="appr-dropzone-trigger"
+            disabled={uploading}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <span className="appr-dropzone-icon" aria-hidden="true">
+              <Icon name="folder" />
+            </span>
+            <strong>{uploading ? 'جارٍ رفع وفحص الورقة...' : 'رفع ورقة PDF أو صورة من جهازك'}</strong>
+            <span>اسحب الملف هنا أو اضغط للاختيار (PDF, PNG, JPG حتى ٢٠ ميجابايت)</span>
+          </button>
+        )}
+      </div>
+
+      {/* Clean Soft Bento Toggle Switch (Zero QR mention) */}
+      <div className="appr-toggle-card">
+        <div className="appr-toggle-text">
+          <strong id="append-sig-page-label">إضافة صفحة توقيعات مستقلة</strong>
+          <span>إرفاق صفحة رسمية بشعار الجمعية في نهاية الملف عند الحاجة</span>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={appendSignaturePage}
+          aria-labelledby="append-sig-page-label"
+          className={`appr-switch${appendSignaturePage ? ' is-on' : ''}`}
+          onClick={() => setAppendSignaturePage((v) => !v)}
+        >
+          <span className="appr-switch-thumb" />
+        </button>
+      </div>
+    </>
+  )
+
+  const templatesBlock = templates.length > 0 && (
+    <div className="appr-templates-inline">
+      <span className="appr-templates-label">تطبيق قالب أماكن التوقيع المحفوظ:</span>
+      <div className="appr-templates-chips">
+        {templates.map((tpl) => (
+          <button
+            key={tpl.id}
+            type="button"
+            className="appr-template-chip"
+            onClick={() => handleApplyTemplate(tpl)}
+          >
+            <Icon name="layers" />
+            <span>{tpl.name}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+
+  const signersListBlock = slots.length > 0 ? (
+    <div className="appr-signers-list">
+      {slots.map((slot, idx) => {
+        const active = selectedSlotKey === slot.key
+        return (
+          <div
+            key={slot.key}
+            className={`appr-signer-row${active ? ' is-selected' : ''}`}
+            onClick={() => {
+              setSelectedSlotKey(slot.key)
+              setCurrentPage(slot.coordPage)
+            }}
+          >
+            <div className="appr-signer-row-head">
+              <span className="appr-signer-order">{formatNumber(idx + 1)}</span>
+              <select
+                aria-label={`الموقّع رقم ${idx + 1}`}
+                value={slot.signerUserId}
+                onChange={(e) =>
+                  setSlots((prev) =>
+                    prev.map((s) => (s.key === slot.key ? { ...s, signerUserId: e.target.value } : s)),
+                  )
+                }
+              >
+                {signers.map((cand) => (
+                  <option key={cand.id} value={cand.id}>
+                    {cand.name}
+                  </option>
+                ))}
+              </select>
+              <div className="appr-signer-row-btns">
+                <button
+                  type="button"
+                  className="bento-icon-action-btn"
+                  aria-label="تحريك للأعلى"
+                  disabled={idx === 0}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    handleMoveSlotOrder(idx, -1)
+                  }}
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  className="bento-icon-action-btn"
+                  aria-label="تحريك للأسفل"
+                  disabled={idx === slots.length - 1}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    handleMoveSlotOrder(idx, 1)
+                  }}
+                >
+                  ↓
+                </button>
+                <button
+                  type="button"
+                  className="bento-icon-action-btn bento-icon-action-btn--danger"
+                  aria-label="حذف الموقّع"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    handleRemoveSlot(slot.key)
+                  }}
+                >
+                  <Icon name="trash" />
+                </button>
+              </div>
+            </div>
+
+            <div className="appr-signer-row-meta">
+              <input
+                type="text"
+                maxLength={120}
+                placeholder="الصفة الوظيفية (مثال: المدير المالي)"
+                value={slot.signerRoleLabel}
+                onChange={(e) =>
+                  setSlots((prev) =>
+                    prev.map((s) => (s.key === slot.key ? { ...s, signerRoleLabel: e.target.value } : s)),
+                  )
+                }
+              />
+              <span className="appr-coord-pill" dir="ltr">
+                ص {formatNumber(slot.coordPage)} • {Math.round(slot.coordXPct)}%, {Math.round(slot.coordYPct)}%
+              </span>
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  ) : (
+    <p className="appr-helper-text">
+      اضغط «إضافة موقّع» لإضافة الموقّعين بالتسلسل ثم حدّد موقع وحجم مربع توقيع كل شخص على الورقة.
+    </p>
+  )
+
+  const quickSignerChipsBlock = slots.length > 0 && (
+    <div className="appr-quick-signer-chips" role="group" aria-label="اختر الموقّع لتحديد موقعه على الورقة">
+      {slots.map((slot, idx) => {
+        const isSelected = selectedSlotKey === slot.key
+        return (
+          <button
+            key={slot.key}
+            type="button"
+            className={`appr-quick-signer-chip${isSelected ? ' is-active' : ''}`}
+            onClick={() => {
+              setSelectedSlotKey(slot.key)
+              setCurrentPage(slot.coordPage)
+            }}
+          >
+            <span>
+              {formatNumber(idx + 1)}. {signerNameById.get(slot.signerUserId) ?? 'موقّع'}
+            </span>
+          </button>
+        )
+      })}
+    </div>
+  )
+
+  const documentPreviewBlock = hasPreviewDocument ? (
+    <DocumentSignatureCanvas
+      sourceData={sourceBytes}
+      sourceUrl={previewUrl}
+      sourceMediaType={sourceMediaType}
+      pageCount={pageCount}
+      currentPage={currentPage}
+      onPageChange={setCurrentPage}
+      onDetectedPageCount={handleDetectedPages}
+      boxes={canvasBoxes}
+      editable
+      selectedBoxKey={selectedSlotKey}
+      onSelectBox={setSelectedSlotKey}
+      onMoveBox={handleMoveBox}
+      onResizeBox={handleResizeBox}
+    />
+  ) : (
+    <div className="appr-canvas-placeholder">
+      <Icon name="report" />
+      <strong>معاينة الورقة الأصلية</strong>
+      <p>ارفع الورقة (PDF أو صورة) لعرضها بدقة عالية هنا وتحديد مواقع وأحجام التوقيعات مباشرة عليها.</p>
+    </div>
+  )
+
+  const saveTemplateRow = slots.length > 0 && (
+    <div className="appr-save-template-row">
+      <input
+        type="text"
+        maxLength={180}
+        placeholder="حفظ المواقع الحالية كقالب متكرر..."
+        value={templateName}
+        onChange={(e) => setTemplateName(e.target.value)}
+      />
+      <button
+        type="button"
+        className="appr-soft-btn"
+        disabled={savingTemplate || !templateName.trim()}
+        onClick={() => void handleSaveTemplate()}
+      >
+        حفظ قالب
+      </button>
+    </div>
+  )
+
+  // =========================================================================
+  // MOBILE VIEW (< 768px): 3-Step Soft Bento Bottom Sheet Wizard (Reference Images 1-3)
+  // =========================================================================
+  if (isMobile) {
+    return (
+      <div className="appr-wizard-backdrop" role="dialog" aria-modal="true" aria-label={isEditMode ? 'تعديل طلب اعتماد' : 'طلب اعتماد جديد'}>
+        <form className="appr-wizard-sheet" onSubmit={handleSubmit}>
+          <div className="appr-wizard-handle" aria-hidden="true" />
+
+          {/* Sheet Header: Title + Subtitle Right, Close (×) Left */}
+          <header className="appr-wizard-head">
+            <div className="appr-wizard-head-titles">
+              <h1 className="appr-wizard-title">
+                {isEditMode ? 'تعديل طلب الاعتماد' : '+ طلب اعتماد جديد'}
+              </h1>
+              <p className="appr-wizard-sub">
+                الخطوة {formatNumber(wizardStep)} من {formatNumber(3)} — توقيع على الورقة الأصلية
+              </p>
+            </div>
+            <Link
+              className="appr-wizard-close"
+              to={backHref}
+              aria-label="إغلاق"
+            >
+              <Icon name="close" />
+            </Link>
+          </header>
+
+          {/* 3-Step Horizontal Stepper Tabs */}
+          <div className="appr-wizard-tabs" role="tablist" aria-label="خطوات إنشاء طلب الاعتماد">
+            {([
+              { step: 1 as WizardStep, label: '١. الملف' },
+              { step: 2 as WizardStep, label: '٢. الموقّعون' },
+              { step: 3 as WizardStep, label: '٣. المواقع' },
+            ]).map((tab) => (
+              <button
+                key={tab.step}
+                type="button"
+                role="tab"
+                aria-selected={wizardStep === tab.step}
+                className={`appr-wizard-tab${wizardStep === tab.step ? ' is-active' : ''}`}
+                onClick={() => {
+                  setError('')
+                  setWizardStep(tab.step)
+                }}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {existing?.returnReason && (
+            <div className="appr-alert-banner appr-alert-banner--returned" role="status">
+              <strong>سبب الإعادة للتعديل:</strong>
+              <p>{existing.returnReason}</p>
+            </div>
+          )}
+
+          {error && (
+            <div className="appr-alert-banner appr-alert-banner--error" role="alert">
+              <span>{error}</span>
+            </div>
+          )}
+
+          {/* Step Body */}
+          <div className="appr-wizard-body">
+            {wizardStep === 1 && (
+              <div className="appr-wizard-step-stack">
+                {fileMetadataFields}
+              </div>
+            )}
+
+            {wizardStep === 2 && (
+              <div className="appr-wizard-step-stack">
+                {templatesBlock}
+                <div className="appr-section-subhead">
+                  <span className="appr-wizard-step-hint">أضف الموقّعين بالترتيب التسلسلي:</span>
+                  <button
+                    type="button"
+                    className="appr-soft-btn appr-soft-btn--emerald"
+                    onClick={handleAddSigner}
+                    disabled={signers.length === 0}
+                  >
+                    <Icon name="plus" />
+                    <span>إضافة موقّع</span>
+                  </button>
+                </div>
+                {signersListBlock}
+                {templateNotice && <p className="appr-inline-notice">{templateNotice}</p>}
+              </div>
+            )}
+
+            {wizardStep === 3 && (
+              <div className="appr-wizard-step-stack">
+                <p className="appr-wizard-step-hint">
+                  اختر الموقّع ثم اضغط على الورقة لوضع مربع توقيعه أو اسحب الزاوية لتغيير الحجم:
+                </p>
+                {quickSignerChipsBlock}
+                {documentPreviewBlock}
+                {saveTemplateRow}
+                {templateNotice && <p className="appr-inline-notice">{templateNotice}</p>}
+              </div>
+            )}
+          </div>
+
+          {/* Wizard Bottom Navigation Footer */}
+          <div className="appr-wizard-footer">
+            {wizardStep > 1 && (
+              <button
+                type="button"
+                className="appr-wizard-prev-btn"
+                onClick={() => {
+                  setError('')
+                  setWizardStep((s) => (s === 3 ? 2 : 1))
+                }}
+              >
+                السابق
+              </button>
+            )}
+
+            {wizardStep === 1 && (
+              <button
+                type="button"
+                className="appr-primary-pill appr-wizard-next-btn"
+                disabled={uploading}
+                onClick={handleWizardGoNext}
+              >
+                <span>التالي: اختيار الموقّعين ←</span>
+              </button>
+            )}
+
+            {wizardStep === 2 && (
+              <button
+                type="button"
+                className="appr-primary-pill appr-wizard-next-btn"
+                onClick={handleWizardGoNext}
+              >
+                <span>التالي: تحديد المواقع ←</span>
+              </button>
+            )}
+
+            {wizardStep === 3 && (
+              <button
+                type="submit"
+                className="appr-primary-pill appr-wizard-next-btn"
+                disabled={submitting || uploading}
+              >
+                <Icon name="check" />
+                <span>
+                  {submitting
+                    ? 'جارٍ الإرسال...'
+                    : isEditMode
+                      ? 'حفظ وإعادة الإرسال للتوقيع'
+                      : 'إرسال الطلب للتوقيع التسلسلي'}
+                </span>
+              </button>
+            )}
+          </div>
+        </form>
+      </div>
+    )
+  }
+
+  // =========================================================================
+  // DESKTOP VIEW (>= 768px): Comfortable 2-Column Layout with ZERO Clipping
+  // =========================================================================
   return (
     <div className="bento-page appr-page appr-page--wide">
-      {/* Clean Single-Line Top Header: Title Right, Back Pill Left (0px overlap with topbar) */}
       <header className="appr-page-header">
         <h1 className="appr-page-title">
           {isEditMode ? 'تعديل وإعادة إرسال طلب الاعتماد' : 'طلب اعتماد جديد'}
@@ -495,158 +1011,27 @@ export function ApprovalEditorPage({
 
       <form className="appr-editor-form" onSubmit={handleSubmit}>
         <div className="appr-editor-layout">
-          {/* Card 1: Request Metadata + Original Document Dropzone + Toggle Switch */}
+          {/* Column 1 (Right in RTL): Request Metadata + Original Document Dropzone + Toggle Switch */}
           <section className="bento-card appr-form-card appr-editor-meta-card">
             <div className="appr-card-heading-row">
               <span className="appr-step-pill-num">١</span>
               <h2>بيانات الطلب والورقة الأصلية</h2>
             </div>
 
-            <label className="appr-field">
-              <span>عنوان طلب الاعتماد *</span>
-              <input
-                type="text"
-                required
-                maxLength={240}
-                placeholder="مثال: اعتماد مستخلص الدفعة الثالثة — جامع الرحمة"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-              />
-            </label>
-
-            {moduleKey === 'projects' && projects.length > 0 && (
-              <label className="appr-field">
-                <span>المشروع المرتبط (اختياري)</span>
-                <select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-                  <option value="">— غير مرتبط بمشروع محدد —</option>
-                  {projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.mosqueName || p.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-
-            <label className="appr-field">
-              <span>ملاحظات مختصرة (اختياري)</span>
-              <textarea
-                rows={2}
-                maxLength={4000}
-                placeholder="تفاصيل إضافية للموقّعين..."
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-              />
-            </label>
-
-            {/* Mint Dashed Dropzone */}
-            <div
-              className={`appr-dropzone${dragOver ? ' is-drag-over' : ''}${sourceFilename ? ' has-file' : ''}`}
-              onDragOver={(e) => {
-                e.preventDefault()
-                setDragOver(true)
-              }}
-              onDragLeave={() => setDragOver(false)}
-              onDrop={handleDrop}
-            >
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="application/pdf,image/png,image/jpeg,image/webp"
-                className="sr-only"
-                aria-label="رفع الورقة الأصلية"
-                onChange={(e) => void handleFileSelect(e.target.files?.[0] ?? null)}
-              />
-
-              {sourceFilename ? (
-                <div className="appr-dropzone-file">
-                  <span className="appr-dropzone-file-icon" aria-hidden="true">
-                    <Icon name="report" />
-                  </span>
-                  <div className="appr-dropzone-file-info">
-                    <strong className="appr-dropzone-filename" dir="auto" title={sourceFilename}>
-                      {sourceFilename}
-                    </strong>
-                    <span className="appr-dropzone-meta">
-                      {uploading
-                        ? 'جارٍ رفع وفحص الورقة...'
-                        : `${formatNumber(pageCount)} ${pageCount === 1 ? 'صفحة' : 'صفحات'}`}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    className="appr-soft-btn"
-                    disabled={uploading}
-                    onClick={() => fileInputRef.current?.click()}
-                  >
-                    استبدال
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  className="appr-dropzone-trigger"
-                  disabled={uploading}
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  <span className="appr-dropzone-icon" aria-hidden="true">
-                    <Icon name="folder" />
-                  </span>
-                  <strong>{uploading ? 'جارٍ رفع وفحص الورقة...' : 'رفع ورقة PDF أو صورة من جهازك'}</strong>
-                  <span>اسحب الملف هنا أو اضغط للاختيار (PDF, PNG, JPG حتى ٢٠ ميجابايت)</span>
-                </button>
-              )}
-            </div>
-
-            {/* Clean Soft Bento Toggle Switch */}
-            <div className="appr-toggle-card">
-              <div className="appr-toggle-text">
-                <strong id="append-sig-page-label">إضافة صفحة توقيعات مستقلة</strong>
-                <span>إرفاق صفحة رسمية بشعار الجمعية والـ QR في نهاية الملف</span>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={appendSignaturePage}
-                aria-labelledby="append-sig-page-label"
-                className={`appr-switch${appendSignaturePage ? ' is-on' : ''}`}
-                onClick={() => setAppendSignaturePage((v) => !v)}
-              >
-                <span className="appr-switch-thumb" />
-              </button>
-            </div>
-
-            {/* Templates (shown compactly only when templates exist) */}
-            {templates.length > 0 && (
-              <div className="appr-templates-inline">
-                <span className="appr-templates-label">تطبيق قالب مواقع محفوظ:</span>
-                <div className="appr-templates-chips">
-                  {templates.map((tpl) => (
-                    <button
-                      key={tpl.id}
-                      type="button"
-                      className="appr-template-chip"
-                      onClick={() => handleApplyTemplate(tpl)}
-                    >
-                      <Icon name="layers" />
-                      <span>{tpl.name}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
+            {fileMetadataFields}
+            {templatesBlock}
           </section>
 
-          {/* Card 2: Signers Directly Coupled Above the Interactive Document Preview */}
+          {/* Column 2 (Left in RTL): Signers Directly Coupled Above Interactive HiDPI Preview */}
           <section className="bento-card appr-canvas-card appr-editor-placement-card">
-            <div className="appr-section-subhead">
+            <div className="appr-section-subhead appr-signers-card-head">
               <div className="appr-card-heading-row">
                 <span className="appr-step-pill-num">٢</span>
                 <h2>الموقّعون ومعاينة الورقة</h2>
               </div>
               <button
                 type="button"
-                className="appr-soft-btn appr-soft-btn--emerald"
+                className="appr-soft-btn appr-soft-btn--emerald appr-add-signer-btn"
                 onClick={handleAddSigner}
                 disabled={signers.length === 0}
               >
@@ -655,174 +1040,15 @@ export function ApprovalEditorPage({
               </button>
             </div>
 
-            {/* Quick Signer Selector Bar Directly Above Preview (Matches Reference Image 5) */}
-            {slots.length > 0 ? (
-              <>
-                <div className="appr-quick-signer-chips" role="group" aria-label="اختر الموقّع لتحديد موقعه على الورقة">
-                  {slots.map((slot, idx) => {
-                    const isSelected = selectedSlotKey === slot.key
-                    return (
-                      <button
-                        key={slot.key}
-                        type="button"
-                        className={`appr-quick-signer-chip${isSelected ? ' is-active' : ''}`}
-                        onClick={() => {
-                          setSelectedSlotKey(slot.key)
-                          setCurrentPage(slot.coordPage)
-                        }}
-                      >
-                        <span>
-                          {formatNumber(idx + 1)}. {signerNameById.get(slot.signerUserId) ?? 'موقّع'}
-                        </span>
-                      </button>
-                    )
-                  })}
-                </div>
-
-                {/* Compact Signers List for Selecting Person, Role & Reordering */}
-                <div className="appr-signers-list">
-                  {slots.map((slot, idx) => {
-                    const active = selectedSlotKey === slot.key
-                    return (
-                      <div
-                        key={slot.key}
-                        className={`appr-signer-row${active ? ' is-selected' : ''}`}
-                        onClick={() => {
-                          setSelectedSlotKey(slot.key)
-                          setCurrentPage(slot.coordPage)
-                        }}
-                      >
-                        <div className="appr-signer-row-head">
-                          <span className="appr-signer-order">{formatNumber(idx + 1)}</span>
-                          <select
-                            aria-label={`الموقّع رقم ${idx + 1}`}
-                            value={slot.signerUserId}
-                            onChange={(e) =>
-                              setSlots((prev) =>
-                                prev.map((s) => (s.key === slot.key ? { ...s, signerUserId: e.target.value } : s)),
-                              )
-                            }
-                          >
-                            {signers.map((cand) => (
-                              <option key={cand.id} value={cand.id}>
-                                {cand.name}
-                              </option>
-                            ))}
-                          </select>
-                          <div className="appr-signer-row-btns">
-                            <button
-                              type="button"
-                              className="bento-icon-action-btn"
-                              aria-label="تحريك للأعلى"
-                              disabled={idx === 0}
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                handleMoveSlotOrder(idx, -1)
-                              }}
-                            >
-                              ↑
-                            </button>
-                            <button
-                              type="button"
-                              className="bento-icon-action-btn"
-                              aria-label="تحريك للأسفل"
-                              disabled={idx === slots.length - 1}
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                handleMoveSlotOrder(idx, 1)
-                              }}
-                            >
-                              ↓
-                            </button>
-                            <button
-                              type="button"
-                              className="bento-icon-action-btn bento-icon-action-btn--danger"
-                              aria-label="حذف الموقّع"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                handleRemoveSlot(slot.key)
-                              }}
-                            >
-                              <Icon name="trash" />
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="appr-signer-row-meta">
-                          <input
-                            type="text"
-                            maxLength={120}
-                            placeholder="الصفة الوظيفية (مثال: المدير المالي)"
-                            value={slot.signerRoleLabel}
-                            onChange={(e) =>
-                              setSlots((prev) =>
-                                prev.map((s) => (s.key === slot.key ? { ...s, signerRoleLabel: e.target.value } : s)),
-                              )
-                            }
-                          />
-                          <span className="appr-coord-pill" dir="ltr">
-                            ص {formatNumber(slot.coordPage)} • {Math.round(slot.coordXPct)}%, {Math.round(slot.coordYPct)}%
-                          </span>
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              </>
-            ) : (
-              <p className="appr-helper-text">
-                اضغط «إضافة موقّع» لإضافة الموقّعين بالتسلسل ثم انقر فوق الورقة لتحديد موقع توقيع كل شخص.
-              </p>
-            )}
-
-            {/* Document Preview Directly Below Signers Bar */}
-            {hasPreviewDocument ? (
-              <DocumentSignatureCanvas
-                sourceData={sourceBytes}
-                sourceUrl={previewUrl}
-                sourceMediaType={sourceMediaType}
-                pageCount={pageCount}
-                currentPage={currentPage}
-                onPageChange={setCurrentPage}
-                onDetectedPageCount={handleDetectedPages}
-                boxes={canvasBoxes}
-                editable
-                selectedBoxKey={selectedSlotKey}
-                onSelectBox={setSelectedSlotKey}
-                onMoveBox={handleMoveBox}
-              />
-            ) : (
-              <div className="appr-canvas-placeholder">
-                <Icon name="report" />
-                <strong>معاينة الورقة الأصلية</strong>
-                <p>ارفع الورقة (PDF أو صورة) لعرضها بدقة عالية هنا وتحديد مواقع التوقيعات مباشرة عليها.</p>
-              </div>
-            )}
-
-            {slots.length > 0 && (
-              <div className="appr-save-template-row">
-                <input
-                  type="text"
-                  maxLength={180}
-                  placeholder="حفظ المواقع الحالية كقالب متكرر..."
-                  value={templateName}
-                  onChange={(e) => setTemplateName(e.target.value)}
-                />
-                <button
-                  type="button"
-                  className="appr-soft-btn"
-                  disabled={savingTemplate || !templateName.trim()}
-                  onClick={() => void handleSaveTemplate()}
-                >
-                  حفظ قالب
-                </button>
-              </div>
-            )}
+            {quickSignerChipsBlock}
+            {signersListBlock}
+            {documentPreviewBlock}
+            {saveTemplateRow}
             {templateNotice && <p className="appr-inline-notice">{templateNotice}</p>}
           </section>
         </div>
 
-        {/* Step 3: Dedicated Submit Footer Strictly Below Document Preview */}
+        {/* Bottom Submit Footer Strictly Below Document Preview */}
         <div className="bento-card appr-editor-submit-footer">
           <button
             type="submit"

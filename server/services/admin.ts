@@ -176,8 +176,9 @@ export class AdminService {
         account_type: string
         module_access: Record<string, unknown>
         default_landing_module: string
+        can_apply_official_stamp: boolean
         created_at: Date | string
-      }>('SELECT * FROM app.admin_list_users_v2()')).rows
+      }>('SELECT * FROM app.admin_list_users_v3()')).rows
       return rows.map((r) => {
         const accountType = r.account_type === 'contractor' || r.account_type === 'consultant' ? r.account_type : 'internal'
         const rawAccess = r.module_access && typeof r.module_access === 'object' ? r.module_access : {}
@@ -205,6 +206,7 @@ export class AdminService {
               }
             : { projects: 'hidden', inventory: 'hidden', management: 'hidden' },
           defaultLandingModule: landing,
+          canApplyOfficialStamp: accountType === 'internal' && r.can_apply_official_stamp === true,
           createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
         }
       })
@@ -221,6 +223,7 @@ export class AdminService {
       'isSystemAdmin',
       'moduleAccess',
       'defaultLandingModule',
+      'canApplyOfficialStamp',
     ])
     const rawLogin = text(obj.login, 'login', 64).toLowerCase()
     if (!validLogin.test(rawLogin)) {
@@ -239,7 +242,8 @@ export class AdminService {
       obj.accountType !== undefined ||
       obj.isSystemAdmin !== undefined ||
       obj.moduleAccess !== undefined ||
-      obj.defaultLandingModule !== undefined
+      obj.defaultLandingModule !== undefined ||
+      obj.canApplyOfficialStamp !== undefined
 
     let accountType: 'internal' | 'contractor' | 'consultant' = 'internal'
     let isSystemAdmin = false
@@ -247,6 +251,7 @@ export class AdminService {
     let inventoryLevel: 'hidden' | 'viewer' | 'supervisor' | 'dept_manager' = 'hidden'
     let managementLevel: 'hidden' | 'viewer' | 'supervisor' | 'dept_manager' = 'hidden'
     let defaultLandingModule: 'portal' | 'projects' | 'inventory' | 'management' = 'projects'
+    let canApplyOfficialStamp = false
     let legacyRole: AssignableUserRole
 
     if (hasUnifiedInput) {
@@ -261,6 +266,12 @@ export class AdminService {
           throw new ValidationError('isSystemAdmin: expected boolean')
         }
         isSystemAdmin = obj.isSystemAdmin
+      }
+      if (obj.canApplyOfficialStamp !== undefined) {
+        if (typeof obj.canApplyOfficialStamp !== 'boolean') {
+          throw new ValidationError('canApplyOfficialStamp: expected boolean')
+        }
+        canApplyOfficialStamp = obj.canApplyOfficialStamp
       }
       if (obj.moduleAccess !== undefined) {
         if (!obj.moduleAccess || typeof obj.moduleAccess !== 'object' || Array.isArray(obj.moduleAccess)) {
@@ -289,6 +300,7 @@ export class AdminService {
       }
       if (accountType !== 'internal') {
         isSystemAdmin = false
+        canApplyOfficialStamp = false
         projectsLevel = 'hidden'
         inventoryLevel = 'hidden'
         managementLevel = 'hidden'
@@ -316,7 +328,7 @@ export class AdminService {
     const passwordHash = await hashPassword(obj.password)
     const id = await withActor(this.pool, session, async (db) => {
       const row = (await db.query<{ id: string }>(
-        'SELECT app.admin_create_user_v2($1,$2,$3,$4,$5,$6,$7,$8,$9) AS id',
+        'SELECT app.admin_create_user_v3($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) AS id',
         [
           rawLogin,
           displayName,
@@ -327,6 +339,7 @@ export class AdminService {
           inventoryLevel,
           managementLevel,
           defaultLandingModule,
+          canApplyOfficialStamp,
         ],
       )).rows[0]
       return row!.id
@@ -344,6 +357,7 @@ export class AdminService {
         management: managementLevel,
       },
       defaultLandingModule,
+      canApplyOfficialStamp,
     }
   }
 
@@ -457,12 +471,21 @@ export class AdminService {
 
   async setUserAccess(session: TrustedSession, targetUserId: string, input: unknown): Promise<void> {
     const uid = uuid(targetUserId, 'userId')
-    const obj = inputObject(input, ['accountType', 'isSystemAdmin', 'moduleAccess', 'defaultLandingModule'])
+    const obj = inputObject(input, [
+      'accountType',
+      'isSystemAdmin',
+      'moduleAccess',
+      'defaultLandingModule',
+      'canApplyOfficialStamp',
+    ])
     if (obj.accountType !== 'internal' && obj.accountType !== 'contractor' && obj.accountType !== 'consultant') {
       throw new ValidationError('accountType: expected internal, contractor, or consultant')
     }
     if (typeof obj.isSystemAdmin !== 'boolean') {
       throw new ValidationError('isSystemAdmin: expected boolean')
+    }
+    if (obj.canApplyOfficialStamp !== undefined && typeof obj.canApplyOfficialStamp !== 'boolean') {
+      throw new ValidationError('canApplyOfficialStamp: expected boolean')
     }
     if (!obj.moduleAccess || typeof obj.moduleAccess !== 'object' || Array.isArray(obj.moduleAccess)) {
       throw new ValidationError('moduleAccess: expected object')
@@ -479,11 +502,12 @@ export class AdminService {
     if (landing !== 'portal' && landing !== 'projects' && landing !== 'inventory' && landing !== 'management') {
       throw new ValidationError('defaultLandingModule: invalid module')
     }
+    const canApplyOfficialStamp = obj.accountType === 'internal' && obj.canApplyOfficialStamp === true
 
     const ok = await withActor(this.pool, session, async (db) => {
       const row = (await db.query<{ ok: boolean }>(
-        'SELECT app.admin_set_user_access($1,$2,$3,$4,$5,$6,$7) AS ok',
-        [uid, obj.accountType, obj.isSystemAdmin, projectsLevel, inventoryLevel, managementLevel, landing],
+        'SELECT app.admin_set_user_access_v2($1,$2,$3,$4,$5,$6,$7,$8) AS ok',
+        [uid, obj.accountType, obj.isSystemAdmin, projectsLevel, inventoryLevel, managementLevel, landing, canApplyOfficialStamp],
       )).rows[0]
       return Boolean(row?.ok)
     })

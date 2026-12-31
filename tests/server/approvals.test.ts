@@ -11,17 +11,22 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import pg, { type Pool } from 'pg'
-import { PDFDocument, degrees } from 'pdf-lib'
+import { PDFDocument, PDFName, degrees } from 'pdf-lib'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { hashPassword } from '../../server/auth/password.ts'
+import { ForbiddenError } from '../../server/domain/authorization.ts'
 import { createApi, SECURITY_CSP } from '../../server/http/api.ts'
 import { MIME_TYPES, serveStaticFile } from '../../server/http/productionServer.ts'
 import { ApprovalConflictError, ApprovalsService } from '../../server/services/approvals/approvalsService.ts'
 import {
+  autoTrimTransparentImage,
   computePdfBoxPlacement,
+  formatSaudiDateTimeBiDiHtml,
   inspectSourceDocument,
+  renderSignatureStampPng,
   stampApprovalDocument,
 } from '../../server/services/approvals/pdfStamper.ts'
+import { getPdfBrowser } from '../../server/services/reports/pdfRenderer.ts'
 import { LocalDiskStorageAdapter } from '../../server/storage/localStorage.ts'
 
 // Valid 1x1 transparent PNG signature fixture
@@ -38,7 +43,134 @@ async function makeSamplePdf(pageCount = 2, rotationDeg = 0): Promise<Buffer> {
   return Buffer.from(await doc.save())
 }
 
-describe('pdfStamper: coordinate math, PDF/image stamping, QR badge & appended signature page', () => {
+async function makePaddedInkPng(width = 200, height = 100): Promise<Buffer> {
+  const browser = await getPdfBrowser()
+  const context = await browser.newContext({ locale: 'ar-SA' })
+  const page = await context.newPage()
+  try {
+    await page.setContent('<!doctype html><html><body></body></html>', { waitUntil: 'load' })
+    const dataUrl = await page.evaluate(
+      ({ w, h }: { w: number; h: number }) => {
+        const g = globalThis as unknown as {
+          document: {
+            createElement(tag: 'canvas'): {
+              width: number
+              height: number
+              getContext(id: '2d'): {
+                clearRect(x: number, y: number, w: number, h: number): void
+                strokeStyle: string
+                lineWidth: number
+                beginPath(): void
+                moveTo(x: number, y: number): void
+                lineTo(x: number, y: number): void
+                stroke(): void
+              } | null
+              toDataURL(type?: string): string
+            }
+          }
+        }
+        const c = g.document.createElement('canvas')
+        c.width = w
+        c.height = h
+        const ctx = c.getContext('2d')!
+        ctx.clearRect(0, 0, w, h)
+        ctx.strokeStyle = '#0b2e26'
+        ctx.lineWidth = 4
+        ctx.beginPath()
+        ctx.moveTo(70, 50)
+        ctx.lineTo(130, 42)
+        ctx.lineTo(120, 62)
+        ctx.stroke()
+        return c.toDataURL('image/png')
+      },
+      { w: width, h: height },
+    )
+    return Buffer.from(dataUrl.split(',')[1]!, 'base64')
+  } finally {
+    await context.close().catch(() => {})
+  }
+}
+
+async function inspectPngCornerAlpha(pngBuf: Buffer): Promise<number[]> {
+  const browser = await getPdfBrowser()
+  const context = await browser.newContext({ locale: 'ar-SA' })
+  const page = await context.newPage()
+  try {
+    const dataUri = `data:image/png;base64,${pngBuf.toString('base64')}`
+    await page.setContent(`<!doctype html><html><body><img id="p" src="${dataUri}" /></body></html>`, {
+      waitUntil: 'load',
+    })
+    return await page.evaluate(() => {
+      const g = globalThis as unknown as {
+        document: {
+          getElementById(id: string): { naturalWidth: number; naturalHeight: number } | null
+          createElement(tag: 'canvas'): {
+            width: number
+            height: number
+            getContext(id: '2d'): {
+              drawImage(img: unknown, x: number, y: number): void
+              getImageData(x: number, y: number, w: number, h: number): { data: Uint8ClampedArray }
+            } | null
+          }
+        }
+      }
+      const img = g.document.getElementById('p')!
+      const c = g.document.createElement('canvas')
+      c.width = img.naturalWidth
+      c.height = img.naturalHeight
+      const ctx = c.getContext('2d')!
+      ctx.drawImage(img, 0, 0)
+      const pts = [
+        [0, 0],
+        [c.width - 1, 0],
+        [0, c.height - 1],
+        [c.width - 1, c.height - 1],
+      ]
+      return pts.map(([x, y]) => ctx.getImageData(x!, y!, 1, 1).data[3]!)
+    })
+  } finally {
+    await context.close().catch(() => {})
+  }
+}
+
+describe('pdfStamper: zero-QR, frameless transparent ink, auto-trim, BiDi date & official CEO stamp', () => {
+  it('formats Saudi date & time with BiDi isolation spans so digits never reverse in RTL', () => {
+    // 2026-12-30T10:15:00.000Z => Asia/Riyadh (UTC+3) => 2026/12/30 01:15 م
+    const htmlPm = formatSaudiDateTimeBiDiHtml('2026-12-30T10:15:00.000Z')
+    expect(htmlPm).toContain('<span dir="ltr" style="unicode-bidi: isolate;">2026/12/30</span>')
+    expect(htmlPm).toContain('<span dir="ltr" style="unicode-bidi: isolate;">01:15</span> م')
+
+    // 2026-12-30T05:05:00.000Z => Asia/Riyadh (UTC+3) => 2026/12/30 08:05 ص
+    const htmlAm = formatSaudiDateTimeBiDiHtml('2026-12-30T05:05:00.000Z')
+    expect(htmlAm).toContain('<span dir="ltr" style="unicode-bidi: isolate;">2026/12/30</span>')
+    expect(htmlAm).toContain('<span dir="ltr" style="unicode-bidi: isolate;">08:05</span> ص')
+  })
+
+  it('auto-trims excess transparent margins around signature ink and produces a 100% frameless transparent stamp PNG', async () => {
+    const padded = await makePaddedInkPng(200, 100)
+    const trimmed = await autoTrimTransparentImage(padded, 'image/png')
+    expect(trimmed.width).toBeLessThan(120)
+    expect(trimmed.height).toBeLessThan(60)
+
+    const stampPng = await renderSignatureStampPng({
+      stepOrder: 1,
+      signerName: 'م. أحمد المشرف',
+      signerRoleLabel: 'مشرف المشروع',
+      signedAtIso: '2026-12-30T10:15:00.000Z',
+      signaturePngBuffer: padded,
+      signatureMediaType: 'image/png',
+      coordPage: 1,
+      coordXPct: 12,
+      coordYPct: 72,
+      boxWPct: 26,
+      boxHPct: 12,
+      showStampMeta: false,
+    })
+    // Every corner pixel must have alpha === 0 (zero white background & zero rectangular border)
+    const cornerAlphas = await inspectPngCornerAlpha(stampPng)
+    expect(cornerAlphas).toEqual([0, 0, 0, 0])
+  }, 30_000)
+
   it('accurately maps UI top-left percentages to pdf-lib coordinates across 0/90/180/270 rotations', () => {
     const p0 = computePdfBoxPlacement(600, 800, 0, 10, 20, 25, 10)
     expect(p0.rotateDeg).toBe(0)
@@ -49,7 +181,6 @@ describe('pdfStamper: coordinate math, PDF/image stamping, QR badge & appended s
 
     const p90 = computePdfBoxPlacement(600, 800, 90, 10, 20, 25, 10)
     expect(p90.rotateDeg).toBe(90)
-    // Visual width = 800, visual height = 600 => vx=80, vy=120, vw=200, vh=60
     expect(p90.x).toBeCloseTo(180, 2)
     expect(p90.y).toBeCloseTo(80, 2)
     expect(p90.width).toBeCloseTo(200, 2)
@@ -66,12 +197,14 @@ describe('pdfStamper: coordinate math, PDF/image stamping, QR badge & appended s
     expect(p270.y).toBeCloseTo(720, 2)
   })
 
-  it('stamps Arabic signatures + QR badge directly onto an original PDF and supports appended signature page', async () => {
+  it('stamps frameless signatures directly onto PDF with ZERO QR badge drawn and supports appended signature page', async () => {
     const sourcePdf = await makeSamplePdf(2)
     const inspection = await inspectSourceDocument(sourcePdf, 'application/pdf')
     expect(inspection.pageCount).toBe(2)
 
-    const stampedWithQr = await stampApprovalDocument({
+    const paddedInk = await makePaddedInkPng(160, 80)
+
+    const stampedNoAppend = await stampApprovalDocument({
       sourceBuffer: sourcePdf,
       sourceMediaType: 'application/pdf',
       documentTitle: 'محضر استلام مستخلص رقم 1',
@@ -81,24 +214,29 @@ describe('pdfStamper: coordinate math, PDF/image stamping, QR badge & appended s
           signerName: 'م. أحمد المشرف',
           signerRoleLabel: 'مشرف المشروع',
           signedAtIso: '2026-12-30T10:15:00.000Z',
-          signaturePngBuffer: TRANSPARENT_PNG_BUF,
+          signaturePngBuffer: paddedInk,
           signatureMediaType: 'image/png',
           coordPage: 2,
           coordXPct: 12,
           coordYPct: 72,
           boxWPct: 26,
           boxHPct: 12,
+          showStampMeta: true,
         },
       ],
       appendSignaturePage: false,
-      verificationCode: 'MSJ-20261230-ABCD1234',
-      verificationUrl: 'https://masajid.example/approvals/verify/MSJ-20261230-ABCD1234',
       lockedAtIso: '2026-12-30T10:15:00.000Z',
     })
 
-    expect(stampedWithQr.subarray(0, 5).toString('latin1')).toBe('%PDF-')
-    const loadedNoAppend = await PDFDocument.load(stampedWithQr)
+    expect(stampedNoAppend.subarray(0, 5).toString('latin1')).toBe('%PDF-')
+    const loadedNoAppend = await PDFDocument.load(stampedNoAppend)
     expect(loadedNoAppend.getPageCount()).toBe(2)
+
+    // Verify ZERO QR badge was drawn: page 2 should have EXACTLY 1 image XObject (the single signature stamp), NOT 2!
+    const page2Resources = loadedNoAppend.getPage(1).node.Resources()
+    const xObjects = page2Resources?.lookup(PDFName.of('XObject'))
+    const xObjectCount = xObjects && 'entries' in xObjects ? Array.from((xObjects as { entries: () => Iterable<unknown> }).entries()).length : 0
+    expect(xObjectCount).toBe(1)
 
     const stampedWithAppendedPage = await stampApprovalDocument({
       sourceBuffer: sourcePdf,
@@ -107,29 +245,30 @@ describe('pdfStamper: coordinate math, PDF/image stamping, QR badge & appended s
       stamps: [
         {
           stepOrder: 1,
-          signerName: 'م. أحمد المشرف',
-          signerRoleLabel: 'مشرف المشروع',
+          signerName: 'د. عبدالله المدير التنفيذي',
+          signerRoleLabel: 'المدير التنفيذي',
           signedAtIso: '2026-12-30T10:15:00.000Z',
-          signaturePngBuffer: TRANSPARENT_PNG_BUF,
+          signaturePngBuffer: paddedInk,
           signatureMediaType: 'image/png',
+          officialStampBuffer: paddedInk,
+          officialStampMediaType: 'image/png',
           coordPage: 1,
           coordXPct: 15,
           coordYPct: 70,
           boxWPct: 25,
           boxHPct: 12,
+          showStampMeta: false,
         },
       ],
       appendSignaturePage: true,
-      verificationCode: 'MSJ-20261230-EFGH5678',
-      verificationUrl: 'https://masajid.example/approvals/verify/MSJ-20261230-EFGH5678',
       lockedAtIso: '2026-12-30T10:15:00.000Z',
     })
 
     const loadedAppended = await PDFDocument.load(stampedWithAppendedPage)
     expect(loadedAppended.getPageCount()).toBe(3)
-  })
+  }, 30_000)
 
-  it('converts an uploaded PNG image into a PDF page and stamps it cleanly', async () => {
+  it('converts an uploaded PNG image into a PDF page and stamps it cleanly without QR', async () => {
     const inspection = await inspectSourceDocument(TRANSPARENT_PNG_BUF, 'image/png')
     expect(inspection.pageCount).toBe(1)
 
@@ -153,7 +292,6 @@ describe('pdfStamper: coordinate math, PDF/image stamping, QR badge & appended s
         },
       ],
       appendSignaturePage: false,
-      verificationCode: 'MSJ-20261230-IMG00001',
       lockedAtIso: '2026-12-30T11:00:00.000Z',
     })
 
@@ -259,11 +397,21 @@ interface MemStep {
   signatureSource: 'saved' | 'live' | null
   actionNote: string | null
   actedAt: string | null
+  showStampMeta?: boolean
+  applyOfficialStamp?: boolean
 }
 
 function createInMemoryApprovalsPool(users: Record<string, { name: string; savedSigKey?: string }>) {
   const requests = new Map<string, MemReq>()
   const steps: MemStep[] = []
+  let officialStamp: {
+    storageKey: string
+    mediaType: string
+    originalFilename: string
+    byteSize: number
+    updatedAt: string
+    archivedAt: string | null
+  } | null = null
 
   const makeClient = () => {
     let currentActor = ''
@@ -429,9 +577,29 @@ function createInMemoryApprovalsPool(users: Record<string, { name: string; saved
           const key = users[currentActor]?.savedSigKey
           return key ? { rows: [{ storageKey: key, mediaType: 'image/png' }], rowCount: 1 } : { rows: [], rowCount: 0 }
         }
+        if (s.includes('INSERT INTO app.organization_stamps')) {
+          officialStamp = {
+            storageKey: String(params[0]),
+            mediaType: String(params[1]),
+            originalFilename: String(params[2]),
+            byteSize: Number(params[3]),
+            updatedAt: new Date().toISOString(),
+            archivedAt: null,
+          }
+          return { rows: [officialStamp], rowCount: 1 }
+        }
+        if (s.includes('FROM app.organization_stamps')) {
+          return officialStamp && !officialStamp.archivedAt
+            ? { rows: [officialStamp], rowCount: 1 }
+            : { rows: [], rowCount: 0 }
+        }
+        if (s.includes('UPDATE app.organization_stamps')) {
+          if (officialStamp) officialStamp.archivedAt = new Date().toISOString()
+          return { rows: [], rowCount: 1 }
+        }
         // Final sign CTE
         if (s.includes('WITH step_upd AS') && s.includes("SET status = 'approved'") && s.includes('locked_at = clock_timestamp()')) {
-          const [stepId, reqId, sigKey, sigSrc, note, stampedKey, verifyCode] = params
+          const [stepId, reqId, sigKey, sigSrc, note, stampedKey, verifyCode, showMeta, applyOfficial] = params
           const step = steps.find(
             (st) => st.id === stepId && st.requestId === reqId && st.signerUserId === currentActor && st.status === 'active',
           )
@@ -441,6 +609,8 @@ function createInMemoryApprovalsPool(users: Record<string, { name: string; saved
           step.signatureStorageKey = String(sigKey)
           step.signatureSource = sigSrc as MemStep['signatureSource']
           step.actionNote = (note as string | null) ?? null
+          step.showStampMeta = Boolean(showMeta)
+          step.applyOfficialStamp = Boolean(applyOfficial)
           step.actedAt = new Date().toISOString()
           req.status = 'approved'
           req.stampedStorageKey = String(stampedKey)
@@ -450,7 +620,7 @@ function createInMemoryApprovalsPool(users: Record<string, { name: string; saved
         }
         // Intermediate sign CTE
         if (s.includes('WITH step_upd AS') && s.includes('next_upd AS')) {
-          const [stepId, reqId, sigKey, sigSrc, note, nextStepId, stampedKey] = params
+          const [stepId, reqId, sigKey, sigSrc, note, nextStepId, stampedKey, showMeta, applyOfficial] = params
           const step = steps.find(
             (st) => st.id === stepId && st.requestId === reqId && st.signerUserId === currentActor && st.status === 'active',
           )
@@ -461,6 +631,8 @@ function createInMemoryApprovalsPool(users: Record<string, { name: string; saved
           step.signatureStorageKey = String(sigKey)
           step.signatureSource = sigSrc as MemStep['signatureSource']
           step.actionNote = (note as string | null) ?? null
+          step.showStampMeta = Boolean(showMeta)
+          step.applyOfficialStamp = Boolean(applyOfficial)
           step.actedAt = new Date().toISOString()
           if (nextStep) nextStep.status = 'active'
           req.stampedStorageKey = String(stampedKey)
@@ -539,8 +711,9 @@ describe('ApprovalsService sequential workflow, return-invalidation & authorizat
   const contractorId = '55555555-5555-4555-8555-555555555555'
 
   const creatorActor = { accountType: 'internal' as const, moduleAccess: { projects: 'supervisor' as const, inventory: 'hidden' as const, management: 'hidden' as const } }
-  const signer1Actor = { accountType: 'internal' as const, moduleAccess: { projects: 'supervisor' as const, inventory: 'hidden' as const, management: 'hidden' as const } }
-  const signer2Actor = { accountType: 'internal' as const, moduleAccess: { projects: 'hidden' as const, inventory: 'hidden' as const, management: 'dept_manager' as const } }
+  const signer1Actor = { accountType: 'internal' as const, moduleAccess: { projects: 'supervisor' as const, inventory: 'hidden' as const, management: 'hidden' as const }, canApplyOfficialStamp: false }
+  const signer2Actor = { accountType: 'internal' as const, moduleAccess: { projects: 'hidden' as const, inventory: 'hidden' as const, management: 'dept_manager' as const }, canApplyOfficialStamp: true }
+  const nonCeoAdminActor = { accountType: 'internal' as const, isAdmin: true, moduleAccess: { projects: 'dept_manager' as const, inventory: 'dept_manager' as const, management: 'dept_manager' as const }, canApplyOfficialStamp: false }
   const viewerActor = { accountType: 'internal' as const, moduleAccess: { projects: 'viewer' as const, inventory: 'hidden' as const, management: 'hidden' as const } }
   const contractorActor = { accountType: 'contractor' as const, moduleAccess: { projects: 'dept_manager' as const, inventory: 'dept_manager' as const, management: 'dept_manager' as const } }
 
@@ -575,7 +748,89 @@ describe('ApprovalsService sequential workflow, return-invalidation & authorizat
     ).rejects.toThrow()
   })
 
-  it('enforces atomic sequential signing, rejects non-current signer, invalidates on return & locks with QR on final signature', async () => {
+  it('enforces CEO-only official association stamp (200 for CEO, 403 Forbidden for any non-CEO)', async () => {
+    const sig1Key = 'cc/33333333-3333-4333-8333-333333333333.png'
+    const sig2Key = 'dd/44444444-4444-4444-8444-444444444444.png'
+    const paddedInk = await makePaddedInkPng(160, 80)
+    await storage.put(sig1Key, paddedInk)
+    await storage.put(sig2Key, paddedInk)
+
+    const { pool } = createInMemoryApprovalsPool({
+      [creatorId]: { name: 'منشئ الطلب' },
+      [signer1Id]: { name: 'المشرف الميداني', savedSigKey: sig1Key },
+      [signer2Id]: { name: 'د. عبدالله (المدير التنفيذي)', savedSigKey: sig2Key },
+    })
+    const svc = new ApprovalsService(pool, storage)
+
+    // Non-CEO supervisor cannot upload official stamp -> 403 Forbidden
+    await expect(
+      svc.uploadOfficialStamp({ userId: signer1Id }, signer1Actor, paddedInk, 'image/png', 'seal.png'),
+    ).rejects.toBeInstanceOf(ForbiddenError)
+
+    // CEO uploads official transparent PNG stamp -> succeeds
+    const stampStatus = await svc.uploadOfficialStamp({ userId: signer2Id }, signer2Actor, paddedInk, 'image/png', 'official-seal.png')
+    expect(stampStatus.stamp?.originalFilename).toBe('official-seal.png')
+    expect(stampStatus.canApply).toBe(true)
+
+    const pdfBuf = await makeSamplePdf(1)
+    const uploaded = await svc.uploadSourceDocument(
+      { userId: creatorId },
+      creatorActor,
+      'projects',
+      pdfBuf,
+      'application/pdf',
+      'official-letter.pdf',
+    )
+    const created = await svc.createRequest({ userId: creatorId }, creatorActor, {
+      moduleKey: 'projects',
+      title: 'خطاب رسمي بختم المدير التنفيذي',
+      sourceStorageKey: uploaded.storageKey,
+      sourceMediaType: uploaded.mediaType,
+      sourceFilename: uploaded.filename,
+      sourceByteSize: uploaded.byteSize,
+      pageCount: uploaded.pageCount,
+      appendSignaturePage: false,
+      steps: [
+        { stepOrder: 1, signerUserId: signer1Id, signerRoleLabel: 'مشرف', coordPage: 1, coordXPct: 15, coordYPct: 75 },
+        { stepOrder: 2, signerUserId: signer2Id, signerRoleLabel: 'المدير التنفيذي', coordPage: 1, coordXPct: 55, coordYPct: 75 },
+      ],
+    })
+
+    // Non-CEO supervisor attempting applyOfficialStamp: true -> 403 Forbidden
+    await expect(
+      svc.signCurrentStep({ userId: signer1Id }, signer1Actor, created.id, {
+        useSavedSignature: true,
+        applyOfficialStamp: true,
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenError)
+
+    // Even system_admin without CEO flag attempting applyOfficialStamp: true -> 403 Forbidden
+    await expect(
+      svc.signCurrentStep({ userId: signer1Id }, nonCeoAdminActor, created.id, {
+        useSavedSignature: true,
+        applyOfficialStamp: true,
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenError)
+
+    // Signer 1 signs normally (without official stamp) -> succeeds
+    await svc.signCurrentStep({ userId: signer1Id }, signer1Actor, created.id, {
+      useSavedSignature: true,
+      showStampMeta: false,
+    })
+
+    // CEO signs with applyOfficialStamp: true -> succeeds and locks document
+    const ceoSigned = await svc.signCurrentStep({ userId: signer2Id }, signer2Actor, created.id, {
+      useSavedSignature: true,
+      showStampMeta: true,
+      applyOfficialStamp: true,
+    })
+    expect(ceoSigned.status).toBe('approved')
+    expect(ceoSigned.steps[1]?.applyOfficialStamp).toBe(true)
+    expect(ceoSigned.steps[1]?.showStampMeta).toBe(true)
+    expect(ceoSigned.hasStampedFile).toBe(true)
+  })
+
+  it('enforces atomic sequential signing, rejects non-current signer, invalidates on return & locks on final signature', async () => {
     const sig1Key = 'aa/11111111-1111-4111-8111-111111111111.png'
     const sig2Key = 'bb/22222222-2222-4222-8222-222222222222.png'
     await storage.put(sig1Key, TRANSPARENT_PNG_BUF)
@@ -651,7 +906,7 @@ describe('ApprovalsService sequential workflow, return-invalidation & authorizat
     expect(resubmitted.currentSignerId).toBe(signer1Id)
     expect(resubmitted.previousCycleSteps.length).toBe(2)
 
-    // 6. Signer 1 signs cycle 2, then Signer 2 signs cycle 2 (cross-module) -> permanently locked + QR code
+    // 6. Signer 1 signs cycle 2, then Signer 2 signs cycle 2 (cross-module) -> permanently locked
     await svc.signCurrentStep({ userId: signer1Id }, signer1Actor, created.id, { useSavedSignature: true })
     const locked = await svc.signCurrentStep({ userId: signer2Id }, signer2Actor, created.id, {
       liveSignatureBase64: TRANSPARENT_PNG_BASE64,
@@ -659,7 +914,6 @@ describe('ApprovalsService sequential workflow, return-invalidation & authorizat
     })
     expect(locked.status).toBe('approved')
     expect(locked.lockedAt).toBeTruthy()
-    expect(locked.verificationCode).toMatch(/^MSJ-\d{8}-[0-9A-F]{8}$/)
     expect(locked.hasStampedFile).toBe(true)
 
     // 7. Locked request rejects further edits or signing

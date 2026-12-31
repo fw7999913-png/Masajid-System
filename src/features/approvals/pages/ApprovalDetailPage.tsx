@@ -64,10 +64,14 @@ export function ApprovalDetailPage({
   const [livePadOpen, setLivePadOpen] = useState(false)
   const [hasSavedSig, setHasSavedSig] = useState(false)
   const [signNote, setSignNote] = useState('')
+  const [showStampMeta, setShowStampMeta] = useState(false)
+  const [applyOfficialStamp, setApplyOfficialStamp] = useState(false)
+  const [hasOfficialStamp, setHasOfficialStamp] = useState(false)
   const [reasonModal, setReasonModal] = useState<null | 'return' | 'reject'>(null)
   const [reasonText, setReasonText] = useState('')
   const [busy, setBusy] = useState(false)
 
+  const isCeoOfficialStampEligible = user.canApplyOfficialStamp === true && user.accountType !== 'contractor' && user.accountType !== 'consultant'
   const loading = Boolean(approvalId) && loadedId !== approvalId
 
   useEffect(() => {
@@ -107,10 +111,19 @@ export function ApprovalDetailPage({
       .catch(() => {
         if (active) setHasSavedSig(false)
       })
+    if (isCeoOfficialStampEligible) {
+      api<{ stamp: unknown | null }>('approvals/official-stamp')
+        .then((res) => {
+          if (active) setHasOfficialStamp(Boolean(res?.stamp))
+        })
+        .catch(() => {
+          if (active) setHasOfficialStamp(false)
+        })
+    }
     return () => {
       active = false
     }
-  }, [connected, detail?.canSignNow])
+  }, [connected, detail?.canSignNow, isCeoOfficialStampEligible])
 
   const safeSteps = useMemo(
     () => (Array.isArray(detail?.steps) ? detail.steps : []),
@@ -142,14 +155,18 @@ export function ApprovalDetailPage({
       const updated = await signApprovalStep(connected, detail.id, {
         useSavedSignature: true,
         note: signNote.trim() || undefined,
+        showStampMeta,
+        ...(isCeoOfficialStampEligible && applyOfficialStamp ? { applyOfficialStamp: true } : {}),
       })
       setSignModalOpen(false)
       setSignNote('')
+      setShowStampMeta(false)
+      setApplyOfficialStamp(false)
       if (updated && updated.id) {
         setDetail(updated)
         setActionNotice(
           updated.status === 'approved'
-            ? 'تم اعتماد الوثيقة نهائيًا وقفلها بباركود التحقق QR.'
+            ? 'تم اعتماد الوثيقة نهائيًا وقفلها بنجاح.'
             : 'تم تسجيل توقيعك وانتقال الطلب تلقائيًا إلى الموقّع التالي.',
         )
         if (updated.hasStampedFile) {
@@ -175,15 +192,19 @@ export function ApprovalDetailPage({
         liveSignatureBase64: b64,
         liveSignatureMediaType: 'image/png',
         note: signNote.trim() || undefined,
+        showStampMeta,
+        ...(isCeoOfficialStampEligible && applyOfficialStamp ? { applyOfficialStamp: true } : {}),
       })
       setLivePadOpen(false)
       setSignModalOpen(false)
       setSignNote('')
+      setShowStampMeta(false)
+      setApplyOfficialStamp(false)
       if (updated && updated.id) {
         setDetail(updated)
         setActionNotice(
           updated.status === 'approved'
-            ? 'تم اعتماد الوثيقة نهائيًا وقفلها بباركود التحقق QR.'
+            ? 'تم اعتماد الوثيقة نهائيًا وقفلها بنجاح.'
             : 'تم تسجيل توقيعك الحي وانتقال الطلب تلقائيًا إلى الموقّع التالي.',
         )
         if (updated.hasStampedFile) {
@@ -336,12 +357,12 @@ export function ApprovalDetailPage({
               {detail.createdAt ? ` • ${formatSaudiDateTime(detail.createdAt)}` : ''}
             </p>
 
-            {detail.lockedAt && detail.verificationCode && (
+            {detail.lockedAt && (
               <div className="appr-verified-pill">
                 <Icon name="shield" />
                 <div>
                   <strong>معتمد ومقفول نهائيًا</strong>
-                  <span dir="ltr">{detail.verificationCode}</span>
+                  <span>{formatSaudiDateTime(detail.lockedAt)}</span>
                 </div>
               </div>
             )}
@@ -354,7 +375,7 @@ export function ApprovalDetailPage({
                   download
                 >
                   <Icon name="download" />
-                  <span>تحميل PDF المختوم بالـ QR</span>
+                  <span>تحميل ملف PDF المعتمد</span>
                 </a>
               )}
 
@@ -493,7 +514,7 @@ export function ApprovalDetailPage({
         </section>
       </div>
 
-      {/* Sign Modal: Choose Saved Signature (1-click) or Live Drawing */}
+      {/* Sign Modal: Pure Ink Options + CEO-Exclusive Official Stamp + Saved/Live Signing */}
       {signModalOpen && !livePadOpen && (
         <div className="quick-action-sheet-backdrop no-print" role="dialog" aria-modal="true" aria-label="اعتماد وتوقيع الوثيقة">
           <div className="quick-action-sheet appr-modal-sheet">
@@ -522,6 +543,50 @@ export function ApprovalDetailPage({
                   onChange={(e) => setSignNote(e.target.value)}
                 />
               </label>
+
+              {/* Optional Name & Date below pure transparent ink (Default OFF = signature ink only) */}
+              <div className="appr-toggle-card">
+                <div className="appr-toggle-text">
+                  <strong id="show-stamp-meta-label">إظهار الاسم والتاريخ أسفل التوقيع</strong>
+                  <span>الافتراضي: توقيع حبر شفاف فقط بلا إطار فوق الورقة الأصلية</span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={showStampMeta}
+                  aria-labelledby="show-stamp-meta-label"
+                  className={`appr-switch${showStampMeta ? ' is-on' : ''}`}
+                  disabled={busy}
+                  onClick={() => setShowStampMeta((v) => !v)}
+                >
+                  <span className="appr-switch-thumb" />
+                </button>
+              </div>
+
+              {/* Strictly CEO-Only Official Association Stamp Toggle (Hidden from all other accounts) */}
+              {isCeoOfficialStampEligible && (
+                <div className="appr-toggle-card appr-toggle-card--ceo">
+                  <div className="appr-toggle-text">
+                    <strong id="apply-official-stamp-label">إرفاق ختم الجمعية الرسمي مع التوقيع</strong>
+                    <span>
+                      {connected && !hasOfficialStamp
+                        ? 'لم تُرفع صورة الختم الرسمي بعد — ارفعها من صفحة البروفايل.'
+                        : 'خيار حصري للمدير التنفيذي: يُختم شعار الجمعية الشفاف بجانب التوقيع.'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={applyOfficialStamp}
+                    aria-labelledby="apply-official-stamp-label"
+                    className={`appr-switch${applyOfficialStamp ? ' is-on' : ''}`}
+                    disabled={busy || (connected && !hasOfficialStamp)}
+                    onClick={() => setApplyOfficialStamp((v) => !v)}
+                  >
+                    <span className="appr-switch-thumb" />
+                  </button>
+                </div>
+              )}
 
               <div className="appr-sign-choices">
                 <button

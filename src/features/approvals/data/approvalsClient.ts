@@ -168,6 +168,8 @@ export async function signApprovalStep(
     liveSignatureBase64?: string
     liveSignatureMediaType?: string
     note?: string
+    showStampMeta?: boolean
+    applyOfficialStamp?: boolean
   },
 ): Promise<ApprovalRequestDetail> {
   if (!connected) {
@@ -176,6 +178,43 @@ export async function signApprovalStep(
     return updated
   }
   return api<ApprovalRequestDetail>(`approvals/${encodeURIComponent(requestId)}/sign`, 'POST', payload)
+}
+
+export async function getOfficialStampStatus(
+  connected: boolean,
+  signal?: AbortSignal,
+): Promise<import('../../../../shared/approvals').OfficialStampStatusResponse> {
+  if (!connected) {
+    return { stamp: null, canManage: false, canApply: false }
+  }
+  return api<import('../../../../shared/approvals').OfficialStampStatusResponse>(
+    'approvals/official-stamp',
+    'GET',
+    undefined,
+    signal,
+  )
+}
+
+export async function uploadOfficialStamp(
+  file: File | Blob,
+  filename = 'official-association-stamp.png',
+): Promise<import('../../../../shared/approvals').OfficialStampStatusResponse> {
+  return uploadBinaryEndpoint<import('../../../../shared/approvals').OfficialStampStatusResponse>(
+    'approvals/official-stamp',
+    file,
+    {
+      'Content-Type': file.type || 'image/png',
+      'X-Filename': encodeURIComponent(filename),
+    },
+  )
+}
+
+export async function archiveOfficialStamp(): Promise<void> {
+  await api('approvals/official-stamp/archive', 'POST', {})
+}
+
+export function officialStampContentUrl(revision = 0): string {
+  return `/api/approvals/official-stamp/content?v=${revision}`
 }
 
 export async function returnApprovalStep(

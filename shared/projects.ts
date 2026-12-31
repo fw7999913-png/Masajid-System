@@ -19,6 +19,7 @@ export interface Person {
   readonly accountType?: AccountType
   readonly moduleAccess?: ModuleAccessMap
   readonly defaultLandingModule?: LandingModule
+  readonly canApplyOfficialStamp?: boolean
 }
 export type ProjectStatus = 'planned' | 'active' | 'completed' | 'archived'
 export interface ProjectMetrics {

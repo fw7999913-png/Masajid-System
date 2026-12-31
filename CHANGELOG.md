@@ -1,5 +1,18 @@
 # سجل التغييرات
 
+## التحسينات النهائية لقسم الاعتمادات وختم الجمعية الرسمي (`022`) — 31 ديسمبر 2026
+
+- **الرئيسية وتجربة «طلب اعتماد جديد» (الجوال + الكمبيوتر):**
+  - إرجاع قسم وقائمة «المشاريع النشطة» (الفلاتر، البحث، البطاقات/الجدول) إلى الواجهة الرئيسية في [`src/features/projects/pages/ProjectsPage.tsx`](src/features/projects/pages/ProjectsPage.tsx) مع الإبقاء على بطاقة الإجراء السريع «قسم الاعتمادات» (مع عدّاد المعلّق) للدخول المباشر إلى `/projects/approvals`.
+  - تحويل شاشة «+ طلب اعتماد جديد» في [`src/features/approvals/pages/ApprovalEditorPage.tsx`](src/features/approvals/pages/ApprovalEditorPage.tsx) على الجوال (`< 768px`) إلى معالج من 3 خطوات داخل نافذة سفلية (`Bottom Sheet`: `١. الملف` ← `٢. الموقّعون` ← `٣. المواقع`)، مع إصلاح القص الأفقي على الكمبيوتر (`>= 768px`) وظهور زر «+ إضافة موقّع» كاملًا داخل حدود البطاقة والشاشة.
+- **إلغاء الـ QR نهائيًا، ختم التوقيع الحِبري الشفاف بلا إطار، ومقبض تغيير الحجم وإصلاح التاريخ:**
+  - إزالة رسم باركود التحقق (QR) بالكامل من [`server/services/approvals/pdfStamper.ts`](server/services/approvals/pdfStamper.ts) ومن نصوص الواجهة (مع إبقاء عمود `verification_code` في قاعدة البيانات دون المساس بالترحيل `021`).
+  - تحويل ختم التوقيع إلى حبر شفاف نقي 100% بلا إطار ولا خلفية بيضاء مع قصّ تلقائي للفراغات الشفافة (`autoTrimTransparentImage`) والافتراضي «توقيع فقط» (`showStampMeta = false`) مع خيار اختياري «إظهار الاسم والتاريخ أسفل التوقيع» وعزل BiDi للتاريخ والوقت السعودي (`<span dir="ltr" style="unicode-bidi: isolate;">`).
+  - إضافة مقبض تغيير حجم مربع التوقيع (`onResizeBox`) باللمس والماوس في [`src/features/approvals/components/DocumentSignatureCanvas.tsx`](src/features/approvals/components/DocumentSignatureCanvas.tsx).
+- **ختم الجمعية الرسمي الحصري للمدير التنفيذي ([`db/migrations/022_approvals_official_stamp.sql`](db/migrations/022_approvals_official_stamp.sql)):**
+  - إضافة `app.users.can_apply_official_stamp` وجدول `app.organization_stamps` (ضمن نطاق النواة `001`–`399`) وأعمدة `show_stamp_meta` و`apply_official_stamp` على `app.approval_steps` ودوال `internal.session_user_v5` و`internal.can_apply_official_stamp()` و`app.admin_*_v3/v2`.
+  - إظهار خيار «إرفاق ختم الجمعية الرسمي مع التوقيع» في [`src/features/approvals/pages/ApprovalDetailPage.tsx`](src/features/approvals/pages/ApprovalDetailPage.tsx) لحساب المدير التنفيذي فقط، ورفض أي محاولة لتفعيله من غيره بـ `403 Forbidden` في [`server/services/approvals/approvalsService.ts`](server/services/approvals/approvalsService.ts) وفي مشغّل قاعدة البيانات، مع إتاحة رفع/تحديث صورة الختم الرسمي الشفاف PNG في [`src/app/ProfilePage.tsx`](src/app/ProfilePage.tsx) للمدير التنفيذي أو مدير النظام وإدارة التعيين من [`src/features/admin/pages/AdminPage.tsx`](src/features/admin/pages/AdminPage.tsx).
+
 ## قسم الاعتمادات والتوقيع المباشر على الوثائق الأصلية (الخطوات 1–3) — 31 ديسمبر 2026
 
 - **الخطوة 1 — قاعدة البيانات، المحرك الموحّد في الخادم، وخدمة ختم PDF والـ QR ([`db/migrations/021_approvals_engine.sql`](db/migrations/021_approvals_engine.sql)):**

@@ -25,6 +25,7 @@ export interface ModuleAuthorizationActor {
   readonly accountType?: AccountType
   readonly moduleAccess?: Readonly<Partial<ModuleAccessMap>>
   readonly isAdmin?: boolean
+  readonly canApplyOfficialStamp?: boolean
 }
 
 /**
@@ -34,6 +35,24 @@ export interface ModuleAuthorizationActor {
 export function isExternalAccount(actor: ModuleAuthorizationActor | null | undefined): boolean {
   if (!actor) return true
   return actor.accountType === 'contractor' || actor.accountType === 'consultant'
+}
+
+/**
+ * Strict CEO-exclusive permission: ONLY an active internal account explicitly designated
+ * with canApplyOfficialStamp=true (CEO) may attach the official association stamp when signing.
+ */
+export function canApplyOfficialStamp(actor: ModuleAuthorizationActor | null | undefined): boolean {
+  if (!actor || isExternalAccount(actor)) return false
+  return actor.canApplyOfficialStamp === true
+}
+
+/**
+ * Uploading/replacing the transparent PNG official association stamp asset is allowed
+ * for the designated CEO account or system_admin only.
+ */
+export function canManageOfficialStampAsset(actor: ModuleAuthorizationActor | null | undefined): boolean {
+  if (!actor || isExternalAccount(actor)) return false
+  return actor.isAdmin === true || actor.canApplyOfficialStamp === true
 }
 
 export function getEffectiveModuleLevel(

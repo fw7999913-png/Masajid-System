@@ -138,7 +138,7 @@ describe('Persistent 90-day session cookie (SameSite=Lax) & silent sliding renew
         if (sql.includes('clear_login_limit')) {
           return { rows: [] }
         }
-        if (sql.includes('session_user_v4')) {
+        if (sql.includes('session_user_v5') || sql.includes('session_user_v4')) {
           expect(params?.[1]).toBe(7_776_000)
           expect(params?.[2]).toBe(86_400)
           return {
@@ -150,6 +150,7 @@ describe('Persistent 90-day session cookie (SameSite=Lax) & silent sliding renew
                 account_type: 'internal',
                 module_access: { projects: 'supervisor', inventory: 'hidden', management: 'hidden' },
                 default_landing_module: 'projects',
+                can_apply_official_stamp: false,
                 renewed: shouldRenew,
                 expires_at: new Date(Date.now() + 7_776_000_000).toISOString(),
               },
@@ -313,5 +314,9 @@ describe('Static server PWA MIME & caching headers', () => {
     expect(m017SqlOnly).toContain('CREATE OR REPLACE FUNCTION app.list_trash()')
     expect(m017SqlOnly).toContain('LEFT JOIN app.engineering_form_templates t ON t.id = s.template_id')
     expect(m017SqlOnly).not.toContain('s.template_title')
+
+    const bootstrapScript = readFileSync(path.resolve('scripts/db/railway-bootstrap.mjs'), 'utf8')
+    expect(bootstrapScript).toContain('assertMigrationRole(client)')
+    expect(bootstrapScript).toContain('normalizeSchemaOwnership(client)')
   })
 })

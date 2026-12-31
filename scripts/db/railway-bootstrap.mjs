@@ -1,8 +1,10 @@
 // Idempotent cloud/Railway bootstrap script (safe to run as Railway preDeployCommand).
-// 1. Applies pending SQL migrations (001-latest) under PostgreSQL advisory lock.
-// 2. Ensures the restricted runtime role (masajid_app: NOSUPERUSER, NOBYPASSRLS, member of masajid_runtime)
+// 1. Verifies the migration connection uses a privileged admin/owner role (never masajid_runtime)
+//    and normalizes ownership of existing app/internal objects to masajid_owner.
+// 2. Applies pending SQL migrations (001-latest) under PostgreSQL advisory lock, then re-verifies ownership.
+// 3. Ensures the restricted runtime role (masajid_app: NOSUPERUSER, NOBYPASSRLS, member of masajid_runtime)
 //    exists and syncs its password when APP_DB_PASSWORD or a non-superuser DATABASE_URL is supplied.
-// 3. Creates the initial system_admin user ONCE (only if no active system_admin exists yet)
+// 4. Creates the initial system_admin user ONCE (only if no active system_admin exists yet)
 //    using INITIAL_ADMIN_USERNAME (or INITIAL_ADMIN_EMAIL) + INITIAL_ADMIN_NAME + INITIAL_ADMIN_PASSWORD.
 // NEVER prints passwords or raw database URLs to stdout/stderr.
 import process from 'node:process'
@@ -16,7 +18,11 @@ import {
   resolveMigrationDatabaseUrl,
   resolveRuntimeRoleSpec,
 } from '../../server/config/pgPool.ts'
-import { migrate } from '../../server/data/migrate.ts'
+import {
+  assertMigrationRole,
+  migrate,
+  normalizeSchemaOwnership,
+} from '../../server/data/migrate.ts'
 
 const SAFE_PG_ROLE_RE = /^[a-z_][a-z0-9_]{1,62}$/
 const RESERVED_ROLES = new Set(['postgres', 'masajid_owner', 'masajid_runtime', 'public'])
@@ -165,8 +171,26 @@ export async function runRailwayBootstrap(env = process.env) {
   const client = new pg.Client(buildPgClientConfig(ownerUrl, env))
   await client.connect()
   try {
+    const roleInfo = await assertMigrationRole(client)
+    globalThis.console.log(
+      `[bootstrap] Connected as privileged migration role "${roleInfo.currentRole}" (superuser=${roleInfo.isSuperuser}).`,
+    )
+    const preOwned = await normalizeSchemaOwnership(client)
+    if (preOwned.schemas || preOwned.relations || preOwned.routines) {
+      globalThis.console.log(
+        `[bootstrap] Normalized pre-existing app/internal ownership to masajid_owner ` +
+          `(schemas=${preOwned.schemas}, relations=${preOwned.relations}, routines=${preOwned.routines}).`,
+      )
+    }
     const applied = await migrate(client)
     globalThis.console.log(`[bootstrap] Migrations verified. Newly applied: ${applied.length ? applied.join(', ') : 'none'}.`)
+    const postOwned = await normalizeSchemaOwnership(client)
+    if (postOwned.schemas || postOwned.relations || postOwned.routines) {
+      globalThis.console.log(
+        `[bootstrap] Normalized newly created app/internal ownership to masajid_owner ` +
+          `(schemas=${postOwned.schemas}, relations=${postOwned.relations}, routines=${postOwned.routines}).`,
+      )
+    }
     await ensureRuntimeRole(client, env)
     await ensureInitialAdmin(client, env)
   } finally {

@@ -3,7 +3,10 @@ import {
   CONTRACTOR_DEFECTS_SECTION_ID,
   DAILY_VISIT_V2_PREFIX,
   DEFAULT_STICKY_SECTIONS,
+  QUICK_SHOTS_SECTION_ID,
+  type CameraZoomLevel,
   type DailyVisitContractorDefects,
+  type DailyVisitPhotoMeta,
   type DailyVisitSectionRecord,
   type DailyVisitV2Payload,
 } from '../../../../shared/dailyVisit'
@@ -107,6 +110,7 @@ export function parseVisitToDailyV2(visit: VisitRecord): {
               note: typeof s.note === 'string' ? s.note : '',
               ...(s.isInternal || s.id === CONTRACTOR_DEFECTS_SECTION_ID ? { isInternal: true } : {}),
               ...(s.isCustom ? { isCustom: true } : {}),
+              ...(typeof s.prepareForRafid === 'boolean' ? { prepareForRafid: s.prepareForRafid } : {}),
             }))
         : []
 
@@ -117,6 +121,24 @@ export function parseVisitToDailyV2(visit: VisitRecord): {
           if (!Array.isArray(secList)) continue
           const clean = secList.filter((sid): sid is string => typeof sid === 'string' && sid.trim().length > 0)
           if (clean.length > 0) photoSections[attId] = Array.from(new Set(clean))
+        }
+      }
+
+      const photoMeta: Record<string, DailyVisitPhotoMeta> = {}
+      if (parsed.photoMeta && typeof parsed.photoMeta === 'object') {
+        for (const [attId, meta] of Object.entries(parsed.photoMeta)) {
+          if (!meta || typeof meta !== 'object') continue
+          const cleanMeta: DailyVisitPhotoMeta = {}
+          if (meta.zoom === '0.5x' || meta.zoom === '1x' || meta.zoom === '2x') {
+            cleanMeta.zoom = meta.zoom
+          }
+          if (typeof meta.capturedAt === 'string' && meta.capturedAt.trim()) {
+            cleanMeta.capturedAt = meta.capturedAt.trim().slice(0, 40)
+          }
+          if (typeof meta.voiceNote === 'string' && meta.voiceNote.trim()) {
+            cleanMeta.voiceNote = meta.voiceNote.trim().slice(0, 400)
+          }
+          if (Object.keys(cleanMeta).length > 0) photoMeta[attId] = cleanMeta
         }
       }
 
@@ -147,7 +169,11 @@ export function parseVisitToDailyV2(visit: VisitRecord): {
             photoSections[att.id] = [presetByLabel.id]
           } else {
             if (!validSectionIds.has(fallbackSecId)) {
-              sections.push({ id: fallbackSecId, label: 'أعمال المتابعة اليومية', note: '' })
+              sections.push({
+                id: fallbackSecId,
+                label: fallbackSecId === QUICK_SHOTS_SECTION_ID ? 'لقطات سريعة' : 'أعمال المتابعة اليومية',
+                note: '',
+              })
               validSectionIds.add(fallbackSecId)
             }
             photoSections[att.id] = [fallbackSecId]
@@ -159,7 +185,7 @@ export function parseVisitToDailyV2(visit: VisitRecord): {
               const preset = DEFAULT_STICKY_SECTIONS.find((p) => p.id === sid)
               sections.push({
                 id: sid,
-                label: preset?.label ?? sid,
+                label: sid === QUICK_SHOTS_SECTION_ID ? 'لقطات سريعة' : (preset?.label ?? sid),
                 note: '',
                 ...(preset?.isInternal || sid === CONTRACTOR_DEFECTS_SECTION_ID ? { isInternal: true } : {}),
               })
@@ -186,15 +212,22 @@ export function parseVisitToDailyV2(visit: VisitRecord): {
         recordedAt: parsed.contractorDefects?.recordedAt || visit.occurredAt,
       }
 
+      const visitReason =
+        typeof parsed.visitReason === 'string' && parsed.visitReason.trim()
+          ? parsed.visitReason.trim().slice(0, 120)
+          : undefined
+
       return {
         payload: {
           v: 2,
           rafidStatus: parsed.rafidStatus === 'uploaded' ? 'uploaded' : 'pending',
           rafidUploadedAt: parsed.rafidUploadedAt ?? null,
+          ...(visitReason ? { visitReason } : {}),
           internalFollowUpNote:
             typeof parsed.internalFollowUpNote === 'string' ? parsed.internalFollowUpNote : '',
           sections,
           photoSections,
+          ...(Object.keys(photoMeta).length > 0 ? { photoMeta } : {}),
           contractorDefects,
         },
         isLegacy: false,
@@ -250,6 +283,28 @@ function stripBase64DataUri(text: string): string {
   return text.replace(/data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+/g, '[image-removed]')
 }
 
+function sanitizePhotoMeta(
+  photoMeta?: Record<string, DailyVisitPhotoMeta>,
+): Record<string, DailyVisitPhotoMeta> | undefined {
+  if (!photoMeta) return undefined
+  const out: Record<string, DailyVisitPhotoMeta> = {}
+  for (const [attId, meta] of Object.entries(photoMeta)) {
+    if (!meta || typeof meta !== 'object') continue
+    const clean: DailyVisitPhotoMeta = {}
+    if (meta.zoom === '0.5x' || meta.zoom === '1x' || meta.zoom === '2x') {
+      clean.zoom = meta.zoom as CameraZoomLevel
+    }
+    if (typeof meta.capturedAt === 'string' && meta.capturedAt.trim()) {
+      clean.capturedAt = meta.capturedAt.trim().slice(0, 40)
+    }
+    if (typeof meta.voiceNote === 'string' && meta.voiceNote.trim()) {
+      clean.voiceNote = stripBase64DataUri(meta.voiceNote).trim().slice(0, 300)
+    }
+    if (Object.keys(clean).length > 0) out[attId] = clean
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
 export function normalizeDailyVisitPayload(
   payload: DailyVisitV2Payload,
   occurredAtIso: string,
@@ -258,11 +313,17 @@ export function normalizeDailyVisitPayload(
   const defectAttIds = Object.entries(payload.photoSections)
     .filter(([, list]) => list.includes(CONTRACTOR_DEFECTS_SECTION_ID))
     .map(([id]) => id)
+  const visitReason =
+    typeof payload.visitReason === 'string' && payload.visitReason.trim()
+      ? stripBase64DataUri(payload.visitReason).trim().slice(0, 120)
+      : undefined
+  const photoMeta = sanitizePhotoMeta(payload.photoMeta)
 
   return {
     v: 2,
     rafidStatus: payload.rafidStatus === 'uploaded' ? 'uploaded' : 'pending',
     rafidUploadedAt: payload.rafidUploadedAt ?? null,
+    ...(visitReason ? { visitReason } : {}),
     internalFollowUpNote: stripBase64DataUri(payload.internalFollowUpNote).trim().slice(0, 600),
     sections: payload.sections.map((s) => ({
       id: s.id,
@@ -270,8 +331,10 @@ export function normalizeDailyVisitPayload(
       note: stripBase64DataUri(s.note).trim().slice(0, 1200),
       ...(s.isInternal || s.id === CONTRACTOR_DEFECTS_SECTION_ID ? { isInternal: true } : {}),
       ...(s.isCustom ? { isCustom: true } : {}),
+      ...(typeof s.prepareForRafid === 'boolean' ? { prepareForRafid: s.prepareForRafid } : {}),
     })),
     photoSections: payload.photoSections,
+    ...(photoMeta ? { photoMeta } : {}),
     contractorDefects: {
       sectionId: CONTRACTOR_DEFECTS_SECTION_ID,
       internalOnly: true,
@@ -300,6 +363,7 @@ export function serializeDailyVisitPayload(
       internalFollowUpNote: clean.internalFollowUpNote.slice(0, Math.min(limit, 300)),
       contractorDefects: { ...clean.contractorDefects, notes: clean.contractorDefects.notes.slice(0, limit) },
     }
+    if (limit === 0) delete trimmed.photoMeta
     serialized = `${DAILY_VISIT_V2_PREFIX}${JSON.stringify(trimmed)}`
     if (serialized.length <= MAX_LEN) return serialized
   }
@@ -309,6 +373,7 @@ export function serializeDailyVisitPayload(
     v: 2,
     rafidStatus: clean.rafidStatus,
     rafidUploadedAt: clean.rafidUploadedAt,
+    ...(clean.visitReason ? { visitReason: clean.visitReason.slice(0, 80) } : {}),
     internalFollowUpNote: '',
     sections: clean.sections.slice(0, 25).map((s) => ({
       id: s.id,
@@ -316,6 +381,7 @@ export function serializeDailyVisitPayload(
       note: '',
       ...(s.isInternal ? { isInternal: true } : {}),
       ...(s.isCustom ? { isCustom: true } : {}),
+      ...(typeof s.prepareForRafid === 'boolean' ? { prepareForRafid: s.prepareForRafid } : {}),
     })),
     photoSections: clean.photoSections,
     contractorDefects: {
@@ -338,8 +404,14 @@ export function buildReadableVisitSummary(
   occurredAtIso: string,
 ): string {
   const dateStr = formatSaudiSlashDate(occurredAtIso)
-  const rafidSecs = payload.sections.filter((s) => !s.isInternal && s.id !== CONTRACTOR_DEFECTS_SECTION_ID)
-  const lines: string[] = [`زيارة ميدانية بتاريخ ${dateStr}`]
+  const rafidSecs = payload.sections.filter(
+    (s) => !s.isInternal && s.id !== CONTRACTOR_DEFECTS_SECTION_ID && s.prepareForRafid !== false,
+  )
+  const lines: string[] = [
+    payload.visitReason?.trim()
+      ? `زيارة ميدانية (${payload.visitReason.trim()}) بتاريخ ${dateStr}`
+      : `زيارة ميدانية بتاريخ ${dateStr}`,
+  ]
   for (const s of rafidSecs) {
     const trimmed = s.note.trim()
     if (trimmed) lines.push(`• ${s.label}: ${trimmed}`)
@@ -353,7 +425,7 @@ export function buildReadableVisitSummary(
 
 export function getRafidSections(payload: DailyVisitV2Payload): DailyVisitSectionRecord[] {
   return payload.sections.filter(
-    (s) => !s.isInternal && s.id !== CONTRACTOR_DEFECTS_SECTION_ID,
+    (s) => !s.isInternal && s.id !== CONTRACTOR_DEFECTS_SECTION_ID && s.prepareForRafid !== false,
   )
 }
 
@@ -510,6 +582,9 @@ export function generateVisitRafidText(options: {
   const lines: string[] = [
     `تقرير المتابعة الميدانية — ${options.mosqueName}`,
     `تاريخ الزيارة: ${dateStr} | المشرف: ${options.supervisorName}`,
+    ...(options.payload.visitReason?.trim()
+      ? [`سبب الزيارة: ${options.payload.visitReason.trim()}`]
+      : []),
     '',
   ]
 

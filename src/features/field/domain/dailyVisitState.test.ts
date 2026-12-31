@@ -398,4 +398,78 @@ describe('Daily Field Visit V2 & Rafid Office Station — Codec, Sharing, Contra
     expect(entries[0]!.crc32).not.toBe(0)
     expect(Array.from(entries[0]!.data)).toEqual(Array.from(payloadBytes))
   })
+
+  it('round-trips visitReason (preset & free text), photoMeta (zoom/voiceNote), and excludes sections with prepareForRafid=false from Rafid exports', () => {
+    const occurredAt = '2027-01-01T08:05:00.000Z'
+    const payload: DailyVisitV2Payload = {
+      v: 2,
+      rafidStatus: 'pending',
+      rafidUploadedAt: null,
+      visitReason: 'اجتماع فني طارئ مع الاستشاري',
+      internalFollowUpNote: 'مراجعة جدول الصب القادم',
+      sections: [
+        { id: 'plastering', label: 'اللياسة', note: 'تم استلام البؤج والأوتار', prepareForRafid: true },
+        { id: 'quick_shots', label: 'لقطات سريعة', note: 'صور مجمعة', prepareForRafid: false },
+        { id: CONTRACTOR_DEFECTS_SECTION_ID, label: 'عيوب المقاول (داخلي)', note: 'ملاحظة داخلية خاصة', isInternal: true },
+      ],
+      photoSections: {
+        'att-plaster': ['plastering'],
+        'att-quick': ['quick_shots'],
+        'att-int': [CONTRACTOR_DEFECTS_SECTION_ID],
+      },
+      photoMeta: {
+        'att-plaster': {
+          zoom: '2x',
+          capturedAt: occurredAt,
+          voiceNote: 'ملاحظة صوتية على اللياسة',
+        },
+        'att-quick': {
+          zoom: '0.5x',
+          capturedAt: occurredAt,
+        },
+      },
+      contractorDefects: buildEmptyContractorDefects(occurredAt),
+    }
+
+    const encoded = serializeDailyVisitPayload(payload, occurredAt)
+    expect(encoded.startsWith(DAILY_VISIT_V2_PREFIX)).toBe(true)
+    expect(encoded.length).toBeLessThanOrEqual(10000)
+
+    const parsed = parseVisitToDailyV2(
+      makeVisit({
+        occurredAt,
+        followUpActions: encoded,
+        attachments: [makeAtt('att-plaster'), makeAtt('att-quick'), makeAtt('att-int')],
+      }),
+    )
+
+    expect(parsed.isLegacy).toBe(false)
+    expect(parsed.payload.visitReason).toBe('اجتماع فني طارئ مع الاستشاري')
+    expect(parsed.payload.photoMeta?.['att-plaster']).toEqual({
+      zoom: '2x',
+      capturedAt: occurredAt,
+      voiceNote: 'ملاحظة صوتية على اللياسة',
+    })
+    expect(parsed.payload.photoMeta?.['att-quick']?.zoom).toBe('0.5x')
+
+    const rafidSecs = getRafidSections(parsed.payload)
+    expect(rafidSecs.map((s) => s.id)).toEqual(['plastering'])
+
+    const summary = buildReadableVisitSummary(parsed.payload, occurredAt)
+    expect(summary).toContain('اجتماع فني طارئ مع الاستشاري')
+    expect(summary).toContain('اللياسة')
+    expect(summary).not.toContain('لقطات سريعة')
+    expect(summary).not.toContain('ملاحظة داخلية خاصة')
+
+    const rafidText = generateVisitRafidText({
+      mosqueName: 'مسجد بن باز',
+      occurredAtIso: occurredAt,
+      supervisorName: 'مدير النظام',
+      payload: parsed.payload,
+    })
+    expect(rafidText).toContain('سبب الزيارة: اجتماع فني طارئ مع الاستشاري')
+    expect(rafidText).toContain('اللياسة')
+    expect(rafidText).not.toContain('لقطات سريعة')
+    expect(rafidText).not.toContain('ملاحظة داخلية خاصة')
+  })
 })

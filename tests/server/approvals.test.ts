@@ -4,7 +4,7 @@
 // - Blocking contractor/consultant (403) and viewer creation (403)
 // - Full PostgreSQL 17 + RLS + audit_events integration when DATABASE_URL / MASAJID_TEST_DATABASE_URL is available
 import { randomBytes, randomUUID } from 'node:crypto'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import type { AddressInfo } from 'node:net'
@@ -14,7 +14,8 @@ import pg, { type Pool } from 'pg'
 import { PDFDocument, degrees } from 'pdf-lib'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { hashPassword } from '../../server/auth/password.ts'
-import { createApi } from '../../server/http/api.ts'
+import { createApi, SECURITY_CSP } from '../../server/http/api.ts'
+import { MIME_TYPES, serveStaticFile } from '../../server/http/productionServer.ts'
 import { ApprovalConflictError, ApprovalsService } from '../../server/services/approvals/approvalsService.ts'
 import {
   computePdfBoxPlacement,
@@ -158,6 +159,38 @@ describe('pdfStamper: coordinate math, PDF/image stamping, QR badge & appended s
 
     const loaded = await PDFDocument.load(stampedFromImg)
     expect(loaded.getPageCount()).toBe(1)
+  })
+})
+
+describe('Static server PDF.js worker (.mjs) MIME type & CSP policy', () => {
+  it('serves .mjs module workers as application/javascript with worker-src and connect-src allowing self and blob:', async () => {
+    expect(MIME_TYPES['.mjs']).toBe('application/javascript; charset=utf-8')
+    expect(SECURITY_CSP).toContain("worker-src 'self' blob:")
+    expect(SECURITY_CSP).toContain("connect-src 'self' blob:")
+    expect(SECURITY_CSP).toContain("img-src 'self' data: blob:")
+
+    const tmpDist = mkdtempSync(path.join(tmpdir(), 'masajid-mjs-test-'))
+    const assetsDir = path.join(tmpDist, 'assets')
+    mkdirSync(assetsDir, { recursive: true })
+    writeFileSync(path.join(assetsDir, 'pdf.worker.min-test.mjs'), 'export default {};\n', 'utf8')
+
+    const server = createServer((req, res) => serveStaticFile(tmpDist, req, res, true))
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+
+    try {
+      const res = await fetch(`${origin}/assets/pdf.worker.min-test.mjs`)
+      expect(res.status).toBe(200)
+      expect(res.headers.get('content-type')).toBe('application/javascript; charset=utf-8')
+      const csp = res.headers.get('content-security-policy') ?? ''
+      expect(csp).toContain("worker-src 'self' blob:")
+      expect(csp).toContain("connect-src 'self' blob:")
+      expect(csp).toContain("img-src 'self' data: blob:")
+    } finally {
+      server.close()
+      rmSync(tmpDist, { recursive: true, force: true })
+    }
   })
 })
 

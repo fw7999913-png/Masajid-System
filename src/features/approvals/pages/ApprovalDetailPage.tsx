@@ -1,7 +1,6 @@
-// Approval Request Detail & Direct Signing page:
-// - WhatsApp reminder button in TOP header next to Back button (auto-hidden when approved/locked)
-// - Sequential stepper, interactive document preview, active-signer 3-action bar,
-//   saved-or-live signature modal, mandatory return/reject reason modals, and final QR PDF download.
+// Approval Request Detail & Direct Signing page (Green Soft Bento PWA):
+// - Balanced top header: title on right, WhatsApp Reminder + Back button on left (WhatsApp auto-hides when locked)
+// - Balanced 2-column desktop layout with sticky PDF/Image preview and zero mobile overflow
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import type { ApprovalRequestDetail, ApprovalStepStatus } from '../../../../shared/approvals'
@@ -61,7 +60,6 @@ export function ApprovalDetailPage({
   const [currentPage, setCurrentPage] = useState(1)
   const [viewMode, setViewMode] = useState<'source' | 'stamped'>('source')
 
-  // Signing & reason modals
   const [signModalOpen, setSignModalOpen] = useState(false)
   const [livePadOpen, setLivePadOpen] = useState(false)
   const [hasSavedSig, setHasSavedSig] = useState(false)
@@ -201,7 +199,7 @@ export function ApprovalDetailPage({
 
   if (loading) {
     return (
-      <div className="bento-page appr-page">
+      <div className="bento-page appr-page appr-page--wide">
         <div className="bento-card appr-state-card">جارٍ تحميل تفاصيل الاعتماد...</div>
       </div>
     )
@@ -209,7 +207,7 @@ export function ApprovalDetailPage({
 
   if (!detail) {
     return (
-      <div className="bento-page appr-page">
+      <div className="bento-page appr-page appr-page--wide">
         <section className="detail-panel" role="alert">
           <h1>طلب الاعتماد غير موجود</h1>
           <p className="muted-line">{error || 'تعذّر العثور على طلب الاعتماد المطلوب.'}</p>
@@ -239,15 +237,23 @@ export function ApprovalDetailPage({
       : detail.sourceMediaType
 
   return (
-    <div className="bento-page appr-page">
-      {/* Top Header: Back button + WhatsApp Reminder RIGHT AT TOP (auto-hidden when approved/locked) */}
-      <header className="appr-page-header appr-detail-top">
-        <div className="appr-page-header-start">
-          <Link className="appr-back-pill" to="/approvals">
-            <Icon name="chevronRight" />
-            <span>الاعتمادات</span>
-          </Link>
+    <div className="bento-page appr-page appr-page--wide">
+      {/* Balanced Single-Line Header: Title on Right, WhatsApp Reminder + Back Pill on Left */}
+      <header className="appr-page-header">
+        <div className="appr-page-title-block">
+          <div className="appr-detail-badges">
+            <span className="appr-status-badge appr-status-badge--mine">
+              {MODULE_SHORT_LABELS[detail.moduleKey]}
+            </span>
+            {detail.projectName && <span className="appr-meta-chip">{detail.projectName}</span>}
+            {detail.cycleNumber > 1 && (
+              <span className="appr-meta-chip">الدورة رقم {formatNumber(detail.cycleNumber)}</span>
+            )}
+          </div>
+          <h1 className="appr-page-title">{detail.title}</h1>
+        </div>
 
+        <div className="appr-page-header-actions">
           {showWhatsAppReminder && (
             <a
               href={whatsAppUrl}
@@ -259,61 +265,12 @@ export function ApprovalDetailPage({
               <span>تذكير عبر واتساب</span>
             </a>
           )}
-        </div>
-
-        <div className="appr-detail-top-actions">
-          {detail.status === 'approved' && detail.hasStampedFile && connected && (
-            <a
-              href={approvalStampedUrl(detail.id, true)}
-              className="bento-new-project-btn"
-              download
-            >
-              <Icon name="download" />
-              <span>تحميل PDF المختوم بالـ QR</span>
-            </a>
-          )}
-
-          {detail.canResubmit && (
-            <Link
-              className="bento-new-project-btn"
-              to={`/approvals/${encodeURIComponent(detail.id)}/edit`}
-            >
-              <Icon name="pen" />
-              <span>تعديل وإعادة إرسال</span>
-            </Link>
-          )}
+          <Link className="appr-back-pill" to="/approvals">
+            <Icon name="chevronRight" />
+            <span>رجوع</span>
+          </Link>
         </div>
       </header>
-
-      {/* Request Summary & Status Banner */}
-      <section className="bento-card appr-detail-hero">
-        <div className="appr-detail-hero-main">
-          <div className="appr-detail-badges">
-            <span className="bento-status-pill bento-status-pill--live">
-              {MODULE_SHORT_LABELS[detail.moduleKey]}
-            </span>
-            {detail.projectName && <span className="appr-meta-chip">{detail.projectName}</span>}
-            {detail.cycleNumber > 1 && (
-              <span className="appr-meta-chip">الدورة رقم {formatNumber(detail.cycleNumber)}</span>
-            )}
-          </div>
-          <h1 className="appr-detail-title">{detail.title}</h1>
-          {detail.description && <p className="appr-detail-desc">{detail.description}</p>}
-          <p className="appr-detail-meta">
-            أُنشئ بواسطة <strong>{detail.createdByName}</strong> • {formatSaudiDateTime(detail.createdAt)}
-          </p>
-        </div>
-
-        {detail.lockedAt && detail.verificationCode && (
-          <div className="appr-verified-pill">
-            <Icon name="shield" />
-            <div>
-              <strong>معتمد ومقفول نهائيًا</strong>
-              <span dir="ltr">{detail.verificationCode}</span>
-            </div>
-          </div>
-        )}
-      </section>
 
       {actionNotice && (
         <div className="bento-card appr-alert-banner appr-alert-banner--success" role="status">
@@ -338,124 +295,170 @@ export function ApprovalDetailPage({
         </div>
       )}
 
-      {/* Active Signer 3-Action Bar (shown ONLY to current active signer) */}
-      {detail.canSignNow && (
-        <section className="bento-card appr-action-bar" aria-label="إجراءات الموقّع الحالي">
-          <div className="appr-action-bar-text">
-            <strong>الدور الآن عليك للتوقيع والاعتماد</strong>
-            <span>يمكنك الاعتماد بتوقيعك المحفوظ أو الرسم الحي، أو إعادة الطلب للتعديل، أو الرفض.</span>
-          </div>
-          <div className="appr-action-bar-btns">
-            <button
-              type="button"
-              className="bento-new-project-btn"
-              disabled={busy}
-              onClick={() => setSignModalOpen(true)}
-            >
-              <Icon name="check" />
-              <span>اعتماد وتوقيع</span>
-            </button>
-            <button
-              type="button"
-              className="button-secondary appr-btn-warn"
-              disabled={busy}
-              onClick={() => {
-                setReasonText('')
-                setReasonModal('return')
-              }}
-            >
-              <Icon name="refresh" />
-              <span>إعادة للتعديل</span>
-            </button>
-            <button
-              type="button"
-              className="button-secondary appr-btn-danger"
-              disabled={busy}
-              onClick={() => {
-                setReasonText('')
-                setReasonModal('reject')
-              }}
-            >
-              <Icon name="close" />
-              <span>رفض</span>
-            </button>
-          </div>
-        </section>
-      )}
+      {/* Balanced 2-Column Desktop Layout matching ApprovalEditorPage */}
+      <div className="appr-editor-layout">
+        {/* Sidebar Column: Summary, Active Signer 3-Action Bar & Sequential Stepper */}
+        <div className="appr-editor-sidebar">
+          <section className="bento-card appr-form-card">
+            {detail.description && <p className="appr-detail-desc">{detail.description}</p>}
+            <p className="appr-detail-meta">
+              أُنشئ بواسطة <strong>{detail.createdByName}</strong> • {formatSaudiDateTime(detail.createdAt)}
+            </p>
 
-      {/* Sequential Signers Stepper */}
-      <section className="bento-card appr-stepper-card" aria-label="مسار التوقيعات التسلسلي">
-        <div className="appr-section-subhead">
-          <h2>مسار التوقيعات ({formatNumber(detail.approvedSteps)} / {formatNumber(detail.totalSteps)})</h2>
-        </div>
-        <ol className="appr-stepper-list">
-          {detail.steps.map((step) => (
-            <li key={step.id} className={`appr-step-item appr-step-item--${step.status}`}>
-              <span className="appr-step-num">
-                {step.status === 'approved' ? <Icon name="check" /> : formatNumber(step.stepOrder)}
-              </span>
-              <div className="appr-step-body">
-                <div className="appr-step-top">
-                  <strong>{step.signerName}</strong>
-                  <span className={`appr-step-badge appr-step-badge--${step.status}`}>
-                    {STEP_STATUS_LABELS[step.status]}
-                  </span>
+            {detail.lockedAt && detail.verificationCode && (
+              <div className="appr-verified-pill">
+                <Icon name="shield" />
+                <div>
+                  <strong>معتمد ومقفول نهائيًا</strong>
+                  <span dir="ltr">{detail.verificationCode}</span>
                 </div>
-                {step.signerRoleLabel && <span className="appr-step-role">{step.signerRoleLabel}</span>}
-                {step.actedAt && (
-                  <span className="appr-step-time">{formatSaudiDateTime(step.actedAt)}</span>
-                )}
-                {step.actionNote && <p className="appr-step-note">{step.actionNote}</p>}
               </div>
-            </li>
-          ))}
-        </ol>
-      </section>
+            )}
 
-      {/* Document Viewer (Original with interactive boxes OR Stamped PDF) */}
-      <section className="bento-card appr-canvas-card">
-        <div className="appr-section-subhead">
-          <h2>معاينة الوثيقة</h2>
-          {detail.hasStampedFile && connected && (
-            <div className="portal-view-toggle" role="group" aria-label="نسخة الوثيقة">
-              <button
-                type="button"
-                className={viewMode === 'stamped' ? 'is-active' : undefined}
-                onClick={() => {
-                  setViewMode('stamped')
-                  setCurrentPage(1)
-                }}
-              >
-                النسخة المختومة PDF
-              </button>
-              <button
-                type="button"
-                className={viewMode === 'source' ? 'is-active' : undefined}
-                onClick={() => {
-                  setViewMode('source')
-                  setCurrentPage(1)
-                }}
-              >
-                الورقة الأصلية والمواقع
-              </button>
+            <div className="appr-detail-primary-actions">
+              {detail.status === 'approved' && detail.hasStampedFile && connected && (
+                <a
+                  href={approvalStampedUrl(detail.id, true)}
+                  className="appr-primary-pill appr-submit-btn"
+                  download
+                >
+                  <Icon name="download" />
+                  <span>تحميل PDF المختوم بالـ QR</span>
+                </a>
+              )}
+
+              {detail.canResubmit && (
+                <Link
+                  className="appr-primary-pill appr-submit-btn"
+                  to={`/approvals/${encodeURIComponent(detail.id)}/edit`}
+                >
+                  <Icon name="pen" />
+                  <span>تعديل وإعادة إرسال</span>
+                </Link>
+              )}
             </div>
+          </section>
+
+          {/* Active Signer 3-Action Bar (shown ONLY to current active signer) */}
+          {detail.canSignNow && (
+            <section className="bento-card appr-action-bar" aria-label="إجراءات الموقّع الحالي">
+              <div className="appr-action-bar-text">
+                <strong>الدور الآن عليك للتوقيع والاعتماد</strong>
+                <span>اعتمد بتوقيعك المحفوظ أو الرسم الحي، أو أعد الطلب للتعديل، أو ارفضه.</span>
+              </div>
+              <div className="appr-action-bar-btns">
+                <button
+                  type="button"
+                  className="appr-primary-pill"
+                  disabled={busy}
+                  onClick={() => setSignModalOpen(true)}
+                >
+                  <Icon name="check" />
+                  <span>اعتماد وتوقيع</span>
+                </button>
+                <button
+                  type="button"
+                  className="appr-soft-btn appr-btn-warn"
+                  disabled={busy}
+                  onClick={() => {
+                    setReasonText('')
+                    setReasonModal('return')
+                  }}
+                >
+                  <Icon name="refresh" />
+                  <span>إعادة للتعديل</span>
+                </button>
+                <button
+                  type="button"
+                  className="appr-soft-btn appr-btn-danger"
+                  disabled={busy}
+                  onClick={() => {
+                    setReasonText('')
+                    setReasonModal('reject')
+                  }}
+                >
+                  <Icon name="close" />
+                  <span>رفض</span>
+                </button>
+              </div>
+            </section>
           )}
+
+          {/* Sequential Signers Stepper */}
+          <section className="bento-card appr-stepper-card" aria-label="مسار التوقيعات التسلسلي">
+            <div className="appr-section-subhead">
+              <h2>مسار التوقيعات ({formatNumber(detail.approvedSteps)} / {formatNumber(detail.totalSteps)})</h2>
+            </div>
+            <ol className="appr-stepper-list">
+              {detail.steps.map((step) => (
+                <li key={step.id} className={`appr-step-item appr-step-item--${step.status}`}>
+                  <span className="appr-step-num">
+                    {step.status === 'approved' ? <Icon name="check" /> : formatNumber(step.stepOrder)}
+                  </span>
+                  <div className="appr-step-body">
+                    <div className="appr-step-top">
+                      <strong>{step.signerName}</strong>
+                      <span className={`appr-step-badge appr-step-badge--${step.status}`}>
+                        {STEP_STATUS_LABELS[step.status]}
+                      </span>
+                    </div>
+                    {step.signerRoleLabel && <span className="appr-step-role">{step.signerRoleLabel}</span>}
+                    {step.actedAt && (
+                      <span className="appr-step-time">{formatSaudiDateTime(step.actedAt)}</span>
+                    )}
+                    {step.actionNote && <p className="appr-step-note">{step.actionNote}</p>}
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </section>
         </div>
 
-        <DocumentSignatureCanvas
-          sourceUrl={effectiveSourceUrl}
-          sourceMediaType={effectiveMediaType}
-          pageCount={
-            viewMode === 'stamped' && detail.appendSignaturePage
-              ? detail.pageCount + 1
-              : detail.pageCount
-          }
-          currentPage={currentPage}
-          onPageChange={setCurrentPage}
-          boxes={viewMode === 'source' ? canvasBoxes : []}
-          editable={false}
-        />
-      </section>
+        {/* Sticky Main Column: Document Viewer */}
+        <section className="bento-card appr-canvas-card appr-canvas-card--sticky">
+          <div className="appr-section-subhead">
+            <h2>معاينة الوثيقة</h2>
+            {detail.hasStampedFile && connected && (
+              <div className="portal-view-toggle" role="group" aria-label="نسخة الوثيقة">
+                <button
+                  type="button"
+                  className={viewMode === 'stamped' ? 'is-active' : undefined}
+                  onClick={() => {
+                    setViewMode('stamped')
+                    setCurrentPage(1)
+                  }}
+                >
+                  النسخة المختومة PDF
+                </button>
+                <button
+                  type="button"
+                  className={viewMode === 'source' ? 'is-active' : undefined}
+                  onClick={() => {
+                    setViewMode('source')
+                    setCurrentPage(1)
+                  }}
+                >
+                  الورقة الأصلية والمواقع
+                </button>
+              </div>
+            )}
+          </div>
+
+          <DocumentSignatureCanvas
+            sourceUrl={effectiveSourceUrl}
+            sourceMediaType={effectiveMediaType}
+            pageCount={
+              viewMode === 'stamped' && detail.appendSignaturePage
+                ? detail.pageCount + 1
+                : detail.pageCount
+            }
+            currentPage={currentPage}
+            onPageChange={setCurrentPage}
+            boxes={viewMode === 'source' ? canvasBoxes : []}
+            editable={false}
+          />
+        </section>
+      </div>
 
       {/* Sign Modal: Choose Saved Signature (1-click) or Live Drawing */}
       {signModalOpen && !livePadOpen && (
@@ -490,7 +493,7 @@ export function ApprovalDetailPage({
               <div className="appr-sign-choices">
                 <button
                   type="button"
-                  className="bento-new-project-btn"
+                  className="appr-primary-pill"
                   disabled={busy || (connected && !hasSavedSig)}
                   onClick={() => void handleSignWithSaved()}
                 >
@@ -500,7 +503,7 @@ export function ApprovalDetailPage({
 
                 <button
                   type="button"
-                  className="button-secondary"
+                  className="appr-soft-btn"
                   disabled={busy}
                   onClick={() => setLivePadOpen(true)}
                 >
@@ -567,7 +570,7 @@ export function ApprovalDetailPage({
               <div className="appr-sign-choices">
                 <button
                   type="button"
-                  className={reasonModal === 'return' ? 'bento-new-project-btn' : 'bento-profile-logout-btn'}
+                  className={reasonModal === 'return' ? 'appr-primary-pill' : 'bento-profile-logout-btn'}
                   disabled={busy || !reasonText.trim()}
                   onClick={() => void handleConfirmReason()}
                 >
@@ -575,7 +578,7 @@ export function ApprovalDetailPage({
                 </button>
                 <button
                   type="button"
-                  className="button-secondary"
+                  className="appr-soft-btn"
                   disabled={busy}
                   onClick={() => setReasonModal(null)}
                 >

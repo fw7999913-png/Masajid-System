@@ -53,6 +53,18 @@ describe('Approvals UI & Soft Bento integration', () => {
     expect(screen.queryByRole('link', { name: /طلب جديد/ })).not.toBeInTheDocument()
   })
 
+  it('renders ApprovalEditorPage with mint Dropzone and accessible Toggle Switch instead of raw checkbox', () => {
+    render(
+      <MemoryRouter initialEntries={['/approvals/new?module=projects']}>
+        <ApprovalEditorPage user={supervisorUser} connected={false} />
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('heading', { name: 'طلب اعتماد جديد' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /رفع ورقة PDF أو صورة من جهازك/ })).toBeInTheDocument()
+    const toggle = screen.getByRole('switch', { name: 'إضافة صفحة توقيعات مستقلة' })
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+  })
+
   it('blocks viewer from ApprovalEditorPage', () => {
     render(
       <MemoryRouter initialEntries={['/approvals/new?module=projects']}>

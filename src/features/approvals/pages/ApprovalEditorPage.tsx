@@ -1,6 +1,6 @@
-// Create / Edit / Resubmit Approval Request page with original PDF/Image upload,
-// interactive signature box placement (x%, y%, page), active internal signers, and Templates.
-import { useEffect, useMemo, useRef, useState } from 'react'
+// Create / Edit / Resubmit Approval Request page with instant local Uint8Array PDF rendering,
+// Green Soft Bento Dropzone, Toggle Switch, sticky 2-column desktop layout, and zero mobile overflow.
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import type {
   ApprovalRequestDetail,
@@ -43,6 +43,14 @@ function parseModule(raw: string | null): ModuleKey {
   return 'projects'
 }
 
+function detectMediaType(file: File): ApprovalSourceMediaType {
+  const lower = file.name.toLowerCase()
+  if (file.type === 'application/pdf' || lower.endsWith('.pdf')) return 'application/pdf'
+  if (file.type === 'image/jpeg' || lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg'
+  if (file.type === 'image/webp' || lower.endsWith('.webp')) return 'image/webp'
+  return 'image/png'
+}
+
 export function ApprovalEditorPage({
   user,
   connected,
@@ -70,8 +78,10 @@ export function ApprovalEditorPage({
   const [sourceFilename, setSourceFilename] = useState('')
   const [sourceByteSize, setSourceByteSize] = useState(0)
   const [pageCount, setPageCount] = useState(1)
+  const [sourceBytes, setSourceBytes] = useState<Uint8Array | null>(null)
   const [previewUrl, setPreviewUrl] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
+  const [dragOver, setDragOver] = useState(false)
 
   const [signers, setSigners] = useState<ApprovalSignerCandidate[]>([])
   const [templates, setTemplates] = useState<ApprovalTemplateRecord[]>([])
@@ -135,6 +145,7 @@ export function ApprovalEditorPage({
         setSourceFilename(detail.sourceFilename)
         setSourceByteSize(detail.sourceByteSize)
         setPageCount(detail.pageCount)
+        setSourceBytes(null)
         setPreviewUrl(connected ? approvalSourceUrl(detail.id) : DEMO_DOCUMENT_IMAGE_URL)
         const loadedSlots: DraftSlot[] = detail.steps.map((s, idx) => ({
           key: `slot-${idx + 1}-${s.id}`,
@@ -165,23 +176,43 @@ export function ApprovalEditorPage({
     return map
   }, [signers])
 
+  const handleDetectedPages = useCallback((pages: number) => {
+    if (pages >= 1) {
+      setPageCount((prev) => Math.max(prev, pages))
+    }
+  }, [])
+
   async function handleFileSelect(file: File | null) {
     if (!file) return
     setError('')
     setUploading(true)
     try {
-      if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current)
-      const localUrl = URL.createObjectURL(file)
-      objectUrlRef.current = localUrl
+      const detectedType = detectMediaType(file)
+      setSourceMediaType(detectedType)
+      setSourceFilename(file.name)
+      setSourceByteSize(file.size)
+      setCurrentPage(1)
+
+      if (objectUrlRef.current) {
+        URL.revokeObjectURL(objectUrlRef.current)
+        objectUrlRef.current = null
+      }
+
+      if (detectedType === 'application/pdf') {
+        // Read binary locally immediately -> instant pdfjs rendering from Uint8Array with ZERO blob: fetch!
+        const arrayBuf = await file.arrayBuffer()
+        setSourceBytes(new Uint8Array(arrayBuf))
+        setPreviewUrl('')
+      } else {
+        setSourceBytes(null)
+        const localUrl = URL.createObjectURL(file)
+        objectUrlRef.current = localUrl
+        setPreviewUrl(localUrl)
+      }
 
       if (!connected) {
         setSourceStorageKey('demo-uploaded')
-        setSourceMediaType((file.type as ApprovalSourceMediaType) || 'application/pdf')
-        setSourceFilename(file.name)
-        setSourceByteSize(file.size)
         setPageCount(1)
-        setCurrentPage(1)
-        setPreviewUrl(localUrl)
         setUploading(false)
         return
       }
@@ -192,13 +223,18 @@ export function ApprovalEditorPage({
       setSourceFilename(uploaded.filename)
       setSourceByteSize(uploaded.byteSize)
       setPageCount(uploaded.pageCount)
-      setCurrentPage(1)
-      setPreviewUrl(localUrl)
     } catch (err) {
       setError(errorMessage(err))
     } finally {
       setUploading(false)
     }
+  }
+
+  function handleDrop(e: DragEvent<HTMLDivElement>) {
+    e.preventDefault()
+    setDragOver(false)
+    const dropped = e.dataTransfer.files?.[0] ?? null
+    if (dropped) void handleFileSelect(dropped)
   }
 
   function handleAddSigner() {
@@ -253,7 +289,7 @@ export function ApprovalEditorPage({
     const fallbackSigner = signers[0]?.id ?? ''
     const applied: DraftSlot[] = template.slots.map((sl, idx) => ({
       key: `tpl-${template.id}-${idx}-${Date.now()}`,
-      signerUserId: (sl.signerUserId && signerNameById.has(sl.signerUserId)) ? sl.signerUserId : fallbackSigner,
+      signerUserId: sl.signerUserId && signerNameById.has(sl.signerUserId) ? sl.signerUserId : fallbackSigner,
       signerRoleLabel: sl.signerRoleLabel,
       coordPage: Math.min(pageCount, Math.max(1, sl.coordPage)),
       coordXPct: sl.coordXPct,
@@ -396,6 +432,8 @@ export function ApprovalEditorPage({
     [slots, signerNameById],
   )
 
+  const hasPreviewDocument = Boolean(sourceBytes || previewUrl)
+
   if (!allowCreate) {
     return (
       <div className="bento-page appr-page">
@@ -418,17 +456,24 @@ export function ApprovalEditorPage({
     )
   }
 
+  const backHref = isEditMode && approvalId ? `/approvals/${encodeURIComponent(approvalId)}` : '/approvals'
+
   return (
-    <div className="bento-page appr-page">
+    <div className="bento-page appr-page appr-page--wide">
+      {/* Balanced Single-Line Header: Title on Right, Back Pill on Left */}
       <header className="appr-page-header">
-        <div className="appr-page-header-start">
-          <Link className="appr-back-pill" to={isEditMode && approvalId ? `/approvals/${encodeURIComponent(approvalId)}` : '/approvals'}>
-            <Icon name="chevronRight" />
-            <span>رجوع</span>
-          </Link>
+        <div className="appr-page-title-block">
           <h1 className="appr-page-title">
             {isEditMode ? 'تعديل وإعادة إرسال طلب الاعتماد' : 'طلب اعتماد جديد'}
           </h1>
+          <p className="appr-page-subtitle">توقيع إلكتروني مباشر على الورقة الأصلية دون تغيير تنسيقها</p>
+        </div>
+
+        <div className="appr-page-header-actions">
+          <Link className="appr-back-pill" to={backHref}>
+            <Icon name="chevronRight" />
+            <span>رجوع</span>
+          </Link>
         </div>
       </header>
 
@@ -446,10 +491,13 @@ export function ApprovalEditorPage({
       )}
 
       <form className="appr-editor-layout" onSubmit={handleSubmit}>
-        {/* Left/Top Column: Metadata + Upload + Signers + Templates */}
+        {/* Sidebar Column: Document Metadata, Mint Dropzone, Toggle Switch & Sequential Signers */}
         <div className="appr-editor-sidebar">
           <section className="bento-card appr-form-card">
-            <h2>1. بيانات الوثيقة الأصلية</h2>
+            <div className="appr-card-heading-row">
+              <span className="appr-step-pill-num">١</span>
+              <h2>بيانات الورقة الأصلية</h2>
+            </div>
 
             <label className="appr-field">
               <span>عنوان طلب الاعتماد *</span>
@@ -488,96 +536,94 @@ export function ApprovalEditorPage({
               />
             </label>
 
-            <div className="appr-upload-box">
+            {/* Mint Dashed Dropzone */}
+            <div
+              className={`appr-dropzone${dragOver ? ' is-drag-over' : ''}${sourceFilename ? ' has-file' : ''}`}
+              onDragOver={(e) => {
+                e.preventDefault()
+                setDragOver(true)
+              }}
+              onDragLeave={() => setDragOver(false)}
+              onDrop={handleDrop}
+            >
               <input
                 ref={fileInputRef}
                 type="file"
                 accept="application/pdf,image/png,image/jpeg,image/webp"
                 className="sr-only"
+                aria-label="رفع الورقة الأصلية"
                 onChange={(e) => void handleFileSelect(e.target.files?.[0] ?? null)}
               />
-              <button
-                type="button"
-                className="button-secondary appr-upload-btn"
-                disabled={uploading}
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <Icon name="folder" />
-                <span>
-                  {uploading
-                    ? 'جارٍ رفع وفحص الورقة...'
-                    : sourceFilename
-                      ? `استبدال الورقة (${sourceFilename})`
-                      : 'رفع الورقة الأصلية (PDF أو صورة PNG/JPG)'}
-                </span>
-              </button>
-              {sourceFilename && (
-                <small className="appr-upload-meta">
-                  {sourceFilename} • {formatNumber(pageCount)} {pageCount === 1 ? 'صفحة' : 'صفحات'}
-                </small>
+
+              {sourceFilename ? (
+                <div className="appr-dropzone-file">
+                  <span className="appr-dropzone-file-icon" aria-hidden="true">
+                    <Icon name="report" />
+                  </span>
+                  <div className="appr-dropzone-file-info">
+                    <strong className="appr-dropzone-filename" dir="auto" title={sourceFilename}>
+                      {sourceFilename}
+                    </strong>
+                    <span className="appr-dropzone-meta">
+                      {uploading
+                        ? 'جارٍ رفع وفحص الورقة...'
+                        : `${formatNumber(pageCount)} ${pageCount === 1 ? 'صفحة' : 'صفحات'}`}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="appr-soft-btn"
+                    disabled={uploading}
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    استبدال
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="appr-dropzone-trigger"
+                  disabled={uploading}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <span className="appr-dropzone-icon" aria-hidden="true">
+                    <Icon name="folder" />
+                  </span>
+                  <strong>{uploading ? 'جارٍ رفع وفحص الورقة...' : 'رفع ورقة PDF أو صورة من جهازك'}</strong>
+                  <span>اسحب الملف هنا أو اضغط للاختيار (PDF, PNG, JPG حتى ٢٠ ميجابايت)</span>
+                </button>
               )}
             </div>
 
-            <label className="appr-checkbox-row">
-              <input
-                type="checkbox"
-                checked={appendSignaturePage}
-                onChange={(e) => setAppendSignaturePage(e.target.checked)}
-              />
-              <span>إضافة صفحة توقيعات رسمية مستقلة في نهاية الملف</span>
-            </label>
-          </section>
-
-          {/* Templates Section */}
-          <section className="bento-card appr-form-card">
-            <h2>2. قوالب مواقع التوقيع</h2>
-            {templates.length > 0 ? (
-              <div className="appr-templates-chips">
-                {templates.map((tpl) => (
-                  <button
-                    key={tpl.id}
-                    type="button"
-                    className="appr-template-chip"
-                    onClick={() => handleApplyTemplate(tpl)}
-                  >
-                    <Icon name="layers" />
-                    <span>{tpl.name}</span>
-                  </button>
-                ))}
+            {/* Clean Soft Bento Toggle Switch (replaces raw checkbox) */}
+            <div className="appr-toggle-card">
+              <div className="appr-toggle-text">
+                <strong id="append-sig-page-label">إضافة صفحة توقيعات مستقلة</strong>
+                <span>إرفاق صفحة رسمية بشعار الجمعية والـ QR في نهاية الملف</span>
               </div>
-            ) : (
-              <p className="muted-line">لا توجد قوالب محفوظة بعد لهذا القسم.</p>
-            )}
-
-            {slots.length > 0 && (
-              <div className="appr-save-template-row">
-                <input
-                  type="text"
-                  maxLength={180}
-                  placeholder="اسم القالب لحفظ المواقع الحالية..."
-                  value={templateName}
-                  onChange={(e) => setTemplateName(e.target.value)}
-                />
-                <button
-                  type="button"
-                  className="button-secondary compact-btn"
-                  disabled={savingTemplate || !templateName.trim()}
-                  onClick={() => void handleSaveTemplate()}
-                >
-                  حفظ كقالب
-                </button>
-              </div>
-            )}
-            {templateNotice && <p className="appr-inline-notice">{templateNotice}</p>}
-          </section>
-
-          {/* Sequential Signers Section */}
-          <section className="bento-card appr-form-card">
-            <div className="appr-section-subhead">
-              <h2>3. الموقّعون بالترتيب التسلسلي</h2>
               <button
                 type="button"
-                className="button-secondary compact-btn"
+                role="switch"
+                aria-checked={appendSignaturePage}
+                aria-labelledby="append-sig-page-label"
+                className={`appr-switch${appendSignaturePage ? ' is-on' : ''}`}
+                onClick={() => setAppendSignaturePage((v) => !v)}
+              >
+                <span className="appr-switch-thumb" />
+              </button>
+            </div>
+          </section>
+
+          {/* Sequential Signers + Compact Integrated Templates */}
+          <section className="bento-card appr-form-card">
+            <div className="appr-section-subhead">
+              <div className="appr-card-heading-row">
+                <span className="appr-step-pill-num">٢</span>
+                <h2>الموقّعون بالترتيب التسلسلي</h2>
+              </div>
+              <button
+                type="button"
+                className="appr-soft-btn appr-soft-btn--emerald"
                 onClick={handleAddSigner}
                 disabled={signers.length === 0}
               >
@@ -586,8 +632,30 @@ export function ApprovalEditorPage({
               </button>
             </div>
 
+            {/* Show compact templates row ONLY when templates exist */}
+            {templates.length > 0 && (
+              <div className="appr-templates-inline">
+                <span className="appr-templates-label">تطبيق قالب مواقع محفوظ:</span>
+                <div className="appr-templates-chips">
+                  {templates.map((tpl) => (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      className="appr-template-chip"
+                      onClick={() => handleApplyTemplate(tpl)}
+                    >
+                      <Icon name="layers" />
+                      <span>{tpl.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {slots.length === 0 ? (
-              <p className="muted-line">أضف الموقّعين بالتسلسل ثم انقر فوق الورقة لتحديد موقع توقيع كل شخص.</p>
+              <p className="appr-helper-text">
+                أضف الموقّعين بالترتيب المطلوب ثم انقر على الورقة في المعاينة لتحديد مكان توقيع كل شخص.
+              </p>
             ) : (
               <div className="appr-signers-list">
                 {slots.map((slot, idx) => {
@@ -679,8 +747,34 @@ export function ApprovalEditorPage({
               </div>
             )}
 
+            {/* Compact Save-as-Template row appears cleanly once user adds signers */}
+            {slots.length > 0 && (
+              <div className="appr-save-template-row">
+                <input
+                  type="text"
+                  maxLength={180}
+                  placeholder="حفظ المواقع الحالية كقالب متكرر..."
+                  value={templateName}
+                  onChange={(e) => setTemplateName(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="appr-soft-btn"
+                  disabled={savingTemplate || !templateName.trim()}
+                  onClick={() => void handleSaveTemplate()}
+                >
+                  حفظ قالب
+                </button>
+              </div>
+            )}
+            {templateNotice && <p className="appr-inline-notice">{templateNotice}</p>}
+
             <div className="appr-submit-bar">
-              <button type="submit" className="bento-new-project-btn appr-submit-btn" disabled={submitting || uploading}>
+              <button
+                type="submit"
+                className="appr-primary-pill appr-submit-btn"
+                disabled={submitting || uploading}
+              >
                 <Icon name="check" />
                 <span>
                   {submitting
@@ -694,24 +788,52 @@ export function ApprovalEditorPage({
           </section>
         </div>
 
-        {/* Right/Main Column: Interactive Document Canvas */}
-        <section className="bento-card appr-canvas-card">
+        {/* Sticky Main Column: Document Preview + Quick Signer Selector Chips + Interactive Boxes */}
+        <section className="bento-card appr-canvas-card appr-canvas-card--sticky">
           <div className="appr-section-subhead">
-            <h2>معاينة الورقة وتحديد مواقع التوقيعات</h2>
+            <div className="appr-card-heading-row">
+              <span className="appr-step-pill-num">٣</span>
+              <h2>معاينة الورقة وتحديد مواقع التوقيعات</h2>
+            </div>
             {selectedSlotKey && (
-              <span className="bento-status-pill bento-status-pill--live">
-                اخترت الموقّع #{formatNumber(slots.findIndex((s) => s.key === selectedSlotKey) + 1)}
+              <span className="appr-status-badge appr-status-badge--mine">
+                الموقّع #{formatNumber(slots.findIndex((s) => s.key === selectedSlotKey) + 1)}
               </span>
             )}
           </div>
 
-          {previewUrl ? (
+          {slots.length > 0 && (
+            <div className="appr-quick-signer-chips" role="group" aria-label="اختر الموقّع لتحديد موقعه على الورقة">
+              {slots.map((slot, idx) => {
+                const isSelected = selectedSlotKey === slot.key
+                return (
+                  <button
+                    key={slot.key}
+                    type="button"
+                    className={`appr-quick-signer-chip${isSelected ? ' is-active' : ''}`}
+                    onClick={() => {
+                      setSelectedSlotKey(slot.key)
+                      setCurrentPage(slot.coordPage)
+                    }}
+                  >
+                    <span>
+                      {formatNumber(idx + 1)}. {signerNameById.get(slot.signerUserId) ?? 'موقّع'}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+
+          {hasPreviewDocument ? (
             <DocumentSignatureCanvas
+              sourceData={sourceBytes}
               sourceUrl={previewUrl}
               sourceMediaType={sourceMediaType}
               pageCount={pageCount}
               currentPage={currentPage}
               onPageChange={setCurrentPage}
+              onDetectedPageCount={handleDetectedPages}
               boxes={canvasBoxes}
               editable
               selectedBoxKey={selectedSlotKey}
@@ -721,7 +843,8 @@ export function ApprovalEditorPage({
           ) : (
             <div className="appr-canvas-placeholder">
               <Icon name="report" />
-              <p>ارفع الورقة الأصلية (PDF أو صورة) لعرضها هنا وتحديد مواقع التوقيعات مباشرة عليها.</p>
+              <strong>معاينة الورقة الأصلية</strong>
+              <p>ارفع الورقة (PDF أو صورة) من القسم الأيمن لعرضها هنا وتحديد مواقع التوقيعات مباشرة عليها.</p>
             </div>
           )}
         </section>

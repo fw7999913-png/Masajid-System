@@ -9,13 +9,13 @@ import { errorMessage } from '../../../shared/lib/api'
 import { formatSaudiDate } from '../../../shared/lib/formatDateTime'
 import { formatNumber } from '../../../shared/lib/formatNumber'
 import { canCreateApprovals, MODULE_SHORT_LABELS } from '../../../shared/lib/moduleAccess'
-import { listApprovals } from '../data/approvalsClient'
+import { buildApprovalWhatsAppUrl, listApprovals } from '../data/approvalsClient'
 
 const STATUS_META: Record<ApprovalStatus, { label: string; tone: string }> = {
   draft: { label: 'مسودة', tone: 'planned' },
   pending: { label: 'قيد التوقيع', tone: 'active' },
-  approved: { label: 'معتمد ومقفول', tone: 'completed' },
-  returned: { label: 'مُعاد للتعديل', tone: 'delayed' },
+  approved: { label: 'معتمد', tone: 'completed' },
+  returned: { label: 'مُعاد', tone: 'delayed' },
   rejected: { label: 'مرفوض', tone: 'delayed' },
 }
 
@@ -27,18 +27,30 @@ const FILTER_OPTIONS: readonly { key: ApprovalListFilter; label: string }[] = [
   { key: 'returned', label: 'مُعاد' },
 ]
 
+function getInitial(name: string | null): string {
+  if (!name) return 'م'
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return 'م'
+  const pick = parts.length >= 2 && parts[0]!.length <= 2 ? parts[1]! : parts[0]!
+  return pick.charAt(0) || 'م'
+}
+
 export function ApprovalsListWidget({
   user,
   connected,
   moduleKey = 'projects',
   embeddedInHome = false,
+  hideEmptyCreateBtn = false,
   maxItems,
+  onStatsChange,
 }: {
   user: Person
   connected: boolean
   moduleKey?: ModuleKey
   embeddedInHome?: boolean
+  hideEmptyCreateBtn?: boolean
   maxItems?: number
+  onStatsChange?: (stats: { total: number; pendingMine: number }) => void
 }) {
   const [items, setItems] = useState<ApprovalRequestSummary[]>([])
   const [loading, setLoading] = useState(true)
@@ -57,6 +69,10 @@ export function ApprovalsListWidget({
           setItems(rows)
           setError('')
           setLoading(false)
+          onStatsChange?.({
+            total: rows.length,
+            pendingMine: rows.filter((r) => r.isMyTurn).length,
+          })
         }
       })
       .catch((err) => {
@@ -66,7 +82,7 @@ export function ApprovalsListWidget({
         }
       })
     return () => controller.abort()
-  }, [connected, moduleKey])
+  }, [connected, moduleKey, onStatsChange])
 
   const counts = useMemo(() => {
     return {
@@ -104,35 +120,35 @@ export function ApprovalsListWidget({
   return (
     <div className="appr-list-widget">
       {/* Uniform-height single horizontal filter row + search + cards/table toggle */}
-      <div className="bento-directory-toolbar appr-toolbar">
-        <div className="portal-filter-pills appr-filter-row" role="group" aria-label="تصفية طلبات الاعتماد">
+      <div className="appr-toolbar">
+        <div className="appr-filter-row" role="group" aria-label="تصفية طلبات الاعتماد">
           {FILTER_OPTIONS.map((opt) => (
             <button
               key={opt.key}
               type="button"
-              className={`portal-filter-pill appr-filter-pill${filter === opt.key ? ' is-active' : ''}`}
+              className={`appr-filter-pill${opt.key === 'mine' ? ' appr-filter-pill--mine' : ''}${filter === opt.key ? ' is-active' : ''}`}
               aria-pressed={filter === opt.key}
               onClick={() => setFilter(opt.key)}
             >
               <span>{opt.label}</span>
-              <span className="portal-filter-count">{formatNumber(counts[opt.key])}</span>
+              <span className="appr-filter-count">{formatNumber(counts[opt.key])}</span>
             </button>
           ))}
         </div>
 
-        <div className="portal-toolbar-controls">
-          <div className="portal-search-box">
+        <div className="appr-toolbar-controls">
+          <div className="portal-search-box appr-search-box">
             <Icon name="search" />
             <input
               type="search"
               aria-label="بحث في طلبات الاعتماد"
-              placeholder="بحث في الاعتمادات..."
+              placeholder="بحث سريع..."
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
           </div>
 
-          <div className="portal-view-toggle" role="group" aria-label="طريقة عرض الاعتمادات">
+          <div className="portal-view-toggle appr-view-toggle" role="group" aria-label="طريقة عرض الاعتمادات">
             <button
               type="button"
               className={displayMode === 'cards' ? 'is-active' : undefined}
@@ -162,7 +178,7 @@ export function ApprovalsListWidget({
           <span>{error}</span>
         </div>
       ) : visibleItems.length === 0 ? (
-        <div className="bento-empty-wrap">
+        <div className="bento-empty-wrap appr-empty-wrap">
           <EmptyState
             title={
               query.trim() || filter !== 'all'
@@ -187,8 +203,8 @@ export function ApprovalsListWidget({
                 إعادة ضبط التصفية
               </button>
             ) : (
-              allowCreate && (
-                <Link className="bento-new-project-btn" to={`/approvals/new?module=${moduleKey}`}>
+              allowCreate && !hideEmptyCreateBtn && (
+                <Link className="appr-primary-pill" to={`/approvals/new?module=${moduleKey}`}>
                   <Icon name="plus" />
                   <span>طلب جديد</span>
                 </Link>
@@ -204,7 +220,7 @@ export function ApprovalsListWidget({
                 <tr>
                   <th>الوثيقة</th>
                   <th>الموقّع الحالي / المسار</th>
-                  <th>تقدم التوقيعات</th>
+                  <th>اكتمال التوقيعات</th>
                   <th>الحالة</th>
                   <th>التاريخ</th>
                   <th>إجراء</th>
@@ -256,15 +272,14 @@ export function ApprovalsListWidget({
                         </div>
                       </td>
                       <td>
-                        <span className={`portal-status-badge portal-status-badge--${st.tone}`}>
-                          <Icon name={item.status === 'approved' ? 'check' : item.status === 'returned' || item.status === 'rejected' ? 'alert' : 'clock'} />
-                          <span>{item.isMyTurn ? 'بانتظار اعتمادي' : st.label}</span>
+                        <span className={`appr-status-badge appr-status-badge--${item.isMyTurn ? 'mine' : item.status}`}>
+                          <span>{item.isMyTurn ? 'بانتظارك' : st.label}</span>
                         </span>
                       </td>
                       <td>{formatSaudiDate(item.updatedAt)}</td>
                       <td>
                         <Link
-                          className="bento-open-pill"
+                          className="appr-card-cta"
                           to={`/approvals/${encodeURIComponent(item.id)}`}
                         >
                           <span>{item.isMyTurn ? 'توقيع' : 'فتح'}</span>
@@ -279,57 +294,81 @@ export function ApprovalsListWidget({
           </div>
         </div>
       ) : (
-        <div className={`bento-mosques-grid${embeddedInHome ? ' bento-mosques-grid--carousel-mobile' : ''}`}>
+        <div className={`bento-mosques-grid appr-cards-grid${embeddedInHome ? ' bento-mosques-grid--carousel-mobile' : ''}`}>
           {visibleItems.map((item) => {
             const pct = progressPct(item)
             const st = STATUS_META[item.status]
+            const fileKindLabel = item.sourceMediaType === 'application/pdf' ? 'ورقة PDF أصلية' : 'صورة أصلية'
+            const canRemind = item.status === 'pending' && !item.lockedAt && Boolean(item.currentSignerName)
             return (
               <article key={item.id} className="bento-card appr-card">
-                <div className="appr-card-head">
-                  <span className={`portal-status-badge portal-status-badge--${st.tone}`}>
-                    <Icon name={item.status === 'approved' ? 'check' : item.status === 'returned' || item.status === 'rejected' ? 'alert' : 'clock'} />
-                    <span>{item.isMyTurn ? 'بانتظار اعتمادي' : st.label}</span>
+                <div className="appr-card-top">
+                  <div className="appr-card-titles">
+                    <h3 className="appr-card-title">{item.title}</h3>
+                    <p className="appr-card-sub">
+                      {item.projectName || MODULE_SHORT_LABELS[item.moduleKey]} • {fileKindLabel}
+                    </p>
+                    <p className="appr-card-meta-line">
+                      مسار توقيع تسلسلي — {formatNumber(item.totalSteps)} {item.totalSteps === 1 ? 'موقّع' : 'موقّعين'} • {formatSaudiDate(item.updatedAt)}
+                    </p>
+                  </div>
+                  <span className={`appr-status-badge appr-status-badge--${item.isMyTurn ? 'mine' : item.status}`}>
+                    {item.isMyTurn ? 'بانتظارك' : st.label}
                   </span>
-                  <span className="appr-card-date">{formatSaudiDate(item.updatedAt)}</span>
                 </div>
-
-                <h3 className="appr-card-title">{item.title}</h3>
-                <p className="appr-card-sub">
-                  {item.projectName || MODULE_SHORT_LABELS[item.moduleKey]} • بواسطة {item.createdByName}
-                </p>
 
                 <div className="appr-card-progress">
                   <div className="appr-card-progress-meta">
-                    <span>تقدم التوقيعات</span>
+                    <span>اكتمال التوقيعات</span>
                     <strong dir="ltr">
                       {formatNumber(item.approvedSteps)} / {formatNumber(item.totalSteps)}
                     </strong>
                   </div>
-                  <div className="portal-progress-track" aria-hidden="true">
+                  <div className="appr-progress-track" aria-hidden="true">
                     <span
-                      className={`portal-progress-fill${item.status === 'returned' || item.status === 'rejected' ? ' is-delayed' : ''}`}
+                      className={`appr-progress-fill${item.status === 'returned' || item.status === 'rejected' ? ' is-delayed' : ''}`}
                       style={{ width: `${pct}%` }}
                     />
                   </div>
                 </div>
 
                 <div className="appr-card-foot">
-                  <span className="appr-card-turn">
-                    {item.currentSignerName
-                      ? `الدور الحالي: ${item.currentSignerName}`
-                      : item.verificationCode
-                        ? `رمز التحقق: ${item.verificationCode}`
-                        : item.returnReason
-                          ? 'مُعاد للتعديل'
-                          : 'مكتمل'}
-                  </span>
-                  <Link
-                    className="bento-open-pill"
-                    to={`/approvals/${encodeURIComponent(item.id)}`}
-                  >
-                    <span>{item.isMyTurn ? 'اعتماد وتوقيع' : 'فتح'}</span>
-                    <span aria-hidden="true">←</span>
-                  </Link>
+                  <div className="appr-card-turn-wrap">
+                    <span className="appr-card-avatar" aria-hidden="true">
+                      {getInitial(item.currentSignerName || item.createdByName)}
+                    </span>
+                    <span className="appr-card-turn">
+                      {item.currentSignerName
+                        ? `الدور: ${item.currentSignerName}`
+                        : item.verificationCode
+                          ? `رمز التحقق: ${item.verificationCode}`
+                          : item.returnReason
+                            ? 'مُعاد للتعديل'
+                            : 'معتمد ومقفول'}
+                    </span>
+                  </div>
+
+                  <div className="appr-card-foot-actions">
+                    {canRemind && (
+                      <a
+                        href={buildApprovalWhatsAppUrl(item.title, item.currentSignerName!, item.id)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="appr-icon-circle-btn"
+                        title={`تذكير ${item.currentSignerName} عبر واتساب`}
+                        aria-label={`تذكير ${item.currentSignerName} عبر واتساب`}
+                      >
+                        <Icon name="note" />
+                      </a>
+                    )}
+                    <Link
+                      className="appr-card-cta"
+                      to={`/approvals/${encodeURIComponent(item.id)}`}
+                    >
+                      <span>{item.isMyTurn ? 'توقيع' : 'فتح'}</span>
+                      <span aria-hidden="true">←</span>
+                    </Link>
+                  </div>
                 </div>
               </article>
             )

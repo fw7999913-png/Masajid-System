@@ -2,6 +2,69 @@
 -- Strictly append-only within the reserved core/projects range (001-399).
 -- Preserves migrations 001-021 untouched, enforces RLS, grants ZERO DELETE privileges to masajid_runtime.
 
+-- 0. Reconcile ownership of any app/internal objects (e.g. created by 021_approvals_engine.sql
+--    which omitted SET LOCAL ROLE masajid_owner) before switching to masajid_owner.
+DO $$
+DECLARE
+  rec record;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'masajid_owner') THEN
+    RETURN;
+  END IF;
+
+  FOR rec IN
+    SELECT n.nspname
+    FROM pg_namespace n
+    JOIN pg_roles r ON r.oid = n.nspowner
+    WHERE n.nspname IN ('app', 'internal')
+      AND r.rolname <> 'masajid_owner'
+  LOOP
+    EXECUTE format('ALTER SCHEMA %I OWNER TO masajid_owner', rec.nspname);
+  END LOOP;
+
+  FOR rec IN
+    SELECT n.nspname, c.relname, c.relkind
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    JOIN pg_roles r ON r.oid = c.relowner
+    WHERE n.nspname IN ('app', 'internal')
+      AND c.relkind IN ('r', 'p', 'v', 'm', 'S')
+      AND r.rolname <> 'masajid_owner'
+  LOOP
+    IF rec.relkind IN ('r', 'p') THEN
+      EXECUTE format('ALTER TABLE %I.%I OWNER TO masajid_owner', rec.nspname, rec.relname);
+    ELSIF rec.relkind = 'v' THEN
+      EXECUTE format('ALTER VIEW %I.%I OWNER TO masajid_owner', rec.nspname, rec.relname);
+    ELSIF rec.relkind = 'm' THEN
+      EXECUTE format('ALTER MATERIALIZED VIEW %I.%I OWNER TO masajid_owner', rec.nspname, rec.relname);
+    ELSIF rec.relkind = 'S' THEN
+      EXECUTE format('ALTER SEQUENCE %I.%I OWNER TO masajid_owner', rec.nspname, rec.relname);
+    END IF;
+  END LOOP;
+
+  FOR rec IN
+    SELECT n.nspname, p.proname, p.prokind, pg_get_function_identity_arguments(p.oid) AS args
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    JOIN pg_roles r ON r.oid = p.proowner
+    WHERE n.nspname IN ('app', 'internal')
+      AND p.prokind IN ('f', 'p')
+      AND r.rolname <> 'masajid_owner'
+  LOOP
+    IF rec.prokind = 'p' THEN
+      EXECUTE format('ALTER PROCEDURE %I.%I(%s) OWNER TO masajid_owner', rec.nspname, rec.proname, rec.args);
+      IF rec.nspname = 'internal' THEN
+        EXECUTE format('REVOKE EXECUTE ON PROCEDURE %I.%I(%s) FROM PUBLIC', rec.nspname, rec.proname, rec.args);
+      END IF;
+    ELSE
+      EXECUTE format('ALTER FUNCTION %I.%I(%s) OWNER TO masajid_owner', rec.nspname, rec.proname, rec.args);
+      IF rec.nspname = 'internal' THEN
+        EXECUTE format('REVOKE EXECUTE ON FUNCTION %I.%I(%s) FROM PUBLIC', rec.nspname, rec.proname, rec.args);
+      END IF;
+    END IF;
+  END LOOP;
+END $$;
+
 SET LOCAL ROLE masajid_owner;
 
 -- 1. CEO Official Stamp flag on app.users (strictly false for external accounts)
@@ -14,7 +77,7 @@ ALTER TABLE app.approval_steps
  ADD COLUMN IF NOT EXISTS apply_official_stamp boolean NOT NULL DEFAULT false;
 
 -- 3. Single-row Official Association Stamp asset table (transparent PNG/WebP managed by CEO or system_admin)
-CREATE TABLE app.organization_stamps (
+CREATE TABLE IF NOT EXISTS app.organization_stamps (
  stamp_key text PRIMARY KEY DEFAULT 'official_association_stamp'
   CHECK (stamp_key = 'official_association_stamp'),
  storage_key text NOT NULL CHECK (length(trim(storage_key)) BETWEEN 1 AND 255),
@@ -26,7 +89,7 @@ CREATE TABLE app.organization_stamps (
  archived_at timestamptz
 );
 
-CREATE FUNCTION internal.can_apply_official_stamp() RETURNS boolean
+CREATE OR REPLACE FUNCTION internal.can_apply_official_stamp() RETURNS boolean
  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
  SELECT internal.is_internal_active_user()
   AND EXISTS(
@@ -38,7 +101,7 @@ CREATE FUNCTION internal.can_apply_official_stamp() RETURNS boolean
   )
 $$;
 
-CREATE FUNCTION internal.stamp_organization_stamp() RETURNS trigger
+CREATE OR REPLACE FUNCTION internal.stamp_organization_stamp() RETURNS trigger
  LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
 BEGIN
  NEW.updated_by := internal.actor();
@@ -46,25 +109,30 @@ BEGIN
  RETURN NEW;
 END $$;
 
+DROP TRIGGER IF EXISTS organization_stamps_stamp ON app.organization_stamps;
 CREATE TRIGGER organization_stamps_stamp
  BEFORE INSERT OR UPDATE ON app.organization_stamps
  FOR EACH ROW EXECUTE FUNCTION internal.stamp_organization_stamp();
 
+DROP TRIGGER IF EXISTS audit_change ON app.organization_stamps;
 CREATE TRIGGER audit_change
  AFTER INSERT OR UPDATE OR DELETE ON app.organization_stamps
  FOR EACH ROW EXECUTE FUNCTION internal.audit_change();
 
 ALTER TABLE app.organization_stamps ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS organization_stamps_read ON app.organization_stamps;
 CREATE POLICY organization_stamps_read ON app.organization_stamps FOR SELECT USING (
  internal.is_internal_active_user()
 );
 
+DROP POLICY IF EXISTS organization_stamps_insert ON app.organization_stamps;
 CREATE POLICY organization_stamps_insert ON app.organization_stamps FOR INSERT WITH CHECK (
  internal.is_internal_active_user()
  AND (internal.has_role('system_admin') OR internal.can_apply_official_stamp())
 );
 
+DROP POLICY IF EXISTS organization_stamps_update ON app.organization_stamps;
 CREATE POLICY organization_stamps_update ON app.organization_stamps FOR UPDATE USING (
  internal.is_internal_active_user()
  AND (internal.has_role('system_admin') OR internal.can_apply_official_stamp())
@@ -109,7 +177,7 @@ BEGIN
 END $$;
 
 -- 5. Session resolver v5 returning can_apply_official_stamp alongside v4 fields
-CREATE FUNCTION internal.session_user_v5(
+CREATE OR REPLACE FUNCTION internal.session_user_v5(
  digest bytea,
  ttl_seconds integer DEFAULT 7776000,
  renew_threshold_seconds integer DEFAULT 86400
@@ -178,7 +246,7 @@ BEGIN
 END $$;
 
 -- 6. Admin RPC upgrades (v3 list/create, v2 access) preserving v2/v1 backward compatibility
-CREATE FUNCTION app.admin_list_users_v3()
+CREATE OR REPLACE FUNCTION app.admin_list_users_v3()
  RETURNS TABLE(
   id uuid,
   login text,
@@ -214,7 +282,7 @@ BEGIN
  ORDER BY u.created_at DESC, u.display_name ASC;
 END $$;
 
-CREATE FUNCTION app.admin_set_user_access_v2(
+CREATE OR REPLACE FUNCTION app.admin_set_user_access_v2(
  p_user_id uuid,
  p_account_type text,
  p_is_system_admin boolean,
@@ -248,7 +316,7 @@ BEGIN
  RETURN true;
 END $$;
 
-CREATE FUNCTION app.admin_create_user_v3(
+CREATE OR REPLACE FUNCTION app.admin_create_user_v3(
  p_login text,
  p_display_name text,
  p_password_hash text,

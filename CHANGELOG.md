@@ -1,5 +1,15 @@
 # سجل التغييرات
 
+## إصلاح فشل ترحيل `022` على Railway (`must be owner of table approval_steps` — `42501`) — 31 ديسمبر 2026
+
+- **السبب الجذري وتوحيد ملكية الجداول والدوال (`server/data/migrate.ts`, `scripts/db/railway-bootstrap.mjs`, `scripts/db/migrate.mjs`):**
+  - أغفل الترحيل المطبّق سابقًا [`db/migrations/021_approvals_engine.sql`](db/migrations/021_approvals_engine.sql) سطر `SET LOCAL ROLE masajid_owner;`، مما أدى إلى إنشاء جداول الاعتمادات الثلاثة (`app.approval_requests`, `app.approval_steps`, `app.approval_templates`) و10 دوال في `internal.*` بملكية مستخدم الاتصال (`postgres`) بدل `masajid_owner`، وفشل الترحيل `022` فور انتقاله إلى `SET LOCAL ROLE masajid_owner;`.
+  - إضافة دالتي `assertMigrationRole` (لرفض تشغيل الترحيلات بدور التشغيل المقيّد `masajid_runtime`/`masajid_app` والتأكد من استخدام دور مالك/إداري مخوّل) و`normalizeSchemaOwnership` (لتوحيد ملكية جميع المخططات والجداول والعروض والمتواليات والدوال في `app` و`internal` إلى `masajid_owner` مع سحب `PUBLIC EXECUTE` من دوال `internal` المعاد تملكها) وتشغيلهما قبل وبعد `migrate()` في [`scripts/db/railway-bootstrap.mjs`](scripts/db/railway-bootstrap.mjs) و[`scripts/db/migrate.mjs`](scripts/db/migrate.mjs) دون المساس بأي ترحيل مطبّق سابقًا (`001`–`021`).
+- **ضمان قابلية إعادة التشغيل الآمنة للترحيل `022` ([`db/migrations/022_approvals_official_stamp.sql`](db/migrations/022_approvals_official_stamp.sql)):**
+  - إضافة كتلة توحيد ملكية آمنة (`DO $$ ... END $$;`) قبل `SET LOCAL ROLE masajid_owner;` لضمان نجاح الترحيل `022` حتى على قواعد البيانات الجديدة التي تطبق `001`–`022` دفعة واحدة عبر `migrate()` مباشرة.
+  - تحويل جميع أوامر DDL في `022` إلى صيغ آمنة وقابلة لإعادة التشغيل (`ADD COLUMN IF NOT EXISTS`, `CREATE TABLE IF NOT EXISTS`, `CREATE OR REPLACE FUNCTION`, `DROP TRIGGER IF EXISTS`, `DROP POLICY IF EXISTS`) دون التأثير على أي بيانات قائمة وبصفر صلاحيات `DELETE` على `masajid_runtime`.
+- **الاختبارات والتحقق:** تحديث [`tests/server/migrate.test.ts`](tests/server/migrate.test.ts) و[`tests/server/railwayUnit.test.ts`](tests/server/railwayUnit.test.ts) مع التحقق الفعلي على PostgreSQL 17 لسيناريو ترقية Railway (`001`–`021` ← `022`) وسيناريو قاعدة البيانات الجديدة.
+
 ## التحسينات النهائية لقسم الاعتمادات وختم الجمعية الرسمي (`022`) — 31 ديسمبر 2026
 
 - **الرئيسية وتجربة «طلب اعتماد جديد» (الجوال + الكمبيوتر):**

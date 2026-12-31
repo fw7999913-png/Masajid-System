@@ -10,6 +10,9 @@ import { DocumentsVaultPage } from '../features/workspace/pages/DocumentsVaultPa
 import { ProjectIssuesPage } from '../features/workspace/pages/ProjectIssuesPage'
 import { LessonsBankPage } from '../features/workspace/pages/LessonsBankPage'
 import { TrashPage } from '../features/trash/pages/TrashPage'
+import { ApprovalsListPage } from '../features/approvals/pages/ApprovalsListPage'
+import { ApprovalEditorPage } from '../features/approvals/pages/ApprovalEditorPage'
+import { ApprovalDetailPage } from '../features/approvals/pages/ApprovalDetailPage'
 import { AppShell } from './AppShell'
 import { AssociationPortalPage } from './AssociationPortalPage'
 import { ModuleComingSoonPage } from './ModuleComingSoonPage'
@@ -93,6 +96,11 @@ export function App({
         <Route path="/projects" element={<ProjectsPage projects={repository.list()} supervisor={demoSupervisor} initialFocus="directory" />} />
         <Route path="/portal" element={<AssociationPortalPage user={demoSupervisor} projects={[]} />} />
         <Route path="/profile" element={<ProfilePage user={demoSupervisor} projects={[]} onLogout={() => {}} />} />
+        <Route path="/approvals" element={<ApprovalsListPage user={demoSupervisor} connected={false} />} />
+        <Route path="/projects/approvals" element={<ApprovalsListPage user={demoSupervisor} connected={false} />} />
+        <Route path="/approvals/new" element={<ApprovalEditorPage user={demoSupervisor} connected={false} />} />
+        <Route path="/approvals/:approvalId" element={<ApprovalDetailPage user={demoSupervisor} connected={false} />} />
+        <Route path="/approvals/:approvalId/edit" element={<ApprovalEditorPage user={demoSupervisor} connected={false} />} />
         <Route
           path="/inv"
           element={

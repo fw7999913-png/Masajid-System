@@ -85,3 +85,24 @@ export function canManageProjectsDept(user: Person | null | undefined): boolean 
   if (!user || isExternalAccountUser(user)) return false
   return Boolean(user.isAdmin) || getUserModuleAccess(user).projects === 'dept_manager'
 }
+
+export const MODULE_SHORT_LABELS: Readonly<Record<ModuleKey, string>> = {
+  projects: 'المشاريع',
+  inventory: 'المخزون',
+  management: 'الإدارة',
+}
+
+/**
+ * Only active internal users with supervisor/dept_manager level in the module (or system_admin)
+ * can create or edit approval requests. Viewers ('مطّلع') and external accounts are blocked.
+ */
+export function canCreateApprovals(
+  user: Person | null | undefined,
+  moduleKey: ModuleKey = 'projects',
+): boolean {
+  if (!user || isExternalAccountUser(user)) return false
+  if (user.isAdmin) return true
+  const level = getUserModuleAccess(user)[moduleKey]
+  return level === 'supervisor' || level === 'dept_manager'
+}
+

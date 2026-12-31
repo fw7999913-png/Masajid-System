@@ -28,6 +28,9 @@ import { DocumentsVaultPage } from '../features/workspace/pages/DocumentsVaultPa
 import { ProjectIssuesPage } from '../features/workspace/pages/ProjectIssuesPage'
 import { LessonsBankPage } from '../features/workspace/pages/LessonsBankPage'
 import { TrashPage } from '../features/trash/pages/TrashPage'
+import { ApprovalsListPage } from '../features/approvals/pages/ApprovalsListPage'
+import { ApprovalEditorPage } from '../features/approvals/pages/ApprovalEditorPage'
+import { ApprovalDetailPage } from '../features/approvals/pages/ApprovalDetailPage'
 import { ContentTopBar } from '../shared/components/ContentTopBar'
 import { ReadOnlyBanner } from '../shared/components/ReadOnlyBanner'
 import { RemoteData } from '../shared/components/RemoteData'
@@ -654,11 +657,61 @@ function ConnectedWorkspace({
         />
         <Route
           path="/portal"
-          element={<AssociationPortalPage user={user} projects={effectiveSidebarProjects} />}
+          element={<AssociationPortalPage user={user} projects={effectiveSidebarProjects} connected />}
         />
         <Route
           path="/profile"
-          element={<ProfilePage user={user} projects={effectiveSidebarProjects} onLogout={onLogout} />}
+          element={<ProfilePage user={user} projects={effectiveSidebarProjects} connected onLogout={onLogout} />}
+        />
+        <Route
+          path="/approvals"
+          element={
+            !isExternalAccountUser(user) ? (
+              <ApprovalsListPage user={user} connected />
+            ) : (
+              <ModuleDeniedPanel user={user} sectionLabel="قسم الاعتمادات" />
+            )
+          }
+        />
+        <Route
+          path="/projects/approvals"
+          element={
+            !isExternalAccountUser(user) ? (
+              <ApprovalsListPage user={user} connected />
+            ) : (
+              <ModuleDeniedPanel user={user} sectionLabel="قسم الاعتمادات" />
+            )
+          }
+        />
+        <Route
+          path="/approvals/new"
+          element={
+            !isExternalAccountUser(user) ? (
+              <ApprovalEditorPage user={user} connected projects={effectiveSidebarProjects} />
+            ) : (
+              <ModuleDeniedPanel user={user} sectionLabel="قسم الاعتمادات" />
+            )
+          }
+        />
+        <Route
+          path="/approvals/:approvalId"
+          element={
+            !isExternalAccountUser(user) ? (
+              <ApprovalDetailPage user={user} connected />
+            ) : (
+              <ModuleDeniedPanel user={user} sectionLabel="قسم الاعتمادات" />
+            )
+          }
+        />
+        <Route
+          path="/approvals/:approvalId/edit"
+          element={
+            !isExternalAccountUser(user) ? (
+              <ApprovalEditorPage user={user} connected projects={effectiveSidebarProjects} />
+            ) : (
+              <ModuleDeniedPanel user={user} sectionLabel="قسم الاعتمادات" />
+            )
+          }
         />
         <Route
           path="/inv"

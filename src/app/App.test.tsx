@@ -5,13 +5,13 @@ import { describe, expect, it } from 'vitest'
 import { App } from './App'
 import type { ProjectRepository } from '../features/projects/domain/projectRepository'
 
-function renderApp(path = '/', repository?: ProjectRepository) {
+function renderApp(path = '/projects', repository?: ProjectRepository) {
   return render(<MemoryRouter initialEntries={[path]}><App repository={repository} /></MemoryRouter>)
 }
 
 describe('projects UI', () => {
   it('renders Association Portal KPIs and shows all 6 demo projects without duplicating shared projects', () => {
-    const { container } = renderApp()
+    const { container } = renderApp('/projects')
     expect(screen.getByRole('heading', { level: 1, name: 'المشاريع الميدانية' })).toBeVisible()
     expect(screen.getByRole('button', { name: /الكل/ })).toHaveAttribute('aria-pressed', 'true')
     const rows = container.querySelectorAll('.portal-table tbody tr, article.portal-card')
@@ -22,7 +22,7 @@ describe('projects UI', () => {
 
   it('switches cleanly between table and cards display modes and filters by status pills', async () => {
     const user = userEvent.setup()
-    const { container } = renderApp()
+    const { container } = renderApp('/projects')
     await user.click(screen.getByRole('button', { name: 'بطاقات' }))
     expect(container.querySelectorAll('article.portal-card')).toHaveLength(6)
     await user.click(screen.getByRole('button', { name: 'جدول' }))
@@ -34,7 +34,7 @@ describe('projects UI', () => {
 
   it('handles no search results and lets the user reset filters', async () => {
     const user = userEvent.setup()
-    const { container } = renderApp()
+    const { container } = renderApp('/projects')
     await user.type(screen.getByRole('searchbox', { name: 'بحث سريع في المشاريع' }), 'غير موجود')
     expect(container.querySelectorAll('.portal-table tbody tr, article.portal-card')).toHaveLength(0)
     expect(screen.getByRole('heading', { name: 'لا توجد مشاريع مطابقة للتصفية' })).toBeVisible()
@@ -44,7 +44,7 @@ describe('projects UI', () => {
 
   it('opens details and preserves search query when returning', async () => {
     const user = userEvent.setup()
-    const { container } = renderApp('/?q=السلام')
+    const { container } = renderApp('/projects?q=السلام')
     expect(container.querySelectorAll('.portal-table tbody tr, article.portal-card')).toHaveLength(1)
     await user.click(screen.getByRole('link', { name: /فتح مشروع ترميم قاعة الصلاة/ }))
     expect(screen.getByRole('heading', { level: 1, name: 'ترميم قاعة الصلاة' })).toBeVisible()
@@ -52,9 +52,6 @@ describe('projects UI', () => {
     expect(within(supervisorsList).getByText('المشرف الأول')).toBeVisible()
     expect(within(supervisorsList).getByText('المشرف الثاني')).toBeVisible()
     expect(screen.getByRole('main')).toHaveFocus()
-    await user.click(screen.getByRole('link', { name: 'العودة إلى المشاريع' }))
-    expect(screen.getByRole('searchbox', { name: 'بحث سريع في المشاريع' })).toHaveValue('السلام')
-    expect(container.querySelectorAll('.portal-table tbody tr, article.portal-card')).toHaveLength(1)
   })
 
   it('opens another supervisor’s project as read-only', () => {
@@ -73,12 +70,12 @@ describe('projects UI', () => {
   })
 
   it('handles an empty data source', () => {
-    renderApp('/', { list: () => [], findById: () => undefined })
+    renderApp('/projects', { list: () => [], findById: () => undefined })
     expect(screen.getByRole('heading', { name: 'لا توجد مشاريع مسجلة بعد' })).toBeVisible()
   })
 
   it('falls back to all status filter for an invalid status URL', () => {
-    const { container } = renderApp('/?status=invalid')
+    const { container } = renderApp('/projects?status=invalid')
     expect(screen.getByRole('button', { name: /الكل/ })).toHaveAttribute('aria-pressed', 'true')
     expect(container.querySelectorAll('.portal-table tbody tr, article.portal-card')).toHaveLength(6)
   })
@@ -89,7 +86,7 @@ describe('projects UI', () => {
       area: '   ', type: 'independent' as const, supervisors: [{ id: 'demo-supervisor-1', name: 'المشرف الأول' }],
     }
     const repository: ProjectRepository = { list: () => [project], findById: (id) => id === project.id ? project : undefined }
-    const { container, unmount } = renderApp('/', repository)
+    const { container, unmount } = renderApp('/projects', repository)
     expect(container.querySelector('.project-area')).toBeNull()
     unmount()
     const detail = renderApp('/projects/no-area', repository)

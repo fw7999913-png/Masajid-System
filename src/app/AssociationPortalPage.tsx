@@ -1,31 +1,58 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, Navigate } from 'react-router'
+import type { ApprovalRequestSummary } from '../../shared/approvals'
 import type { Person, ProjectRecord } from '../../shared/projects'
+import { listPendingMineApprovals } from '../features/approvals/data/approvalsClient'
 import { Icon } from '../shared/components/Icon'
+import { formatSaudiDate } from '../shared/lib/formatDateTime'
 import { formatNumber } from '../shared/lib/formatNumber'
 import {
   getVisibleModules,
   hasVisibleModule,
   isExternalAccountUser,
+  MODULE_SHORT_LABELS,
   moduleHomePath,
 } from '../shared/lib/moduleAccess'
 
 export function AssociationPortalPage({
   user,
   projects,
+  connected = false,
 }: {
   user: Person
   projects: readonly ProjectRecord[]
+  connected?: boolean
 }) {
+  const isExternal = isExternalAccountUser(user)
+  const visibleModules = getVisibleModules(user)
+  const [pendingMine, setPendingMine] = useState<ApprovalRequestSummary[]>([])
+  const [pendingLoading, setPendingLoading] = useState(!isExternal)
+
   useEffect(() => {
     document.title = 'بوابة الجمعية | نظام مساجد — جمعية عمارة بيوت الله'
   }, [])
 
-  const isExternal = isExternalAccountUser(user)
-  const visibleModules = getVisibleModules(user)
+  useEffect(() => {
+    if (isExternal) return
+    const controller = new AbortController()
+    listPendingMineApprovals(connected, controller.signal)
+      .then((rows) => {
+        if (!controller.signal.aborted) {
+          setPendingMine(rows)
+          setPendingLoading(false)
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setPendingMine([])
+          setPendingLoading(false)
+        }
+      })
+    return () => controller.abort()
+  }, [connected, isExternal])
 
-  // If the employee has access to only one module, go straight to it.
-  if (!isExternal && visibleModules.length === 1) {
+  // If the employee has access to only one module and no cross-module pending approvals, go straight to it.
+  if (!isExternal && visibleModules.length === 1 && !pendingLoading && pendingMine.length === 0) {
     return <Navigate to={moduleHomePath(visibleModules[0]!)} replace />
   }
 
@@ -37,7 +64,7 @@ export function AssociationPortalPage({
     (p) => p.status !== 'completed' && p.status !== 'archived',
   ).length
 
-  if (isExternal || visibleModules.length === 0) {
+  if (isExternal || (visibleModules.length === 0 && pendingMine.length === 0 && !pendingLoading)) {
     return (
       <div className="bento-page bento-portal-page">
         <section className="detail-panel" role="alert" aria-labelledby="assoc-portal-restricted">
@@ -72,6 +99,58 @@ export function AssociationPortalPage({
               <strong>{formatNumber(projects.length)}</strong>
               <span>مشاريع مسجّلة</span>
             </span>
+          )}
+          <span className="bento-stat-pill">
+            <strong>{formatNumber(pendingMine.length)}</strong>
+            <span>بانتظار اعتمادي</span>
+          </span>
+        </div>
+      </section>
+
+      {/* Unified «بانتظار اعتمادي» Card across authorized modules */}
+      <section className="bento-section" aria-labelledby="portal-pending-approvals-title">
+        <div className="bento-section-head">
+          <h2 id="portal-pending-approvals-title">بانتظار اعتمادي</h2>
+          <Link className="bento-view-all-link" to="/approvals">
+            <span>قسم الاعتمادات</span>
+            <span aria-hidden="true">←</span>
+          </Link>
+        </div>
+
+        <div className="bento-card appr-portal-pending-card">
+          {pendingLoading ? (
+            <p className="muted-line">جارٍ التحقق من الطلبات المعلّقة لاعتمادك...</p>
+          ) : pendingMine.length === 0 ? (
+            <div className="appr-portal-empty">
+              <Icon name="check" />
+              <span>لا توجد طلبات معلّقة بانتظار توقيعك حاليًا.</span>
+            </div>
+          ) : (
+            <ul className="appr-portal-pending-list">
+              {pendingMine.slice(0, 5).map((item) => (
+                <li key={item.id} className="appr-portal-pending-row">
+                  <div className="appr-portal-pending-info">
+                    <div className="appr-portal-pending-badges">
+                      <span className="bento-status-pill bento-status-pill--live">
+                        {MODULE_SHORT_LABELS[item.moduleKey]}
+                      </span>
+                      <span className="appr-card-date">{formatSaudiDate(item.updatedAt)}</span>
+                    </div>
+                    <strong>{item.title}</strong>
+                    <span className="muted-line">
+                      بواسطة {item.createdByName} • التوقيعات {formatNumber(item.approvedSteps)} / {formatNumber(item.totalSteps)}
+                    </span>
+                  </div>
+                  <Link
+                    className="bento-open-pill"
+                    to={`/approvals/${encodeURIComponent(item.id)}`}
+                  >
+                    <span>اعتماد وتوقيع</span>
+                    <span aria-hidden="true">←</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
           )}
         </div>
       </section>
@@ -148,3 +227,4 @@ export function AssociationPortalPage({
     </div>
   )
 }
+

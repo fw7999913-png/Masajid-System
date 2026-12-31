@@ -1,5 +1,15 @@
 # سجل التغييرات
 
+## الزيارة الميدانية الفورية (Camera-First) — 1 يناير 2027
+
+- **إعادة بناء شاشة «المتابعة اليومية والزيارة الميدانية» بتجربة Zero-Scroll بيد واحدة (Green Soft Bento UI وبصفر إيموجي):**
+  - إنشاء مكونات معزولة ونظيفة في `src/features/field/components/` و`src/features/field/lib/`: [`InstantCameraView.tsx`](src/features/field/components/InstantCameraView.tsx)، [`VisitReviewView.tsx`](src/features/field/components/VisitReviewView.tsx)، [`AddTagBottomSheet.tsx`](src/features/field/components/AddTagBottomSheet.tsx)، [`QuickCloseBottomSheet.tsx`](src/features/field/components/QuickCloseBottomSheet.tsx)، [`FieldIcons.tsx`](src/features/field/components/FieldIcons.tsx)، [`useSpeechDictation.ts`](src/features/field/lib/useSpeechDictation.ts)، و[`visitDraftStore.ts`](src/features/field/lib/visitDraftStore.ts)، وتنسيقاتها في [`src/app/styles/instantVisit.css`](src/app/styles/instantVisit.css).
+  - **شاشة العدسة الفورية (`0.5x | 1x | 2x`):** فتح مباشر على الكاميرا الخلفية عبر `getUserMedia` مع بديل سلس للرفع المتعدد من الاستوديو/كاميرا الجهاز، ودعم التقريب الحقيقي عند توفره أو الرقمي النظيف على الـ canvas مع حفظ شارة العدسة على كل لقطة، وشريط أوسمة أفقي يبدأ بـ «لقطات سريعة» ووسم «داخلي» بأيقونة قفل هادئة وزر «+ وسم»، وشريط إبهام سفلي (مربع المراجعة بالعدّاد، زر الالتقاط الأخضر الكبير، الإملاء الصوتي `ar-SA`، والاستوديو)، وحفظ تلقائي صامت للمسودة والصور في `localStorage` و`IndexedDB`.
+  - **شاشة مراجعة الزيارة والفرز السريع:** بطاقة «فرز اللقطات السريعة» مع «تحديد الكل» والنقل بضغطة واحدة لأي قسم أو لـ «داخلي»، وبطاقات أقسام مجمّعة بمفتاح «يُجهّز لرافد» (مفعّل تلقائيًا للأقسام ومطفأ لـ «داخلي»)، والجمل الجاهزة المعتمدة والإملاء الصوتي ونسخ ملخص الزيارة/القسم مع استبعاد «داخلي» تلقائيًا.
+  - **بطاقة الإغلاق السريع (`Bottom Sheet`):** ملخص تلقائي للمشروع والمشرف والتاريخ/الوقت السعودي (مع «تعديل التاريخ» للزيارات بأثر رجعي)، و«١. سبب الزيارة» بأزرار اختيار سريعة (`متابعة دورية` افتراضيًا) متزامنة مع حقل كتابة حرة، و«٢. ملاحظة عامة للزيارة (اختياري)» بالإملاء الصوتي، مع الحظر الكامل لوضع الإخفاء للمقاول وحالة العمل وتواجد المقاول وعدد العمالة.
+  - **التوافق الكامل دون أي ترحيل إضافي:** توسيع [`shared/dailyVisit.ts`](shared/dailyVisit.ts) و[`src/features/field/domain/dailyVisitState.ts`](src/features/field/domain/dailyVisitState.ts) بحقول اختيارية (`visitReason`, `photoMeta`, `prepareForRafid`) داخل `MASAJID_DAILY_V2:` بتوافق عكسي 100% مع سجل الزيارات القائم وتصدير حزمة رافد، وإظهار شارة سبب الزيارة في سجل الزيارات وتجهيز رافد.
+  - **الاختبارات والتحقق:** تحديث [`src/shared/components/UiCleanupAndLabels.test.tsx`](src/shared/components/UiCleanupAndLabels.test.tsx) وإضافة اختبارات الوحدة في [`src/features/field/domain/dailyVisitState.test.ts`](src/features/field/domain/dailyVisitState.test.ts)، والتحقق عبر `typecheck` و`typecheck:server` و`lint` و`test` و`build` و`build:offline` واختبار Playwright حقيقي على مقاسي الجوال (`390×844`) والكمبيوتر (`1280×800`).
+
 ## إصلاح فشل ترحيل `022` على Railway (`must be owner of table approval_steps` — `42501`) — 31 ديسمبر 2026
 
 - **السبب الجذري وتوحيد ملكية الجداول والدوال (`server/data/migrate.ts`, `scripts/db/railway-bootstrap.mjs`, `scripts/db/migrate.mjs`):**

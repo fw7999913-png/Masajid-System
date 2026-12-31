@@ -212,6 +212,9 @@ describe('DailyFollowUpPage hidden file inputs & sticky-tag label management', (
       expect(input).toHaveAttribute('tabindex', '-1')
     }
 
+    // Navigate from Camera-First to Review view to open LabelManagerModal
+    await user.click(screen.getByRole('button', { name: /مراجعة وإنهاء/ }))
+
     // Open label manager and verify contractor_defects is protected and not in the editable list
     await user.click(screen.getByRole('button', { name: /إدارة التسميات/ }))
     const dialog = screen.getByRole('dialog')
@@ -229,14 +232,18 @@ describe('DailyFollowUpPage hidden file inputs & sticky-tag label management', (
     await user.click(within(dialog).getByRole('button', { name: '+ إضافة' }))
     await user.click(within(dialog).getByRole('button', { name: 'تم' }))
 
+    // Return to camera view and verify updated tags + quiet "داخلي" tab
+    await user.click(screen.getByRole('button', { name: /الكاميرا/ }))
     expect(screen.getByRole('tab', { name: /أعمال اللياسة والطرطشة/ })).toBeVisible()
     expect(screen.getByRole('tab', { name: /أعمال القبة/ })).toBeVisible()
-    expect(screen.getByRole('tab', { name: /عيوب المقاول \(داخلي\)/ })).toBeVisible()
+    expect(screen.getByRole('tab', { name: 'داخلي' })).toBeVisible()
 
     // Reset restores defaults
+    await user.click(screen.getByRole('button', { name: /مراجعة وإنهاء/ }))
     await user.click(screen.getByRole('button', { name: /إدارة التسميات/ }))
     await user.click(screen.getByRole('button', { name: /إعادة التسميات الافتراضية/ }))
     await user.click(screen.getByRole('button', { name: 'تم' }))
+    await user.click(screen.getByRole('button', { name: /الكاميرا/ }))
     expect(screen.getByRole('tab', { name: DEFAULT_DAILY_SECTION_LABELS[0]!.label })).toBeVisible()
   })
 })

@@ -4,8 +4,26 @@
 
 export const DAILY_VISIT_V2_PREFIX = 'MASAJID_DAILY_V2:'
 export const CONTRACTOR_DEFECTS_SECTION_ID = 'contractor_defects'
+export const QUICK_SHOTS_SECTION_ID = 'quick_shots'
 
 export type RafidUploadStatus = 'pending' | 'uploaded'
+export type CameraZoomLevel = '0.5x' | '1x' | '2x'
+
+export const DEFAULT_VISIT_REASON = 'متابعة دورية'
+
+export const VISIT_REASON_OPTIONS: readonly string[] = [
+  'متابعة دورية',
+  'استلام بند',
+  'فحص ملاحظات',
+  'صب خرسانة',
+  'اجتماع مع المقاول',
+] as const
+
+export interface DailyVisitPhotoMeta {
+  zoom?: CameraZoomLevel
+  capturedAt?: string
+  voiceNote?: string
+}
 
 export interface DailyVisitSectionRecord {
   id: string
@@ -13,6 +31,8 @@ export interface DailyVisitSectionRecord {
   note: string
   isInternal?: boolean
   isCustom?: boolean
+  /** When explicitly set to false, section is excluded from Rafid text & ZIP exports. */
+  prepareForRafid?: boolean
 }
 
 /**
@@ -32,6 +52,8 @@ export interface DailyVisitV2Payload {
   v: 2
   rafidStatus: RafidUploadStatus
   rafidUploadedAt?: string | null
+  /** Optional visit reason (chosen from presets or typed freely by supervisor). */
+  visitReason?: string
   internalFollowUpNote: string
   sections: DailyVisitSectionRecord[]
   /**
@@ -39,6 +61,8 @@ export interface DailyVisitV2Payload {
    * Index [0] is the origin section; indices [1..] are additional shared sections.
    */
   photoSections: Record<string, string[]>
+  /** Lightweight per-attachment metadata (zoom badge, capture time, optional voice note). */
+  photoMeta?: Record<string, DailyVisitPhotoMeta>
   contractorDefects: DailyVisitContractorDefects
 }
 

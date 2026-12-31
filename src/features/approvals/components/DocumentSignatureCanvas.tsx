@@ -1,5 +1,5 @@
 // Interactive PDF (via locally bundled pdfjs-dist worker — zero CDN) and Image viewer
-// with touch-friendly (touch-action: none) click/drag placement of signature boxes (x%, y%, page).
+// with direct Uint8Array rendering (no blob: fetch failures) and touch-action: none drag/tap box placement.
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import type { ApprovalStepStatus } from '../../../../shared/approvals'
@@ -19,30 +19,57 @@ export interface SignatureBoxOverlay {
   boxHPct: number
 }
 
+interface PdfPageLike {
+  getViewport: (opts: { scale: number }) => { width: number; height: number }
+  render: (opts: {
+    canvasContext: CanvasRenderingContext2D
+    viewport: { width: number; height: number }
+  }) => { promise: Promise<void>; cancel?: () => void }
+}
+
+interface PdfDocLike {
+  numPages: number
+  getPage: (pageNumber: number) => Promise<PdfPageLike>
+  destroy: () => Promise<void>
+}
+
 interface PdfJsLike {
   GlobalWorkerOptions: { workerSrc: string }
-  getDocument: (src: string | { data: Uint8Array }) => {
-    promise: Promise<{
-      numPages: number
-      getPage: (pageNumber: number) => Promise<{
-        getViewport: (opts: { scale: number }) => { width: number; height: number }
-        render: (opts: {
-          canvasContext: CanvasRenderingContext2D
-          viewport: { width: number; height: number }
-        }) => { promise: Promise<void>; cancel?: () => void }
-      }>
-      destroy: () => Promise<void>
-    }>
+  getDocument: (src: {
+    data: Uint8Array
+    useSystemFonts?: boolean
+    isEvalSupported?: boolean
+    disableWorkerRendering?: boolean
+  }) => {
+    promise: Promise<PdfDocLike>
+    destroy?: () => Promise<void>
   }
 }
 
 let pdfJsPromise: Promise<PdfJsLike> | null = null
+let cachedBlobWorkerUrl: string | null = null
+
+function resolveLocalWorkerSrc(): string {
+  if (pdfWorkerUrl.startsWith('data:')) {
+    if (!cachedBlobWorkerUrl && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
+      const commaIdx = pdfWorkerUrl.indexOf(',')
+      const meta = pdfWorkerUrl.slice(0, commaIdx)
+      const payload = pdfWorkerUrl.slice(commaIdx + 1)
+      const decoded = meta.includes(';base64') ? atob(payload) : decodeURIComponent(payload)
+      cachedBlobWorkerUrl = URL.createObjectURL(
+        new Blob([decoded], { type: 'application/javascript' }),
+      )
+    }
+    return cachedBlobWorkerUrl ?? pdfWorkerUrl
+  }
+  return pdfWorkerUrl
+}
 
 async function loadLocalPdfJs(): Promise<PdfJsLike> {
   if (!pdfJsPromise) {
     pdfJsPromise = import('pdfjs-dist').then((mod) => {
       const pdfjs = mod as unknown as PdfJsLike
-      pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
+      pdfjs.GlobalWorkerOptions.workerSrc = resolveLocalWorkerSrc()
       return pdfjs
     })
   }
@@ -50,22 +77,26 @@ async function loadLocalPdfJs(): Promise<PdfJsLike> {
 }
 
 export function DocumentSignatureCanvas({
-  sourceUrl,
+  sourceData = null,
+  sourceUrl = '',
   sourceMediaType,
   pageCount,
   currentPage,
   onPageChange,
+  onDetectedPageCount,
   boxes,
   editable = false,
   selectedBoxKey = null,
   onSelectBox,
   onMoveBox,
 }: {
-  sourceUrl: string
+  sourceData?: Uint8Array | null
+  sourceUrl?: string
   sourceMediaType: string
   pageCount: number
   currentPage: number
   onPageChange: (page: number) => void
+  onDetectedPageCount?: (pages: number) => void
   boxes: readonly SignatureBoxOverlay[]
   editable?: boolean
   selectedBoxKey?: string | null
@@ -74,6 +105,7 @@ export function DocumentSignatureCanvas({
 }) {
   const stageRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const [pdfDoc, setPdfDoc] = useState<PdfDocLike | null>(null)
   const [pdfLoading, setPdfLoading] = useState(false)
   const [pdfError, setPdfError] = useState('')
   const [detectedPages, setDetectedPages] = useState(pageCount)
@@ -88,36 +120,89 @@ export function DocumentSignatureCanvas({
   const isPdf = sourceMediaType === 'application/pdf'
   const effectivePages = Math.max(1, detectedPages, pageCount)
 
+  // Step 1: Load PDFDocument once per binary buffer or server URL (never fetch blob: URLs)
   useEffect(() => {
-    if (!isPdf || !sourceUrl) return
+    if (!isPdf || (!sourceData && !sourceUrl)) return
+    let cancelled = false
+    let loadedDoc: PdfDocLike | null = null
+    const abortController = new AbortController()
+
+    async function loadPdfDocument() {
+      setPdfLoading(true)
+      setPdfError('')
+      setPdfDoc(null)
+      try {
+        let bytes: Uint8Array
+        if (sourceData && sourceData.byteLength > 0) {
+          // Clone buffer so pdfjs worker transfer never detaches caller's Uint8Array
+          bytes = sourceData.slice()
+        } else {
+          const response = await fetch(sourceUrl, {
+            credentials: 'include',
+            cache: 'no-store',
+            signal: abortController.signal,
+          })
+          if (!response.ok) {
+            throw new Error(`تعذّر تحميل ملف PDF (${response.status}).`)
+          }
+          bytes = new Uint8Array(await response.arrayBuffer())
+        }
+        if (cancelled) return
+
+        const pdfjs = await loadLocalPdfJs()
+        if (cancelled) return
+
+        const loadingTask = pdfjs.getDocument({
+          data: bytes,
+          useSystemFonts: true,
+          isEvalSupported: false,
+          disableWorkerRendering: true,
+        })
+        const doc = await loadingTask.promise
+        if (cancelled) {
+          await doc.destroy().catch(() => {})
+          return
+        }
+        loadedDoc = doc
+        setDetectedPages(doc.numPages)
+        onDetectedPageCount?.(doc.numPages)
+        setPdfDoc(doc)
+      } catch (err) {
+        if (!cancelled && !abortController.signal.aborted) {
+          const msg = err instanceof Error ? err.message : 'تعذّر عرض ملف PDF.'
+          setPdfError(msg === 'Failed to fetch' ? 'تعذّر تحميل ملف PDF. تحقق من الاتصال وأعد المحاولة.' : msg)
+          setPdfLoading(false)
+        }
+      }
+    }
+
+    void loadPdfDocument()
+    return () => {
+      cancelled = true
+      abortController.abort()
+      if (loadedDoc) {
+        void loadedDoc.destroy().catch(() => {})
+      }
+    }
+  }, [isPdf, sourceData, sourceUrl, onDetectedPageCount])
+
+  // Step 2: Render the active page onto <canvas> instantaneously when page or loaded doc changes
+  useEffect(() => {
+    if (!isPdf || !pdfDoc) return
     let cancelled = false
     let renderCancel: (() => void) | undefined
-    let destroyDoc: (() => Promise<void>) | undefined
 
-    async function renderPdfPage() {
+    async function renderActivePage() {
       setPdfLoading(true)
       setPdfError('')
       try {
-        const pdfjs = await loadLocalPdfJs()
-        const response = await fetch(sourceUrl, { credentials: 'same-origin' })
-        if (!response.ok) throw new Error('تعذّر تحميل ملف PDF.')
-        const bytes = new Uint8Array(await response.arrayBuffer())
-        if (cancelled) return
-
-        const loadingTask = pdfjs.getDocument({ data: bytes })
-        const pdfDoc = await loadingTask.promise
-        destroyDoc = () => pdfDoc.destroy()
-        if (cancelled) {
-          await pdfDoc.destroy().catch(() => {})
-          return
-        }
-        setDetectedPages(pdfDoc.numPages)
-        const safePage = Math.max(1, Math.min(pdfDoc.numPages, currentPage))
-        const page = await pdfDoc.getPage(safePage)
+        const safePage = Math.max(1, Math.min(pdfDoc!.numPages, currentPage))
+        const page = await pdfDoc!.getPage(safePage)
         if (cancelled) return
 
         const baseViewport = page.getViewport({ scale: 1 })
-        const targetWidth = Math.min(820, Math.max(420, stageRef.current?.clientWidth || 720))
+        const stageWidth = stageRef.current?.clientWidth || 680
+        const targetWidth = Math.min(820, Math.max(320, stageWidth))
         const dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1)
         const scale = (targetWidth / Math.max(1, baseViewport.width)) * dpr
         const viewport = page.getViewport({ scale })
@@ -129,25 +214,28 @@ export function DocumentSignatureCanvas({
         const ctx = canvas.getContext('2d')
         if (!ctx) return
 
+        ctx.clearRect(0, 0, canvas.width, canvas.height)
         const renderTask = page.render({ canvasContext: ctx, viewport })
         renderCancel = () => renderTask.cancel?.()
         await renderTask.promise
       } catch (err) {
         if (!cancelled) {
-          setPdfError(err instanceof Error ? err.message : 'تعذّر عرض صفحة PDF.')
+          const name = err && typeof err === 'object' && 'name' in err ? String(err.name) : ''
+          if (name !== 'RenderingCancelledException') {
+            setPdfError(err instanceof Error ? err.message : 'تعذّر عرض صفحة PDF.')
+          }
         }
       } finally {
         if (!cancelled) setPdfLoading(false)
       }
     }
 
-    void renderPdfPage()
+    void renderActivePage()
     return () => {
       cancelled = true
       renderCancel?.()
-      void destroyDoc?.().catch(() => {})
     }
-  }, [isPdf, sourceUrl, currentPage])
+  }, [isPdf, pdfDoc, currentPage])
 
   function clampPct(val: number, maxVal: number): number {
     return Math.round(Math.max(0, Math.min(maxVal, val)) * 100) / 100
@@ -218,7 +306,7 @@ export function DocumentSignatureCanvas({
         <div className="appr-doc-pager" role="navigation" aria-label="التنقل بين صفحات الوثيقة">
           <button
             type="button"
-            className="button-secondary compact-btn"
+            className="appr-pager-btn"
             disabled={currentPage <= 1}
             onClick={() => onPageChange(Math.max(1, currentPage - 1))}
           >
@@ -230,7 +318,7 @@ export function DocumentSignatureCanvas({
           </span>
           <button
             type="button"
-            className="button-secondary compact-btn"
+            className="appr-pager-btn"
             disabled={currentPage >= effectivePages}
             onClick={() => onPageChange(Math.min(effectivePages, currentPage + 1))}
           >
@@ -255,7 +343,11 @@ export function DocumentSignatureCanvas({
         {isPdf ? (
           <>
             <canvas ref={canvasRef} className="appr-doc-media" />
-            {pdfLoading && <div className="appr-doc-overlay-msg">جارٍ عرض الصفحة...</div>}
+            {pdfLoading && !pdfError && (
+              <div className="appr-doc-overlay-msg" role="status">
+                جارٍ عرض الصفحة...
+              </div>
+            )}
             {pdfError && (
               <div className="appr-doc-overlay-msg appr-doc-overlay-msg--error" role="alert">
                 {pdfError}

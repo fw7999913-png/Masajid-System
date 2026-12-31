@@ -1,6 +1,6 @@
 // Approval Request Detail & Direct Signing page (Green Soft Bento PWA):
-// - Balanced top header: title on right, WhatsApp Reminder + Back button on left (WhatsApp auto-hides when locked)
-// - Balanced 2-column desktop layout with sticky PDF/Image preview and zero mobile overflow
+// - Clean single-row top header (Title right, WhatsApp Reminder + Back button left — zero overlap with AppShell header)
+// - Explicit safe routing (never navigate(-1)), null/undefined guards, and safe post-sign state updates
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import type { ApprovalRequestDetail, ApprovalStepStatus } from '../../../../shared/approvals'
@@ -53,8 +53,8 @@ export function ApprovalDetailPage({
   connected: boolean
 }) {
   const { approvalId } = useParams()
+  const [loadedId, setLoadedId] = useState<string | null>(null)
   const [detail, setDetail] = useState<ApprovalRequestDetail | null>(null)
-  const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [actionNotice, setActionNotice] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
@@ -68,58 +68,74 @@ export function ApprovalDetailPage({
   const [reasonText, setReasonText] = useState('')
   const [busy, setBusy] = useState(false)
 
+  const loading = Boolean(approvalId) && loadedId !== approvalId
+
   useEffect(() => {
     if (!approvalId) return
     const controller = new AbortController()
     getApprovalDetail(connected, approvalId, controller.signal)
       .then((res) => {
         if (!controller.signal.aborted) {
-          setDetail(res)
+          setDetail(res ?? null)
           setError('')
-          if (res.hasStampedFile && res.status === 'approved') {
-            setViewMode('stamped')
-          }
-          setLoading(false)
+          setCurrentPage(1)
+          setViewMode(res?.hasStampedFile && res?.status === 'approved' ? 'stamped' : 'source')
+          setLoadedId(approvalId)
         }
       })
       .catch((err) => {
         if (!controller.signal.aborted) {
+          setDetail(null)
           setError(errorMessage(err))
-          setLoading(false)
+          setLoadedId(approvalId)
         }
       })
     return () => controller.abort()
   }, [approvalId, connected])
 
   useEffect(() => {
-    document.title = detail ? `${detail.title} | قسم الاعتمادات` : 'تفاصيل الاعتماد | نظام مساجد'
-  }, [detail])
+    document.title = detail?.title ? `${detail.title} | قسم الاعتمادات` : 'تفاصيل الاعتماد | نظام مساجد'
+  }, [detail?.title])
 
   useEffect(() => {
     if (!connected || !detail?.canSignNow) return
+    let active = true
     api<{ signature: SavedSignatureRecord | null }>('me/signature')
-      .then((res) => setHasSavedSig(Boolean(res.signature)))
-      .catch(() => setHasSavedSig(false))
+      .then((res) => {
+        if (active) setHasSavedSig(Boolean(res?.signature))
+      })
+      .catch(() => {
+        if (active) setHasSavedSig(false)
+      })
+    return () => {
+      active = false
+    }
   }, [connected, detail?.canSignNow])
 
-  const canvasBoxes: SignatureBoxOverlay[] = useMemo(() => {
-    if (!detail) return []
-    return detail.steps.map((s) => ({
-      key: s.id,
-      stepOrder: s.stepOrder,
-      signerName: s.signerName,
-      signerRoleLabel: s.signerRoleLabel,
-      status: s.status,
-      coordPage: s.coordPage,
-      coordXPct: s.coordXPct,
-      coordYPct: s.coordYPct,
-      boxWPct: s.boxWPct,
-      boxHPct: s.boxHPct,
-    }))
-  }, [detail])
+  const safeSteps = useMemo(
+    () => (Array.isArray(detail?.steps) ? detail.steps : []),
+    [detail],
+  )
+
+  const canvasBoxes: SignatureBoxOverlay[] = useMemo(
+    () =>
+      safeSteps.map((s) => ({
+        key: s.id,
+        stepOrder: s.stepOrder ?? 1,
+        signerName: s.signerName ?? 'موقّع',
+        signerRoleLabel: s.signerRoleLabel ?? '',
+        status: s.status,
+        coordPage: s.coordPage ?? 1,
+        coordXPct: s.coordXPct ?? 15,
+        coordYPct: s.coordYPct ?? 75,
+        boxWPct: s.boxWPct ?? 25,
+        boxHPct: s.boxHPct ?? 12,
+      })),
+    [safeSteps],
+  )
 
   async function handleSignWithSaved() {
-    if (!detail) return
+    if (!detail?.id) return
     setBusy(true)
     setError('')
     try {
@@ -127,15 +143,20 @@ export function ApprovalDetailPage({
         useSavedSignature: true,
         note: signNote.trim() || undefined,
       })
-      setDetail(updated)
       setSignModalOpen(false)
       setSignNote('')
-      setActionNotice(
-        updated.status === 'approved'
-          ? 'تم اعتماد الوثيقة نهائيًا وقفلها بباركود التحقق QR.'
-          : 'تم تسجيل توقيعك وانتقال الطلب تلقائيًا إلى الموقّع التالي.',
-      )
-      if (updated.hasStampedFile) setViewMode('stamped')
+      if (updated && updated.id) {
+        setDetail(updated)
+        setActionNotice(
+          updated.status === 'approved'
+            ? 'تم اعتماد الوثيقة نهائيًا وقفلها بباركود التحقق QR.'
+            : 'تم تسجيل توقيعك وانتقال الطلب تلقائيًا إلى الموقّع التالي.',
+        )
+        if (updated.hasStampedFile) {
+          setCurrentPage(1)
+          setViewMode('stamped')
+        }
+      }
     } catch (err) {
       setError(errorMessage(err))
     } finally {
@@ -144,7 +165,7 @@ export function ApprovalDetailPage({
   }
 
   async function handleSignWithLive(payload: { blob: Blob }) {
-    if (!detail) return
+    if (!detail?.id) return
     setBusy(true)
     setError('')
     try {
@@ -155,16 +176,21 @@ export function ApprovalDetailPage({
         liveSignatureMediaType: 'image/png',
         note: signNote.trim() || undefined,
       })
-      setDetail(updated)
       setLivePadOpen(false)
       setSignModalOpen(false)
       setSignNote('')
-      setActionNotice(
-        updated.status === 'approved'
-          ? 'تم اعتماد الوثيقة نهائيًا وقفلها بباركود التحقق QR.'
-          : 'تم تسجيل توقيعك الحي وانتقال الطلب تلقائيًا إلى الموقّع التالي.',
-      )
-      if (updated.hasStampedFile) setViewMode('stamped')
+      if (updated && updated.id) {
+        setDetail(updated)
+        setActionNotice(
+          updated.status === 'approved'
+            ? 'تم اعتماد الوثيقة نهائيًا وقفلها بباركود التحقق QR.'
+            : 'تم تسجيل توقيعك الحي وانتقال الطلب تلقائيًا إلى الموقّع التالي.',
+        )
+        if (updated.hasStampedFile) {
+          setCurrentPage(1)
+          setViewMode('stamped')
+        }
+      }
     } catch (err) {
       setError(errorMessage(err))
     } finally {
@@ -173,7 +199,7 @@ export function ApprovalDetailPage({
   }
 
   async function handleConfirmReason() {
-    if (!detail || !reasonModal || !reasonText.trim()) return
+    if (!detail?.id || !reasonModal || !reasonText.trim()) return
     setBusy(true)
     setError('')
     try {
@@ -181,15 +207,18 @@ export function ApprovalDetailPage({
         reasonModal === 'return'
           ? await returnApprovalStep(connected, detail.id, reasonText.trim())
           : await rejectApprovalStep(detail.id, reasonText.trim())
-      setDetail(updated)
       setReasonModal(null)
       setReasonText('')
-      setViewMode('source')
-      setActionNotice(
-        reasonModal === 'return'
-          ? 'تمت إعادة الطلب للتعديل وإبطال التوقيعات السابقة تلقائيًا.'
-          : 'تم تسجيل رفض الطلب وإغلاق مسار التوقيع.',
-      )
+      if (updated && updated.id) {
+        setDetail(updated)
+        setCurrentPage(1)
+        setViewMode('source')
+        setActionNotice(
+          reasonModal === 'return'
+            ? 'تمت إعادة الطلب للتعديل وإبطال التوقيعات السابقة تلقائيًا.'
+            : 'تم تسجيل رفض الطلب وإغلاق مسار التوقيع.',
+        )
+      }
     } catch (err) {
       setError(errorMessage(err))
     } finally {
@@ -219,10 +248,14 @@ export function ApprovalDetailPage({
     )
   }
 
+  const safeModuleKey = detail.moduleKey ?? 'projects'
+  const moduleLabel = MODULE_SHORT_LABELS[safeModuleKey] ?? 'المشاريع'
+  const backToListPath = `/approvals?module=${safeModuleKey}`
+
   const showWhatsAppReminder =
     detail.status === 'pending' && !detail.lockedAt && Boolean(detail.currentSignerName)
   const whatsAppUrl = showWhatsAppReminder
-    ? buildApprovalWhatsAppUrl(detail.title, detail.currentSignerName!, detail.id)
+    ? buildApprovalWhatsAppUrl(detail.title ?? '', detail.currentSignerName!, detail.id)
     : ''
 
   const effectiveSourceUrl = connected
@@ -234,24 +267,13 @@ export function ApprovalDetailPage({
   const effectiveMediaType =
     connected && viewMode === 'stamped' && detail.hasStampedFile
       ? 'application/pdf'
-      : detail.sourceMediaType
+      : (detail.sourceMediaType ?? 'application/pdf')
 
   return (
     <div className="bento-page appr-page appr-page--wide">
-      {/* Balanced Single-Line Header: Title on Right, WhatsApp Reminder + Back Pill on Left */}
+      {/* Clean Single-Row Top Header: Title Right, WhatsApp Reminder + Explicit Back Pill Left */}
       <header className="appr-page-header">
-        <div className="appr-page-title-block">
-          <div className="appr-detail-badges">
-            <span className="appr-status-badge appr-status-badge--mine">
-              {MODULE_SHORT_LABELS[detail.moduleKey]}
-            </span>
-            {detail.projectName && <span className="appr-meta-chip">{detail.projectName}</span>}
-            {detail.cycleNumber > 1 && (
-              <span className="appr-meta-chip">الدورة رقم {formatNumber(detail.cycleNumber)}</span>
-            )}
-          </div>
-          <h1 className="appr-page-title">{detail.title}</h1>
-        </div>
+        <h1 className="appr-page-title">{detail.title || 'تفاصيل الاعتماد'}</h1>
 
         <div className="appr-page-header-actions">
           {showWhatsAppReminder && (
@@ -265,7 +287,7 @@ export function ApprovalDetailPage({
               <span>تذكير عبر واتساب</span>
             </a>
           )}
-          <Link className="appr-back-pill" to="/approvals">
+          <Link className="appr-back-pill" to={backToListPath}>
             <Icon name="chevronRight" />
             <span>رجوع</span>
           </Link>
@@ -295,14 +317,23 @@ export function ApprovalDetailPage({
         </div>
       )}
 
-      {/* Balanced 2-Column Desktop Layout matching ApprovalEditorPage */}
+      {/* Balanced 2-Column Desktop Layout */}
       <div className="appr-editor-layout">
         {/* Sidebar Column: Summary, Active Signer 3-Action Bar & Sequential Stepper */}
         <div className="appr-editor-sidebar">
           <section className="bento-card appr-form-card">
+            <div className="appr-detail-badges">
+              <span className="appr-status-badge appr-status-badge--mine">{moduleLabel}</span>
+              {detail.projectName && <span className="appr-meta-chip">{detail.projectName}</span>}
+              {(detail.cycleNumber ?? 1) > 1 && (
+                <span className="appr-meta-chip">الدورة رقم {formatNumber(detail.cycleNumber)}</span>
+              )}
+            </div>
+
             {detail.description && <p className="appr-detail-desc">{detail.description}</p>}
             <p className="appr-detail-meta">
-              أُنشئ بواسطة <strong>{detail.createdByName}</strong> • {formatSaudiDateTime(detail.createdAt)}
+              أُنشئ بواسطة <strong>{detail.createdByName || 'موظف الجمعية'}</strong>
+              {detail.createdAt ? ` • ${formatSaudiDateTime(detail.createdAt)}` : ''}
             </p>
 
             {detail.lockedAt && detail.verificationCode && (
@@ -387,10 +418,12 @@ export function ApprovalDetailPage({
           {/* Sequential Signers Stepper */}
           <section className="bento-card appr-stepper-card" aria-label="مسار التوقيعات التسلسلي">
             <div className="appr-section-subhead">
-              <h2>مسار التوقيعات ({formatNumber(detail.approvedSteps)} / {formatNumber(detail.totalSteps)})</h2>
+              <h2>
+                مسار التوقيعات ({formatNumber(detail.approvedSteps ?? 0)} / {formatNumber(detail.totalSteps ?? safeSteps.length)})
+              </h2>
             </div>
             <ol className="appr-stepper-list">
-              {detail.steps.map((step) => (
+              {safeSteps.map((step) => (
                 <li key={step.id} className={`appr-step-item appr-step-item--${step.status}`}>
                   <span className="appr-step-num">
                     {step.status === 'approved' ? <Icon name="check" /> : formatNumber(step.stepOrder)}
@@ -399,7 +432,7 @@ export function ApprovalDetailPage({
                     <div className="appr-step-top">
                       <strong>{step.signerName}</strong>
                       <span className={`appr-step-badge appr-step-badge--${step.status}`}>
-                        {STEP_STATUS_LABELS[step.status]}
+                        {STEP_STATUS_LABELS[step.status] ?? step.status}
                       </span>
                     </div>
                     {step.signerRoleLabel && <span className="appr-step-role">{step.signerRoleLabel}</span>}
@@ -414,7 +447,7 @@ export function ApprovalDetailPage({
           </section>
         </div>
 
-        {/* Sticky Main Column: Document Viewer */}
+        {/* Sticky Main Column: HiDPI Document Viewer */}
         <section className="bento-card appr-canvas-card appr-canvas-card--sticky">
           <div className="appr-section-subhead">
             <h2>معاينة الوثيقة</h2>
@@ -449,8 +482,8 @@ export function ApprovalDetailPage({
             sourceMediaType={effectiveMediaType}
             pageCount={
               viewMode === 'stamped' && detail.appendSignaturePage
-                ? detail.pageCount + 1
-                : detail.pageCount
+                ? (detail.pageCount ?? 1) + 1
+                : (detail.pageCount ?? 1)
             }
             currentPage={currentPage}
             onPageChange={setCurrentPage}

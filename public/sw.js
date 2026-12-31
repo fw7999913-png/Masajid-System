@@ -21,6 +21,7 @@ function isAllowedStaticAsset(url) {
   if (PRECACHE_URLS.includes(url.pathname)) return true
   if (url.pathname.startsWith('/icons/')) return true
   if (url.pathname.startsWith('/assets/')) return true
+  if (url.pathname.startsWith('/pdfjs/')) return true
   return false
 }
 

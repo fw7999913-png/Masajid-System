@@ -1,5 +1,5 @@
-// Interactive PDF (via locally bundled pdfjs-dist worker — zero CDN) and Image viewer
-// with direct Uint8Array rendering (no blob: fetch failures) and touch-action: none drag/tap box placement.
+// Interactive HiDPI PDF (locally bundled pdfjs-dist worker + local cmaps & standard_fonts — zero CDN)
+// and Image viewer with crash-proof renderTask/destroy sequencing and touch-action: none box placement.
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import type { ApprovalStepStatus } from '../../../../shared/approvals'
@@ -19,18 +19,31 @@ export interface SignatureBoxOverlay {
   boxHPct: number
 }
 
+interface PdfRenderTaskLike {
+  promise: Promise<void>
+  cancel?: () => void
+}
+
 interface PdfPageLike {
   getViewport: (opts: { scale: number }) => { width: number; height: number }
   render: (opts: {
     canvasContext: CanvasRenderingContext2D
     viewport: { width: number; height: number }
-  }) => { promise: Promise<void>; cancel?: () => void }
+    transform?: number[]
+  }) => PdfRenderTaskLike
+}
+
+interface PdfLoadingTaskLike {
+  promise: Promise<PdfDocLike>
+  destroy?: () => Promise<void>
 }
 
 interface PdfDocLike {
   numPages: number
   getPage: (pageNumber: number) => Promise<PdfPageLike>
-  destroy: () => Promise<void>
+  cleanup?: (keepLoadedFonts?: boolean) => Promise<unknown>
+  destroy?: () => Promise<void>
+  loadingTask?: PdfLoadingTaskLike
 }
 
 interface PdfJsLike {
@@ -38,11 +51,32 @@ interface PdfJsLike {
   getDocument: (src: {
     data: Uint8Array
     useSystemFonts?: boolean
+    disableFontFace?: boolean
     isEvalSupported?: boolean
     disableWorkerRendering?: boolean
-  }) => {
-    promise: Promise<PdfDocLike>
-    destroy?: () => Promise<void>
+    cMapUrl?: string
+    cMapPacked?: boolean
+    standardFontDataUrl?: string
+  }) => PdfLoadingTaskLike
+}
+
+async function safeDestroyPdf(
+  loadingTask: PdfLoadingTaskLike | null,
+  doc: PdfDocLike | null,
+): Promise<void> {
+  try {
+    if (doc && typeof doc.cleanup === 'function') {
+      await Promise.resolve(doc.cleanup(false)).catch(() => {})
+    }
+    if (doc && typeof doc.destroy === 'function') {
+      await Promise.resolve(doc.destroy()).catch(() => {})
+    } else if (doc?.loadingTask && typeof doc.loadingTask.destroy === 'function') {
+      await Promise.resolve(doc.loadingTask.destroy()).catch(() => {})
+    } else if (loadingTask && typeof loadingTask.destroy === 'function') {
+      await Promise.resolve(loadingTask.destroy()).catch(() => {})
+    }
+  } catch {
+    // Never propagate teardown errors during route transitions or unmount
   }
 }
 
@@ -65,6 +99,11 @@ function resolveLocalWorkerSrc(): string {
   return pdfWorkerUrl
 }
 
+function isHttpOrigin(): boolean {
+  if (typeof window === 'undefined') return false
+  return window.location.protocol === 'http:' || window.location.protocol === 'https:'
+}
+
 async function loadLocalPdfJs(): Promise<PdfJsLike> {
   if (!pdfJsPromise) {
     pdfJsPromise = import('pdfjs-dist').then((mod) => {
@@ -74,6 +113,19 @@ async function loadLocalPdfJs(): Promise<PdfJsLike> {
     })
   }
   return pdfJsPromise
+}
+
+function isCancelledError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false
+  const name = 'name' in err ? String(err.name) : ''
+  const msg = 'message' in err ? String(err.message) : ''
+  return (
+    name === 'RenderingCancelledException' ||
+    name === 'AbortError' ||
+    msg.includes('Rendering cancelled') ||
+    msg.includes('Worker was destroyed') ||
+    msg.includes('Transport destroyed')
+  )
 }
 
 export function DocumentSignatureCanvas({
@@ -105,6 +157,11 @@ export function DocumentSignatureCanvas({
 }) {
   const stageRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const mountedRef = useRef(true)
+  const activeRenderTaskRef = useRef<PdfRenderTaskLike | null>(null)
+  const activeRenderPromiseRef = useRef<Promise<void> | null>(null)
+  const onDetectedPageCountRef = useRef(onDetectedPageCount)
+
   const [pdfDoc, setPdfDoc] = useState<PdfDocLike | null>(null)
   const [pdfLoading, setPdfLoading] = useState(false)
   const [pdfError, setPdfError] = useState('')
@@ -120,14 +177,45 @@ export function DocumentSignatureCanvas({
   const isPdf = sourceMediaType === 'application/pdf'
   const effectivePages = Math.max(1, detectedPages, pageCount)
 
-  // Step 1: Load PDFDocument once per binary buffer or server URL (never fetch blob: URLs)
+  useEffect(() => {
+    onDetectedPageCountRef.current = onDetectedPageCount
+  }, [onDetectedPageCount])
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  async function cancelActiveRender(): Promise<void> {
+    const task = activeRenderTaskRef.current
+    const promise = activeRenderPromiseRef.current
+    activeRenderTaskRef.current = null
+    activeRenderPromiseRef.current = null
+    if (task) {
+      try {
+        task.cancel?.()
+      } catch {
+        // ignore cancel races
+      }
+    }
+    if (promise) {
+      await promise.catch(() => {})
+    }
+  }
+
+  // Step 1: Load PDFDocument once per binary buffer or server URL with embedded fonts + local cmaps/standard_fonts
   useEffect(() => {
     if (!isPdf || (!sourceData && !sourceUrl)) return
     let cancelled = false
     let loadedDoc: PdfDocLike | null = null
+    let activeLoadingTask: PdfLoadingTaskLike | null = null
     const abortController = new AbortController()
 
     async function loadPdfDocument() {
+      await cancelActiveRender()
+      if (cancelled || !mountedRef.current) return
       setPdfLoading(true)
       setPdfError('')
       setPdfDoc(null)
@@ -147,30 +235,42 @@ export function DocumentSignatureCanvas({
           }
           bytes = new Uint8Array(await response.arrayBuffer())
         }
-        if (cancelled) return
+        if (cancelled || !mountedRef.current) return
 
         const pdfjs = await loadLocalPdfJs()
-        if (cancelled) return
+        if (cancelled || !mountedRef.current) return
 
+        const useLocalHttpAssets = isHttpOrigin()
         const loadingTask = pdfjs.getDocument({
           data: bytes,
-          useSystemFonts: true,
+          useSystemFonts: false,
+          disableFontFace: false,
           isEvalSupported: false,
           disableWorkerRendering: true,
+          ...(useLocalHttpAssets
+            ? {
+                cMapUrl: '/pdfjs/cmaps/',
+                cMapPacked: true,
+                standardFontDataUrl: '/pdfjs/standard_fonts/',
+              }
+            : {}),
         })
+        activeLoadingTask = loadingTask
         const doc = await loadingTask.promise
-        if (cancelled) {
-          await doc.destroy().catch(() => {})
+        if (cancelled || !mountedRef.current) {
+          await safeDestroyPdf(loadingTask, doc)
           return
         }
         loadedDoc = doc
         setDetectedPages(doc.numPages)
-        onDetectedPageCount?.(doc.numPages)
+        onDetectedPageCountRef.current?.(doc.numPages)
         setPdfDoc(doc)
       } catch (err) {
-        if (!cancelled && !abortController.signal.aborted) {
+        if (!cancelled && mountedRef.current && !isCancelledError(err)) {
           const msg = err instanceof Error ? err.message : 'تعذّر عرض ملف PDF.'
-          setPdfError(msg === 'Failed to fetch' ? 'تعذّر تحميل ملف PDF. تحقق من الاتصال وأعد المحاولة.' : msg)
+          setPdfError(
+            msg === 'Failed to fetch' ? 'تعذّر تحميل ملف PDF. تحقق من الاتصال وأعد المحاولة.' : msg,
+          )
           setPdfLoading(false)
         }
       }
@@ -180,60 +280,87 @@ export function DocumentSignatureCanvas({
     return () => {
       cancelled = true
       abortController.abort()
-      if (loadedDoc) {
-        void loadedDoc.destroy().catch(() => {})
-      }
+      const docToClose = loadedDoc
+      const taskToClose = activeLoadingTask
+      loadedDoc = null
+      activeLoadingTask = null
+      // Always wait for any active canvas render task to cancel/settle BEFORE tearing down pdfjs
+      void cancelActiveRender().finally(() => {
+        if (docToClose || taskToClose) {
+          void safeDestroyPdf(taskToClose, docToClose)
+        }
+      })
     }
-  }, [isPdf, sourceData, sourceUrl, onDetectedPageCount])
+  }, [isPdf, sourceData, sourceUrl])
 
-  // Step 2: Render the active page onto <canvas> instantaneously when page or loaded doc changes
+  // Step 2: Render the active page at HiDPI (2x–3x) with serialized renderTask lifecycle
   useEffect(() => {
     if (!isPdf || !pdfDoc) return
     let cancelled = false
-    let renderCancel: (() => void) | undefined
 
     async function renderActivePage() {
+      await cancelActiveRender()
+      if (cancelled || !mountedRef.current) return
       setPdfLoading(true)
       setPdfError('')
       try {
         const safePage = Math.max(1, Math.min(pdfDoc!.numPages, currentPage))
         const page = await pdfDoc!.getPage(safePage)
-        if (cancelled) return
+        if (cancelled || !mountedRef.current) return
 
         const baseViewport = page.getViewport({ scale: 1 })
-        const stageWidth = stageRef.current?.clientWidth || 680
-        const targetWidth = Math.min(820, Math.max(320, stageWidth))
-        const dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1)
-        const scale = (targetWidth / Math.max(1, baseViewport.width)) * dpr
-        const viewport = page.getViewport({ scale })
+        const stageWidth = stageRef.current?.clientWidth || 720
+        const cssWidth = Math.min(1200, Math.max(320, stageWidth))
+        const cssScale = cssWidth / Math.max(1, baseViewport.width)
+        const cssViewport = page.getViewport({ scale: cssScale })
+        const dpr = Math.min(
+          Math.max(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 2, 2),
+          3,
+        )
 
         const canvas = canvasRef.current
-        if (!canvas) return
-        canvas.width = Math.floor(viewport.width)
-        canvas.height = Math.floor(viewport.height)
+        if (!canvas || cancelled || !mountedRef.current) return
+        canvas.width = Math.floor(cssViewport.width * dpr)
+        canvas.height = Math.floor(cssViewport.height * dpr)
+        canvas.style.width = '100%'
+        canvas.style.height = 'auto'
+
         const ctx = canvas.getContext('2d')
         if (!ctx) return
 
+        ctx.setTransform(1, 0, 0, 1, 0, 0)
+        ctx.direction = 'ltr'
+        ctx.textAlign = 'left'
         ctx.clearRect(0, 0, canvas.width, canvas.height)
-        const renderTask = page.render({ canvasContext: ctx, viewport })
-        renderCancel = () => renderTask.cancel?.()
+
+        const renderTask = page.render({
+          canvasContext: ctx,
+          viewport: cssViewport,
+          transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
+        })
+        activeRenderTaskRef.current = renderTask
+        activeRenderPromiseRef.current = renderTask.promise
+
         await renderTask.promise
+        if (activeRenderTaskRef.current === renderTask) {
+          activeRenderTaskRef.current = null
+          activeRenderPromiseRef.current = null
+        }
       } catch (err) {
-        if (!cancelled) {
-          const name = err && typeof err === 'object' && 'name' in err ? String(err.name) : ''
-          if (name !== 'RenderingCancelledException') {
-            setPdfError(err instanceof Error ? err.message : 'تعذّر عرض صفحة PDF.')
-          }
+        if (!cancelled && mountedRef.current && !isCancelledError(err)) {
+          setPdfError(err instanceof Error ? err.message : 'تعذّر عرض صفحة PDF.')
         }
       } finally {
-        if (!cancelled) setPdfLoading(false)
+        if (!cancelled && mountedRef.current) {
+          setPdfLoading(false)
+        }
       }
     }
 
     void renderActivePage()
     return () => {
       cancelled = true
-      renderCancel?.()
+      void cancelActiveRender()
     }
   }, [isPdf, pdfDoc, currentPage])
 
@@ -342,7 +469,7 @@ export function DocumentSignatureCanvas({
       >
         {isPdf ? (
           <>
-            <canvas ref={canvasRef} className="appr-doc-media" />
+            <canvas ref={canvasRef} dir="ltr" className="appr-doc-media" />
             {pdfLoading && !pdfError && (
               <div className="appr-doc-overlay-msg" role="status">
                 جارٍ عرض الصفحة...

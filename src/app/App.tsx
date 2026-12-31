@@ -1,4 +1,4 @@
-import { Link, Route, Routes, useParams } from 'react-router'
+import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router'
 import type { ProjectRepository } from '../features/projects/domain/projectRepository'
 import { demoProjectRepository } from '../features/projects/data/demoProjectRepository'
 import { demoSupervisor } from '../features/projects/data/demoProjects'
@@ -17,6 +17,7 @@ import { AppShell } from './AppShell'
 import { AssociationPortalPage } from './AssociationPortalPage'
 import { ModuleComingSoonPage } from './ModuleComingSoonPage'
 import { ProfilePage } from './ProfilePage'
+import { ErrorBoundary } from '../shared/components/ErrorBoundary'
 import { NotFoundPage } from '../shared/components/NotFoundPage'
 
 function PreviewDetail({
@@ -89,8 +90,10 @@ export function App({
   repository?: ProjectRepository
   previewDashboard?: boolean
 }) {
+  const { pathname } = useLocation()
   return (
     <AppShell>
+      <ErrorBoundary resetKey={pathname} homePath="/">
       <Routes>
         <Route path="/" element={<ProjectsPage projects={repository.list()} supervisor={demoSupervisor} />} />
         <Route path="/projects" element={<ProjectsPage projects={repository.list()} supervisor={demoSupervisor} initialFocus="directory" />} />
@@ -101,6 +104,7 @@ export function App({
         <Route path="/approvals/new" element={<ApprovalEditorPage user={demoSupervisor} connected={false} />} />
         <Route path="/approvals/:approvalId" element={<ApprovalDetailPage user={demoSupervisor} connected={false} />} />
         <Route path="/approvals/:approvalId/edit" element={<ApprovalEditorPage user={demoSupervisor} connected={false} />} />
+        <Route path="/approvals/*" element={<Navigate to="/approvals" replace />} />
         <Route
           path="/inv"
           element={
@@ -180,6 +184,7 @@ export function App({
         />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
+      </ErrorBoundary>
     </AppShell>
   )
 }

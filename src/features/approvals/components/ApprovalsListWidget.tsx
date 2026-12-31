@@ -301,7 +301,7 @@ export function ApprovalsListWidget({
             const fileKindLabel = item.sourceMediaType === 'application/pdf' ? 'ورقة PDF أصلية' : 'صورة أصلية'
             const canRemind = item.status === 'pending' && !item.lockedAt && Boolean(item.currentSignerName)
             return (
-              <article key={item.id} className="bento-card appr-card">
+              <article key={item.id} className={`bento-card appr-card${item.isMyTurn ? ' appr-card--mine' : ''}`}>
                 <div className="appr-card-top">
                   <div className="appr-card-titles">
                     <h3 className="appr-card-title">{item.title}</h3>

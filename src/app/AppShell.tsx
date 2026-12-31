@@ -347,8 +347,8 @@ export function AppShell({
 
   useEffect(() => {
     if (previousPath.current !== pathname) {
-      mainRef.current?.focus()
-      window.scrollTo(0, 0)
+      mainRef.current?.focus({ preventScroll: true })
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
       previousPath.current = pathname
     }
   }, [pathname])
@@ -360,6 +360,8 @@ export function AppShell({
       || pathname === '/projects'
       || pathname === '/portal'
       || pathname === '/profile'
+      || pathname.startsWith('/approvals')
+      || pathname === '/projects/approvals'
       || (/^\/projects\/[^/]+$/.test(pathname) && pathname !== '/projects/new')
     return (
       <div className="portal-shell-root">

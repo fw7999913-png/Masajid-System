@@ -66,6 +66,7 @@ function accessProfileFromUser(u: AdminUserRecord): AdminUserAccessInput {
       management: u.moduleAccess?.management ?? 'hidden',
     },
     defaultLandingModule: u.defaultLandingModule ?? 'projects',
+    canApplyOfficialStamp: Boolean(u.canApplyOfficialStamp),
   }
 }
 
@@ -73,6 +74,7 @@ function accessProfilesEqual(a: AdminUserAccessInput, b: AdminUserAccessInput): 
   return (
     a.accountType === b.accountType &&
     a.isSystemAdmin === b.isSystemAdmin &&
+    a.canApplyOfficialStamp === b.canApplyOfficialStamp &&
     a.moduleAccess.projects === b.moduleAccess.projects &&
     a.moduleAccess.inventory === b.moduleAccess.inventory &&
     a.moduleAccess.management === b.moduleAccess.management &&
@@ -98,6 +100,7 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
   const [newName, setNewName] = useState('')
   const [newAccountType, setNewAccountType] = useState<AccountType>('internal')
   const [newIsSystemAdmin, setNewIsSystemAdmin] = useState(false)
+  const [newCanApplyOfficialStamp, setNewCanApplyOfficialStamp] = useState(false)
   const [newProjectsLevel, setNewProjectsLevel] = useState<ModuleAccessLevel>('supervisor')
   const [newInventoryLevel, setNewInventoryLevel] = useState<ModuleAccessLevel>('hidden')
   const [newManagementLevel, setNewManagementLevel] = useState<ModuleAccessLevel>('hidden')
@@ -198,6 +201,7 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
         password: newPassword,
         accountType: newAccountType,
         isSystemAdmin: isExternal ? false : newIsSystemAdmin,
+        canApplyOfficialStamp: isExternal ? false : newCanApplyOfficialStamp,
         moduleAccess: isExternal
           ? { projects: 'hidden', inventory: 'hidden', management: 'hidden' }
           : {
@@ -211,6 +215,7 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
       setNewName('')
       setNewAccountType('internal')
       setNewIsSystemAdmin(false)
+      setNewCanApplyOfficialStamp(false)
       setNewProjectsLevel('supervisor')
       setNewInventoryLevel('hidden')
       setNewManagementLevel('hidden')
@@ -245,6 +250,7 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
       await api(`admin/users/${encodeURIComponent(u.id)}/access`, 'PATCH', {
         accountType: draft.accountType,
         isSystemAdmin: isExternal ? false : draft.isSystemAdmin,
+        canApplyOfficialStamp: isExternal ? false : draft.canApplyOfficialStamp,
         moduleAccess: isExternal
           ? { projects: 'hidden', inventory: 'hidden', management: 'hidden' }
           : draft.moduleAccess,
@@ -438,6 +444,7 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
                             </span>
                             <span className="role-chip">{ACCOUNT_TYPE_LABELS[savedProfile.accountType]}</span>
                             {savedProfile.isSystemAdmin && <span className="role-chip">مدير النظام</span>}
+                            {savedProfile.canApplyOfficialStamp && <span className="role-chip">المدير التنفيذي (ختم الجمعية)</span>}
                             {savedProfile.accountType === 'internal' && (
                               <>
                                 <span className="role-chip">المشاريع: {MODULE_LEVEL_LABELS[savedProfile.moduleAccess.projects]}</span>
@@ -491,6 +498,7 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
                                   : {
                                       accountType: nextType,
                                       isSystemAdmin: false,
+                                      canApplyOfficialStamp: false,
                                       moduleAccess: { projects: 'hidden', inventory: 'hidden', management: 'hidden' },
                                       defaultLandingModule: 'portal',
                                     },
@@ -598,6 +606,21 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
                           <span>مدير النظام</span>
                         </label>
 
+                        <label style={{ display: 'flex', alignItems: 'center', gap: '8px', minHeight: '44px', fontSize: '0.9rem' }}>
+                          <input
+                            type="checkbox"
+                            checked={!isExternal && draft.canApplyOfficialStamp}
+                            disabled={userBusy || isExternal}
+                            onChange={(e) =>
+                              updateUserDraft(u.id, (prev) => ({
+                                ...prev,
+                                canApplyOfficialStamp: e.target.checked,
+                              }))
+                            }
+                          />
+                          <span>المدير التنفيذي (ختم الجمعية)</span>
+                        </label>
+
                         <div>
                           <button
                             type="button"
@@ -658,6 +681,7 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
                         setNewAccountType(next)
                         if (next !== 'internal') {
                           setNewIsSystemAdmin(false)
+                          setNewCanApplyOfficialStamp(false)
                           setNewProjectsLevel('hidden')
                           setNewInventoryLevel('hidden')
                           setNewManagementLevel('hidden')
@@ -734,6 +758,14 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
                           onChange={(e) => setNewIsSystemAdmin(e.target.checked)}
                         />
                         <span>منح صلاحية «مدير النظام» (إدارة الحسابات وسجل التدقيق)</span>
+                      </label>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '8px', minHeight: '44px' }}>
+                        <input
+                          type="checkbox"
+                          checked={newCanApplyOfficialStamp}
+                          onChange={(e) => setNewCanApplyOfficialStamp(e.target.checked)}
+                        />
+                        <span>المدير التنفيذي — صلاحية إرفاق «ختم الجمعية الرسمي» في الاعتمادات</span>
                       </label>
                     </>
                   )}

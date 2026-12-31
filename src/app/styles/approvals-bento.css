@@ -663,15 +663,27 @@ html {
   align-items: start;
   width: 100%;
   min-width: 0;
+  max-width: 100%;
 }
 
-@media (min-width: 980px) {
+@media (min-width: 768px) {
+  .appr-editor-form {
+    gap: 18px;
+  }
+
+  .appr-editor-layout {
+    grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+    gap: 18px;
+  }
+}
+
+@media (min-width: 1200px) {
   .appr-editor-form {
     gap: 20px;
   }
 
   .appr-editor-layout {
-    grid-template-columns: minmax(360px, 420px) minmax(0, 1fr);
+    grid-template-columns: minmax(340px, 400px) minmax(0, 1fr);
     gap: 20px;
   }
 }
@@ -698,6 +710,23 @@ html {
   flex-direction: column;
   gap: 14px;
   min-width: 0;
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+.appr-signers-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.appr-add-signer-btn {
+  flex-shrink: 0;
   max-width: 100%;
 }
 
@@ -1901,3 +1930,243 @@ canvas.appr-doc-media {
     min-height: 38px;
   }
 }
+
+/* ---------- 8. Home Quick Action Pending Counter Badge ---------- */
+.appr-quick-card-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.appr-quick-pending-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #134e3a;
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+/* ---------- 9. Signature Box Touch-Friendly Resize Handle ---------- */
+.appr-sig-box-resize-handle {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: nwse-resize;
+  touch-action: none;
+  z-index: 6;
+}
+
+.appr-sig-box-resize-handle::after {
+  content: '';
+  position: absolute;
+  bottom: 4px;
+  right: 4px;
+  width: 10px;
+  height: 10px;
+  border-right: 2.5px solid #134e3a;
+  border-bottom: 2.5px solid #134e3a;
+  border-radius: 0 0 3px 0;
+}
+
+.appr-toggle-card--ceo {
+  background: #eef8f3;
+  border-color: #a7dac5;
+}
+
+/* ---------- 10. Mobile 3-Step Bottom Sheet Wizard (< 768px, Reference Images 1-3) ---------- */
+.appr-wizard-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  background: rgba(15, 23, 42, 0.44);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 12px 0 0;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.appr-wizard-backdrop *,
+.appr-wizard-sheet * {
+  box-sizing: border-box;
+}
+
+.appr-wizard-sheet {
+  width: 100%;
+  max-width: 100%;
+  max-height: calc(100dvh - 12px);
+  background: #ffffff;
+  border-radius: 28px 28px 0 0;
+  box-shadow: 0 -14px 40px rgba(15, 23, 42, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 10px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  overflow: hidden;
+  min-width: 0;
+}
+
+.appr-wizard-handle {
+  width: 42px;
+  height: 4px;
+  border-radius: 999px;
+  background: #cbd5e1;
+  margin-inline: auto;
+  flex-shrink: 0;
+}
+
+.appr-wizard-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #eef2f1;
+  min-width: 0;
+}
+
+.appr-wizard-head-titles {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.appr-wizard-title {
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.3;
+}
+
+.appr-wizard-sub {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #64748b;
+  line-height: 1.35;
+}
+
+.appr-wizard-close {
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  background: #f1f5f4;
+  color: #334155;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  text-decoration: none;
+}
+
+.appr-wizard-close svg {
+  width: 18px;
+  height: 18px;
+}
+
+.appr-wizard-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.appr-wizard-tab {
+  min-height: 38px;
+  padding: 6px 8px;
+  border-radius: 999px;
+  border: 0;
+  background: #f3f6f5;
+  color: #64748b;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.appr-wizard-tab.is-active {
+  background: #134e3a;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(19, 78, 58, 0.22);
+}
+
+.appr-wizard-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  padding-inline: 1px;
+}
+
+.appr-wizard-step-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+}
+
+.appr-wizard-step-hint {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #334155;
+  line-height: 1.45;
+}
+
+.appr-wizard-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #eef2f1;
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.appr-wizard-prev-btn {
+  flex: 0 0 auto;
+  min-height: 46px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 0;
+  background: #f1f5f4;
+  color: #334155;
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.appr-wizard-next-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 46px;
+  font-size: 0.9rem;
+}
+

@@ -17,11 +17,14 @@ import type {
   ApprovalTemplateRecord,
   ApprovalTemplateSlot,
   ApprovalVerificationResult,
+  OfficialStampStatusResponse,
 } from '../../../shared/approvals.ts'
 import type { ModuleAccessMap, ModuleKey } from '../../../shared/projects.ts'
 import { inputObject, text, uuid, ValidationError } from '../../contracts/validation.ts'
 import { withActor, type TrustedSession } from '../../data/session.ts'
 import {
+  canApplyOfficialStamp,
+  canManageOfficialStampAsset,
   ForbiddenError,
   hasModuleAccess,
   isExternalAccount,
@@ -57,6 +60,7 @@ const VALID_SOURCE_MIMES: readonly ApprovalSourceMediaType[] = [
 const VALID_FILTERS: readonly ApprovalListFilter[] = ['all', 'mine', 'pending', 'approved', 'returned']
 const STORAGE_KEY_RE = /^[0-9a-f]{2}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp|pdf)$/
 const MAX_SIGNATURE_BYTES = 2 * 1024 * 1024
+const MAX_OFFICIAL_STAMP_BYTES = 5 * 1024 * 1024
 
 export class ApprovalConflictError extends Error {
   readonly code: string
@@ -269,6 +273,8 @@ interface RawStepRow {
   boxHPct: number | string
   signatureStorageKey: string | null
   signatureSource: ApprovalSignatureSource | null
+  showStampMeta?: boolean
+  applyOfficialStamp?: boolean
   actionNote: string | null
   actedAt: Date | string | null
 }
@@ -289,6 +295,8 @@ function mapStepRow(row: RawStepRow): ApprovalStepRecord {
     boxWPct: Number(row.boxWPct),
     boxHPct: Number(row.boxHPct),
     signatureSource: row.signatureSource,
+    showStampMeta: row.showStampMeta === true,
+    applyOfficialStamp: row.applyOfficialStamp === true,
     actionNote: row.actionNote,
     actedAt: row.actedAt ? toIso(row.actedAt) : null,
   }
@@ -336,12 +344,11 @@ function buildSummary(
 export class ApprovalsService {
   private readonly pool: Pool
   private readonly storage: StorageAdapter
-  private readonly appOrigin: string
 
-  constructor(pool: Pool, storage: StorageAdapter, appOrigin = '') {
+  constructor(pool: Pool, storage: StorageAdapter, _appOrigin = '') {
     this.pool = pool
     this.storage = storage
-    this.appOrigin = appOrigin.replace(/\/+$/, '')
+    void _appOrigin
   }
 
   private assertInternal(actor: ModuleAuthorizationActor): void {
@@ -543,6 +550,8 @@ export class ApprovalsService {
               s.box_w_pct AS "boxWPct", s.box_h_pct AS "boxHPct",
               s.signature_storage_key AS "signatureStorageKey",
               s.signature_source AS "signatureSource",
+              s.show_stamp_meta AS "showStampMeta",
+              s.apply_official_stamp AS "applyOfficialStamp",
               s.action_note AS "actionNote", s.acted_at AS "actedAt"
        FROM app.approval_steps s
        JOIN app.users u ON u.id = s.signer_user_id
@@ -1046,8 +1055,17 @@ export class ApprovalsService {
       'liveSignatureBase64',
       'liveSignatureMediaType',
       'note',
+      'showStampMeta',
+      'applyOfficialStamp',
     ])
     const note = parseOptionalText(body.note, 'note', 2000) || null
+    const showStampMeta = body.showStampMeta === true
+    const applyOfficialStamp = body.applyOfficialStamp === true
+
+    // Strict server-side CEO-only guard (403 Forbidden for any non-CEO account)
+    if (applyOfficialStamp && !canApplyOfficialStamp(actor)) {
+      throw new ForbiddenError('ختم الجمعية الرسمي متاح لحساب المدير التنفيذي (CEO) فقط.')
+    }
 
     // 1. Resolve signature binary (either live base64 PNG/JPG or user's saved signature)
     let signatureStorageKey: string | null = null
@@ -1122,6 +1140,8 @@ export class ApprovalsService {
                   s.box_w_pct AS "boxWPct", s.box_h_pct AS "boxHPct",
                   s.signature_storage_key AS "signatureStorageKey",
                   s.signature_source AS "signatureSource",
+                  s.show_stamp_meta AS "showStampMeta",
+                  s.apply_official_stamp AS "applyOfficialStamp",
                   s.action_note AS "actionNote", s.acted_at AS "actedAt"
            FROM app.approval_steps s
            JOIN app.users u ON u.id = s.signer_user_id
@@ -1153,7 +1173,27 @@ export class ApprovalsService {
           }
         }
 
-        return { reqRow, steps: stepsRes.rows, activeStep, savedSig }
+        const needsOfficialStamp =
+          applyOfficialStamp ||
+          stepsRes.rows.some((s) => s.status === 'approved' && s.applyOfficialStamp === true)
+
+        let officialStampMeta: { storageKey: string; mediaType: string } | null = null
+        if (needsOfficialStamp) {
+          const stampRes = await db.query<{ storageKey: string; mediaType: string }>(
+            `SELECT storage_key AS "storageKey", media_type AS "mediaType"
+             FROM app.organization_stamps
+             WHERE stamp_key = 'official_association_stamp' AND archived_at IS NULL`,
+          )
+          officialStampMeta = stampRes.rows[0] ?? null
+          if (applyOfficialStamp && !officialStampMeta) {
+            throw new ApprovalConflictError(
+              'NO_OFFICIAL_STAMP',
+              'لم يتم رفع صورة ختم الجمعية الرسمي الشفافة بعد. يرجى رفعها من البروفايل أو إدارة النظام.',
+            )
+          }
+        }
+
+        return { reqRow, steps: stepsRes.rows, activeStep, savedSig, officialStampMeta }
       })
 
       if (!signatureStorageKey && preState.savedSig) {
@@ -1169,6 +1209,21 @@ export class ApprovalsService {
         currentSigBuffer = savedBuf
       }
 
+      let officialStampBuffer: Buffer | null = null
+      let officialStampMediaType: string | null = null
+      if (preState.officialStampMeta) {
+        const stampBuf = await this.storage.get(preState.officialStampMeta.storageKey)
+        if (stampBuf) {
+          officialStampBuffer = stampBuf
+          officialStampMediaType = preState.officialStampMeta.mediaType
+        } else if (applyOfficialStamp) {
+          throw new ApprovalConflictError(
+            'NO_OFFICIAL_STAMP',
+            'تعذّر قراءة ملف ختم الجمعية الرسمي. يرجى إعادة رفعه من الإعدادات.',
+          )
+        }
+      }
+
       const sourceBuffer = await this.storage.get(preState.reqRow.sourceStorageKey)
       if (!sourceBuffer) {
         throw new NotFoundError('Original document file not found in storage')
@@ -1180,10 +1235,6 @@ export class ApprovalsService {
       )
       const isFinalStep = !nextStep
       const verificationCode = isFinalStep ? generateVerificationCode() : null
-      const verificationUrl =
-        verificationCode && this.appOrigin
-          ? `${this.appOrigin}/approvals/verify/${encodeURIComponent(verificationCode)}`
-          : null
 
       // Collect all approved stamps (previously approved in this cycle + current step)
       const stamps: SignatureStampEntry[] = []
@@ -1208,6 +1259,9 @@ export class ApprovalsService {
               coordYPct: Number(step.coordYPct),
               boxWPct: Number(step.boxWPct),
               boxHPct: Number(step.boxHPct),
+              showStampMeta: step.showStampMeta === true,
+              officialStampBuffer: step.applyOfficialStamp === true ? officialStampBuffer : null,
+              officialStampMediaType: step.applyOfficialStamp === true ? officialStampMediaType : null,
             })
           }
         } else if (step.id === preState.activeStep.id && currentSigBuffer) {
@@ -1223,19 +1277,20 @@ export class ApprovalsService {
             coordYPct: Number(step.coordYPct),
             boxWPct: Number(step.boxWPct),
             boxHPct: Number(step.boxHPct),
+            showStampMeta,
+            officialStampBuffer: applyOfficialStamp ? officialStampBuffer : null,
+            officialStampMediaType: applyOfficialStamp ? officialStampMediaType : null,
           })
         }
       }
 
-      // 3. Generate stamped PDF directly over original document
+      // 3. Generate stamped PDF directly over original document (pure transparent ink, zero QR)
       const stampedPdfBuffer = await stampApprovalDocument({
         sourceBuffer,
         sourceMediaType: preState.reqRow.sourceMediaType,
         documentTitle: preState.reqRow.title,
         stamps,
         appendSignaturePage: preState.reqRow.appendSignaturePage,
-        verificationCode,
-        verificationUrl,
         lockedAtIso: isFinalStep ? nowIso : null,
       })
 
@@ -1253,6 +1308,8 @@ export class ApprovalsService {
                    signature_storage_key = $3,
                    signature_source = $4,
                    action_note = $5,
+                   show_stamp_meta = $8,
+                   apply_official_stamp = $9,
                    acted_at = clock_timestamp()
                WHERE id = $1
                  AND request_id = $2
@@ -1276,6 +1333,8 @@ export class ApprovalsService {
               note,
               stampedKey,
               verificationCode,
+              showStampMeta,
+              applyOfficialStamp,
             ],
           )
           if (finalRes.rowCount === 0) {
@@ -1292,6 +1351,8 @@ export class ApprovalsService {
                    signature_storage_key = $3,
                    signature_source = $4,
                    action_note = $5,
+                   show_stamp_meta = $8,
+                   apply_official_stamp = $9,
                    acted_at = clock_timestamp()
                WHERE id = $1
                  AND request_id = $2
@@ -1319,6 +1380,8 @@ export class ApprovalsService {
               note,
               nextStep.id,
               stampedKey,
+              showStampMeta,
+              applyOfficialStamp,
             ],
           )
           if (midRes.rowCount === 0) {
@@ -1790,6 +1853,155 @@ export class ApprovalsService {
       await db.query(
         'UPDATE app.approval_templates SET archived_at = clock_timestamp() WHERE id = $1',
         [templateId],
+      )
+    })
+  }
+
+  async getOfficialStampStatus(
+    session: TrustedSession,
+    actor: ModuleAuthorizationActor,
+  ): Promise<OfficialStampStatusResponse> {
+    this.assertInternal(actor)
+    const row = await withActor(this.pool, session, async (db) => {
+      const res = await db.query<{
+        originalFilename: string
+        mediaType: string
+        byteSize: number | string
+        updatedAt: Date | string
+      }>(
+        `SELECT original_filename AS "originalFilename",
+                media_type AS "mediaType",
+                byte_size AS "byteSize",
+                updated_at AS "updatedAt"
+         FROM app.organization_stamps
+         WHERE stamp_key = 'official_association_stamp' AND archived_at IS NULL`,
+      )
+      return res.rows[0] ?? null
+    })
+    return {
+      stamp: row
+        ? {
+            originalFilename: row.originalFilename,
+            mediaType: row.mediaType,
+            byteSize: Number(row.byteSize),
+            updatedAt: toIso(row.updatedAt),
+          }
+        : null,
+      canManage: canManageOfficialStampAsset(actor),
+      canApply: canApplyOfficialStamp(actor),
+    }
+  }
+
+  async readOfficialStampContent(
+    session: TrustedSession,
+    actor: ModuleAuthorizationActor,
+  ): Promise<ApprovalBinaryResult> {
+    this.assertInternal(actor)
+    const meta = await withActor(this.pool, session, async (db) => {
+      const res = await db.query<{
+        storageKey: string
+        mediaType: string
+        originalFilename: string
+      }>(
+        `SELECT storage_key AS "storageKey",
+                media_type AS "mediaType",
+                original_filename AS "originalFilename"
+         FROM app.organization_stamps
+         WHERE stamp_key = 'official_association_stamp' AND archived_at IS NULL`,
+      )
+      return res.rows[0] ?? null
+    })
+    if (!meta) throw new NotFoundError('Official association stamp not configured yet')
+    const data = await this.storage.get(meta.storageKey)
+    if (!data) throw new NotFoundError('Official association stamp binary not found')
+    return {
+      mediaType: meta.mediaType,
+      extension: extensionForMediaType(meta.mediaType),
+      originalFilename: meta.originalFilename,
+      data,
+    }
+  }
+
+  async uploadOfficialStamp(
+    session: TrustedSession,
+    actor: ModuleAuthorizationActor,
+    data: Buffer,
+    declaredMediaType?: string,
+    originalFilename?: string,
+  ): Promise<OfficialStampStatusResponse> {
+    this.assertInternal(actor)
+    if (!canManageOfficialStampAsset(actor)) {
+      throw new ForbiddenError('تحديث ختم الجمعية الرسمي متاح للمدير التنفيذي أو مدير النظام فقط.')
+    }
+    if (data.length === 0) {
+      throw new ValidationError('stamp: empty image file')
+    }
+    if (data.length > MAX_OFFICIAL_STAMP_BYTES) {
+      throw new PayloadTooLargeError('Official stamp exceeds 5MB limit')
+    }
+    const verified = validateImageBuffer(data, declaredMediaType || 'image/png')
+    if (verified.mediaType !== 'image/png' && verified.mediaType !== 'image/webp') {
+      throw new ValidationError('stamp: expected transparent PNG or WebP image')
+    }
+
+    const storageKey = createOpaqueStorageKey(verified.extension)
+    const filename = sanitizeFilename(originalFilename, verified.extension)
+    await this.storage.put(storageKey, data)
+
+    try {
+      const updated = await withActor(this.pool, session, async (db) => {
+        const res = await db.query<{
+          originalFilename: string
+          mediaType: string
+          byteSize: number | string
+          updatedAt: Date | string
+        }>(
+          `INSERT INTO app.organization_stamps(
+             stamp_key, storage_key, media_type, original_filename, byte_size, archived_at
+           ) VALUES ('official_association_stamp', $1, $2, $3, $4, NULL)
+           ON CONFLICT (stamp_key) DO UPDATE
+             SET storage_key = EXCLUDED.storage_key,
+                 media_type = EXCLUDED.media_type,
+                 original_filename = EXCLUDED.original_filename,
+                 byte_size = EXCLUDED.byte_size,
+                 archived_at = NULL
+           RETURNING original_filename AS "originalFilename",
+                     media_type AS "mediaType",
+                     byte_size AS "byteSize",
+                     updated_at AS "updatedAt"`,
+          [storageKey, verified.mediaType, filename, verified.byteSize],
+        )
+        return res.rows[0]!
+      })
+      return {
+        stamp: {
+          originalFilename: updated.originalFilename,
+          mediaType: updated.mediaType,
+          byteSize: Number(updated.byteSize),
+          updatedAt: toIso(updated.updatedAt),
+        },
+        canManage: true,
+        canApply: canApplyOfficialStamp(actor),
+      }
+    } catch (err) {
+      await this.storage.delete(storageKey).catch(() => {})
+      throw err
+    }
+  }
+
+  async archiveOfficialStamp(
+    session: TrustedSession,
+    actor: ModuleAuthorizationActor,
+  ): Promise<void> {
+    this.assertInternal(actor)
+    if (!canManageOfficialStampAsset(actor)) {
+      throw new ForbiddenError('حذف ختم الجمعية الرسمي متاح للمدير التنفيذي أو مدير النظام فقط.')
+    }
+    await withActor(this.pool, session, async (db) => {
+      await db.query(
+        `UPDATE app.organization_stamps
+         SET archived_at = clock_timestamp()
+         WHERE stamp_key = 'official_association_stamp' AND archived_at IS NULL`,
       )
     })
   }

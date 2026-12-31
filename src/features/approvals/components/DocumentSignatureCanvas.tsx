@@ -141,6 +141,7 @@ export function DocumentSignatureCanvas({
   selectedBoxKey = null,
   onSelectBox,
   onMoveBox,
+  onResizeBox,
 }: {
   sourceData?: Uint8Array | null
   sourceUrl?: string
@@ -154,6 +155,7 @@ export function DocumentSignatureCanvas({
   selectedBoxKey?: string | null
   onSelectBox?: (key: string) => void
   onMoveBox?: (key: string, nextXPct: number, nextYPct: number, nextPage: number) => void
+  onResizeBox?: (key: string, nextWPct: number, nextHPct: number) => void
 }) {
   const stageRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -172,6 +174,15 @@ export function DocumentSignatureCanvas({
     offsetYPct: number
     boxWPct: number
     boxHPct: number
+  } | null>(null)
+  const resizeStateRef = useRef<{
+    key: string
+    startXPct: number
+    startYPct: number
+    startWPct: number
+    startHPct: number
+    originXPct: number
+    originYPct: number
   } | null>(null)
 
   const isPdf = sourceMediaType === 'application/pdf'
@@ -387,6 +398,8 @@ export function DocumentSignatureCanvas({
 
   function handleBoxPointerDown(e: ReactPointerEvent<HTMLDivElement>, box: SignatureBoxOverlay) {
     e.stopPropagation()
+    const target = e.target as HTMLElement
+    if (target.closest('[data-sig-resize="1"]')) return
     onSelectBox?.(box.key)
     if (!editable || !onMoveBox) return
     const stage = stageRef.current
@@ -425,6 +438,49 @@ export function DocumentSignatureCanvas({
     dragStateRef.current = null
   }
 
+  function handleResizePointerDown(e: ReactPointerEvent<HTMLButtonElement>, box: SignatureBoxOverlay) {
+    e.stopPropagation()
+    onSelectBox?.(box.key)
+    if (!editable || !onResizeBox) return
+    const stage = stageRef.current
+    if (!stage) return
+    const rect = stage.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return
+
+    resizeStateRef.current = {
+      key: box.key,
+      startXPct: ((e.clientX - rect.left) / rect.width) * 100,
+      startYPct: ((e.clientY - rect.top) / rect.height) * 100,
+      startWPct: box.boxWPct,
+      startHPct: box.boxHPct,
+      originXPct: box.coordXPct,
+      originYPct: box.coordYPct,
+    }
+    e.currentTarget.setPointerCapture(e.pointerId)
+  }
+
+  function handleResizePointerMove(e: ReactPointerEvent<HTMLButtonElement>) {
+    const rz = resizeStateRef.current
+    if (!rz || !editable || !onResizeBox) return
+    const stage = stageRef.current
+    if (!stage) return
+    const rect = stage.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return
+
+    const curXPct = ((e.clientX - rect.left) / rect.width) * 100
+    const curYPct = ((e.clientY - rect.top) / rect.height) * 100
+    const maxW = Math.min(80, Math.max(10, 100 - rz.originXPct))
+    const maxH = Math.min(45, Math.max(5, 100 - rz.originYPct))
+    const nextW = Math.round(Math.max(10, Math.min(maxW, rz.startWPct + (curXPct - rz.startXPct))) * 100) / 100
+    const nextH = Math.round(Math.max(5, Math.min(maxH, rz.startHPct + (curYPct - rz.startYPct))) * 100) / 100
+    onResizeBox(rz.key, nextW, nextH)
+  }
+
+  function handleResizePointerUp(e: ReactPointerEvent<HTMLButtonElement>) {
+    e.stopPropagation()
+    resizeStateRef.current = null
+  }
+
   const pageBoxes = boxes.filter((b) => b.coordPage === currentPage)
 
   return (
@@ -457,7 +513,7 @@ export function DocumentSignatureCanvas({
 
       {editable && (
         <p className="appr-canvas-tip">
-          انقر على أي مكان فوق الورقة لنقل مربع الموقّع المحدد، أو اسحب المربع مباشرة بالإصبع أو الفأرة.
+          انقر على أي مكان فوق الورقة لنقل مربع الموقّع المحدد، واسحب المربع للتحريك أو الزاوية السفلية لتغيير الحجم.
         </p>
       )}
 
@@ -509,6 +565,19 @@ export function DocumentSignatureCanvas({
               <span className="appr-sig-box-badge">{formatNumber(box.stepOrder)}</span>
               <strong className="appr-sig-box-name">{box.signerName}</strong>
               {box.signerRoleLabel && <span className="appr-sig-box-role">{box.signerRoleLabel}</span>}
+              {editable && onResizeBox && (
+                <button
+                  type="button"
+                  data-sig-resize="1"
+                  className="appr-sig-box-resize-handle"
+                  aria-label={`تغيير حجم مربع توقيع ${box.signerName}`}
+                  title="اسحب لتغيير الحجم"
+                  onPointerDown={(e) => handleResizePointerDown(e, box)}
+                  onPointerMove={handleResizePointerMove}
+                  onPointerUp={handleResizePointerUp}
+                  onPointerCancel={handleResizePointerUp}
+                />
+              )}
             </div>
           )
         })}

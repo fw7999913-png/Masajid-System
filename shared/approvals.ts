@@ -32,8 +32,23 @@ export interface ApprovalStepRecord {
   boxWPct: number
   boxHPct: number
   signatureSource: ApprovalSignatureSource | null
+  showStampMeta?: boolean
+  applyOfficialStamp?: boolean
   actionNote: string | null
   actedAt: string | null
+}
+
+export interface OfficialStampInfo {
+  originalFilename: string
+  mediaType: string
+  byteSize: number
+  updatedAt: string
+}
+
+export interface OfficialStampStatusResponse {
+  stamp: OfficialStampInfo | null
+  canManage: boolean
+  canApply: boolean
 }
 
 export interface ApprovalRequestSummary {

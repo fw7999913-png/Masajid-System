@@ -17,7 +17,7 @@ import { Icon } from '../../../shared/components/Icon'
 import { EmptyState } from '../../../shared/components/EmptyState'
 import { errorMessage } from '../../../shared/lib/api'
 import { formatNumber } from '../../../shared/lib/formatNumber'
-import { ApprovalsListWidget } from '../../approvals/components/ApprovalsListWidget'
+import { listPendingMineApprovals } from '../../approvals/data/approvalsClient'
 import {
   DEMO_TRASH_CHANGED_EVENT,
   demoGetDeletedProjectIds,
@@ -61,6 +61,7 @@ export function ProjectsPage({
   const [deleteTarget, setDeleteTarget] = useState<Project | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState('')
+  const [pendingApprovalsCount, setPendingApprovalsCount] = useState<number>(0)
 
   const isDirectoryView = initialFocus === 'directory'
 
@@ -69,6 +70,21 @@ export function ProjectsPage({
       ? 'جميع المشاريع | إدارة المشاريع — نظام مساجد'
       : 'إدارة المشاريع | نظام مساجد — جمعية عمارة بيوت الله'
   }, [isDirectoryView])
+
+  useEffect(() => {
+    if (isDirectoryView) return
+    const controller = new AbortController()
+    listPendingMineApprovals(Boolean(connected), controller.signal)
+      .then((rows) => {
+        if (!controller.signal.aborted) {
+          setPendingApprovalsCount(Array.isArray(rows) ? rows.length : 0)
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setPendingApprovalsCount(0)
+      })
+    return () => controller.abort()
+  }, [connected, isDirectoryView])
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -203,7 +219,7 @@ export function ProjectsPage({
         المشاريع الميدانية
       </h1>
 
-      {/* 1. Compact Warm-Cream Welcome Strip (matching reference image 1) */}
+      {/* 1. Compact Warm-Cream Welcome Strip */}
       <section className="bento-welcome-compact" aria-labelledby="portal-page-title">
         <div className="bento-welcome-compact-start">
           <strong className="bento-welcome-greeting">مرحبًا {supervisor.name}</strong>
@@ -235,7 +251,7 @@ export function ProjectsPage({
         </div>
       </section>
 
-      {/* 2. Quick Actions Section (3 Pastel Soft Bento Cards — zero Trash card) */}
+      {/* 2. Quick Actions Section (3 Pastel Soft Bento Cards — Approvals quick card with pending count) */}
       {!isDirectoryView && (
         <section className="bento-section" aria-label="الإجراءات السريعة">
           <div className="bento-section-head">
@@ -282,7 +298,7 @@ export function ProjectsPage({
             </button>
 
             <Link
-              to="/approvals?module=projects"
+              to="/projects/approvals"
               className="bento-action-card bento-action-card--sky bento-action-card--span-mobile"
             >
               <div className="bento-action-top">
@@ -294,48 +310,44 @@ export function ProjectsPage({
                 </span>
               </div>
               <div className="bento-action-body">
-                <h3>قسم الاعتمادات</h3>
-                <p>التوقيع والاعتماد المباشر</p>
+                <div className="appr-quick-card-title-row">
+                  <h3>قسم الاعتمادات</h3>
+                  {pendingApprovalsCount > 0 && (
+                    <span className="appr-quick-pending-badge">
+                      {formatNumber(pendingApprovalsCount)} بانتظار توقيعك
+                    </span>
+                  )}
+                </div>
+                <p>
+                  {pendingApprovalsCount > 0
+                    ? 'افتح قائمة الطلبات المعلّقة والتوقيع المباشر'
+                    : 'التوقيع والاعتماد المباشر على الوثائق'}
+                </p>
               </div>
             </Link>
           </div>
         </section>
       )}
 
-      {/* 3. Home View -> Approvals Section («قسم الاعتمادات»); Directory View (/projects) -> All Field Projects */}
-      {!isDirectoryView ? (
-        <section
-          id="approvals-home-section"
-          className="bento-section bento-projects-section"
-          aria-label="قسم الاعتمادات"
-        >
-          <div className="bento-section-head">
-            <h2>قسم الاعتمادات</h2>
-            <Link className="bento-view-all-link" to="/approvals?module=projects">
-              <span>عرض الكل</span>
-              <span aria-hidden="true">←</span>
-            </Link>
-          </div>
-
-          <ApprovalsListWidget
-            user={supervisor}
-            connected={Boolean(connected)}
-            moduleKey="projects"
-            embeddedInHome
-          />
-        </section>
-      ) : (
-        <section
-          id="active-projects-section"
-          className="bento-section bento-projects-section"
-          aria-label="جميع المشاريع الميدانية"
-        >
-          <div className="bento-section-head">
-            <h2>جميع المشاريع الميدانية</h2>
+      {/* 3. Active Projects List (Restored to Home View) & All Field Projects (/projects) */}
+      <section
+        id="active-projects-section"
+        className="bento-section bento-projects-section"
+        aria-label={isDirectoryView ? 'جميع المشاريع الميدانية' : 'المشاريع النشطة'}
+      >
+        <div className="bento-section-head">
+          <h2>{isDirectoryView ? 'جميع المشاريع الميدانية' : 'المشاريع النشطة'}</h2>
+          {isDirectoryView ? (
             <Link className="bento-view-all-link" to="/">
               <span>العودة للرئيسية</span>
             </Link>
-          </div>
+          ) : (
+            <Link className="bento-view-all-link" to="/projects">
+              <span>عرض الكل</span>
+              <span aria-hidden="true">←</span>
+            </Link>
+          )}
+        </div>
 
         {/* Clean Filter, Search & View Toggle Toolbar */}
         <div className="bento-directory-toolbar">
@@ -592,7 +604,6 @@ export function ProjectsPage({
           </div>
         )}
       </section>
-      )}
 
       {!connected && (
         <aside className="demo-note">

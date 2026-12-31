@@ -910,6 +910,26 @@ export function createApi(
         if (reqPath === '/api/approvals/pending-mine' && method === 'GET') {
           return send(200, await approvals.listPendingMine(actor, user))
         }
+        if (reqPath === '/api/approvals/official-stamp') {
+          if (method === 'GET') {
+            return send(200, await approvals.getOfficialStampStatus(actor, user))
+          }
+          if (method === 'POST') {
+            const data = await binaryBody(req, 5 * 1024 * 1024)
+            const declaredType = typeof req.headers['content-type'] === 'string' ? req.headers['content-type'] : undefined
+            const filename = decodeHeader(req.headers['x-filename'])
+            return send(200, await approvals.uploadOfficialStamp(actor, user, data, declaredType, filename))
+          }
+        }
+        if (reqPath === '/api/approvals/official-stamp/content' && method === 'GET') {
+          const file = await approvals.readOfficialStampContent(actor, user)
+          return sendBinaryContent(file, 'official-stamp', false)
+        }
+        if (reqPath === '/api/approvals/official-stamp/archive' && method === 'POST') {
+          await body(req)
+          await approvals.archiveOfficialStamp(actor, user)
+          return send(204)
+        }
         const approvalVerifyCode = reqPath.match(/^\/api\/approvals\/verify\/([^/]+)$/)?.[1]
         if (approvalVerifyCode && method === 'GET') {
           return send(200, await approvals.verifyByCode(actor, user, decodeURIComponent(approvalVerifyCode)))

@@ -48,6 +48,7 @@ export interface AuthenticatedSessionUser {
   accountType: AccountType
   moduleAccess: ModuleAccessMap
   defaultLandingModule: LandingModule
+  canApplyOfficialStamp: boolean
 }
 
 export interface ResolvedSession {
@@ -168,10 +169,11 @@ export class Sessions {
       account_type: string
       module_access: unknown
       default_landing_module: string
+      can_apply_official_stamp: boolean
       renewed: boolean
       expires_at: Date | string
     }>(
-      'SELECT id, name, roles, account_type, module_access, default_landing_module, renewed, expires_at FROM internal.session_user_v4($1,$2,$3)',
+      'SELECT id, name, roles, account_type, module_access, default_landing_module, can_apply_official_stamp, renewed, expires_at FROM internal.session_user_v5($1,$2,$3)',
       [digest(token), this.ttlSeconds, this.renewIntervalSeconds],
     )).rows[0]
     if (!row) return undefined
@@ -186,6 +188,7 @@ export class Sessions {
         accountType,
         moduleAccess: normalizeModuleAccess(row.module_access, accountType),
         defaultLandingModule: normalizeLandingModule(row.default_landing_module),
+        canApplyOfficialStamp: accountType === 'internal' && row.can_apply_official_stamp === true,
       },
       renewed: row.renewed === true,
       expiresAt: row.expires_at instanceof Date ? row.expires_at.toISOString() : String(row.expires_at),

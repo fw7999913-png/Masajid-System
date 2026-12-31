@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import type { Person } from '../../../shared/projects'
@@ -16,6 +16,16 @@ const supervisorUser: Person = {
   accountType: 'internal',
   roles: ['supervisor'],
   moduleAccess: { projects: 'supervisor', inventory: 'viewer', management: 'hidden' },
+  canApplyOfficialStamp: false,
+}
+
+const ceoUser: Person = {
+  id: 'ceo-demo-1',
+  name: 'د. عبدالله الغامدي',
+  accountType: 'internal',
+  roles: ['supervisor'],
+  moduleAccess: { projects: 'dept_manager', inventory: 'dept_manager', management: 'dept_manager' },
+  canApplyOfficialStamp: true,
 }
 
 const viewerUser: Person = {
@@ -24,6 +34,7 @@ const viewerUser: Person = {
   accountType: 'internal',
   roles: ['employee'],
   moduleAccess: { projects: 'viewer', inventory: 'hidden', management: 'hidden' },
+  canApplyOfficialStamp: false,
 }
 
 describe('Approvals UI & Soft Bento integration', () => {
@@ -53,7 +64,7 @@ describe('Approvals UI & Soft Bento integration', () => {
     expect(screen.queryByRole('link', { name: /طلب جديد/ })).not.toBeInTheDocument()
   })
 
-  it('renders ApprovalEditorPage with mint Dropzone and accessible Toggle Switch instead of raw checkbox', () => {
+  it('renders ApprovalEditorPage with mint Dropzone, accessible Toggle Switch, and zero QR references', () => {
     render(
       <MemoryRouter initialEntries={['/approvals/new?module=projects']}>
         <ApprovalEditorPage user={supervisorUser} connected={false} />
@@ -63,6 +74,7 @@ describe('Approvals UI & Soft Bento integration', () => {
     expect(screen.getByRole('button', { name: /رفع ورقة PDF أو صورة من جهازك/ })).toBeInTheDocument()
     const toggle = screen.getByRole('switch', { name: 'إضافة صفحة توقيعات مستقلة' })
     expect(toggle).toHaveAttribute('aria-checked', 'false')
+    expect(document.body.textContent ?? '').not.toMatch(/QR|باركود/i)
   })
 
   it('blocks viewer from ApprovalEditorPage', () => {
@@ -74,7 +86,8 @@ describe('Approvals UI & Soft Bento integration', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('صلاحية غير متاحة')
   })
 
-  it('shows WhatsApp reminder in top bar when pending and hides it when approved/locked', async () => {
+  it('shows WhatsApp reminder when pending, hides it when locked, and restricts Official Stamp toggle exclusively to CEO', async () => {
+    // 1. Non-CEO signer opens Sign Modal -> Official Stamp toggle MUST NOT appear
     const { unmount } = render(
       <MemoryRouter initialEntries={['/approvals/demo-appr-1']}>
         <Routes>
@@ -87,8 +100,27 @@ describe('Approvals UI & Soft Bento integration', () => {
       expect(screen.getByText('تذكير عبر واتساب')).toBeInTheDocument()
       expect(screen.getByRole('button', { name: /اعتماد وتوقيع/ })).toBeInTheDocument()
     })
+    fireEvent.click(screen.getByRole('button', { name: /اعتماد وتوقيع/ }))
+    expect(screen.getByRole('switch', { name: 'إظهار الاسم والتاريخ أسفل التوقيع' })).toHaveAttribute('aria-checked', 'false')
+    expect(screen.queryByRole('switch', { name: 'إرفاق ختم الجمعية الرسمي مع التوقيع' })).not.toBeInTheDocument()
     unmount()
 
+    // 2. CEO signer opens Sign Modal -> Official Stamp toggle MUST appear
+    const ceoRender = render(
+      <MemoryRouter initialEntries={['/approvals/demo-appr-1']}>
+        <Routes>
+          <Route path="/approvals/:approvalId" element={<ApprovalDetailPage user={ceoUser} connected={false} />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /اعتماد وتوقيع/ })).toBeInTheDocument()
+    })
+    fireEvent.click(screen.getByRole('button', { name: /اعتماد وتوقيع/ }))
+    expect(screen.getByRole('switch', { name: 'إرفاق ختم الجمعية الرسمي مع التوقيع' })).toBeInTheDocument()
+    ceoRender.unmount()
+
+    // 3. Locked approved request -> WhatsApp hidden & zero QR wording
     render(
       <MemoryRouter initialEntries={['/approvals/demo-appr-2']}>
         <Routes>
@@ -102,17 +134,26 @@ describe('Approvals UI & Soft Bento integration', () => {
     })
     expect(screen.queryByText('تذكير عبر واتساب')).not.toBeInTheDocument()
     expect(screen.getByText('معتمد ومقفول نهائيًا')).toBeInTheDocument()
+    expect(document.body.textContent ?? '').not.toMatch(/QR|باركود/i)
   })
 
-  it('renders «توقيعي المحفوظ» in ProfilePage and «بانتظار اعتمادي» in AssociationPortalPage', async () => {
-    const { unmount } = render(
+  it('renders «توقيعي المحفوظ» for all internal users and «ختم الجمعية الرسمي» only for CEO/Admin in ProfilePage', async () => {
+    const supProfile = render(
       <MemoryRouter>
         <ProfilePage user={supervisorUser} projects={[]} connected={false} onLogout={() => {}} />
       </MemoryRouter>,
     )
     expect(screen.getByRole('heading', { name: 'توقيعي المحفوظ' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /رسم وحفظ توقيعي/ })).toBeInTheDocument()
-    unmount()
+    expect(screen.queryByRole('heading', { name: 'ختم الجمعية الرسمي' })).not.toBeInTheDocument()
+    supProfile.unmount()
+
+    const ceoProfile = render(
+      <MemoryRouter>
+        <ProfilePage user={ceoUser} projects={[]} connected={false} onLogout={() => {}} />
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('heading', { name: 'ختم الجمعية الرسمي' })).toBeInTheDocument()
+    ceoProfile.unmount()
 
     render(
       <MemoryRouter>
@@ -125,16 +166,20 @@ describe('Approvals UI & Soft Bento integration', () => {
     })
   })
 
-  it('replaces Active Projects section in Projects home with Approvals while keeping Welcome card clean', async () => {
+  it('restores Active Projects list on Projects home while keeping the Approvals quick action card linking to /projects/approvals', async () => {
     render(
       <MemoryRouter initialEntries={['/']}>
         <ProjectsPage projects={demoProjects} supervisor={supervisorUser} connected={false} />
       </MemoryRouter>,
     )
-    expect(screen.getByRole('heading', { level: 2, name: 'قسم الاعتمادات' })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { level: 2, name: 'المشاريع النشطة' })).not.toBeInTheDocument()
+    // Restored Active Projects section
+    expect(screen.getByRole('heading', { level: 2, name: 'المشاريع النشطة' })).toBeInTheDocument()
+    // Approvals Quick Action card linking directly to /projects/approvals
+    const approvalsQuickLink = screen.getByRole('link', { name: /قسم الاعتمادات/ })
+    expect(approvalsQuickLink).toHaveAttribute('href', '/projects/approvals')
+    // Active projects cards rendered on home
     await waitFor(() => {
-      expect(screen.getByText('اعتماد مستخلص أعمال التكييف رقم 3')).toBeInTheDocument()
+      expect(screen.getAllByText(demoProjects[0]!.mosqueName).length).toBeGreaterThan(0)
     })
   })
 })

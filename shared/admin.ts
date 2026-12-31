@@ -48,6 +48,7 @@ export interface AdminUserRecord {
   accountType: import('./projects.ts').AccountType
   moduleAccess: import('./projects.ts').ModuleAccessMap
   defaultLandingModule: import('./projects.ts').LandingModule
+  canApplyOfficialStamp: boolean
   createdAt: string
 }
 
@@ -56,6 +57,7 @@ export interface AdminUserAccessInput {
   isSystemAdmin: boolean
   moduleAccess: import('./projects.ts').ModuleAccessMap
   defaultLandingModule: import('./projects.ts').LandingModule
+  canApplyOfficialStamp: boolean
 }
 
 export interface AdminAuditEventRecord {
@@ -77,6 +79,7 @@ export interface AdminCreateUserResponse {
   accountType?: import('./projects.ts').AccountType
   moduleAccess?: import('./projects.ts').ModuleAccessMap
   defaultLandingModule?: import('./projects.ts').LandingModule
+  canApplyOfficialStamp?: boolean
 }
 
 export interface AdminProjectMember {

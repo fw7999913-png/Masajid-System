@@ -53,7 +53,7 @@ const DEMO_DOC_SVG = encodeURIComponent(
     <text x="648" y="346" font-family="sans-serif" font-size="14" fill="#2c4942" text-anchor="end">تاريخ الرفع: 2026/12/30</text>
     <text x="648" y="394" font-family="sans-serif" font-size="14" fill="#2c4942" text-anchor="end">الحالة: بانتظار استكمال التوقيعات التسلسلية</text>
     <rect x="48" y="444" width="624" height="170" rx="8" fill="#ffffff" stroke="#e4eeea"/>
-    <text x="648" y="482" font-family="sans-serif" font-size="14" fill="#35554d" text-anchor="end">تُختم التوقيعات الإلكترونية ورمز التحقق QR مباشرة فوق هذه النسخة الأصلية</text>
+    <text x="648" y="482" font-family="sans-serif" font-size="14" fill="#35554d" text-anchor="end">تُختم التوقيعات الإلكترونية كحبر شفاف مباشرة فوق هذه النسخة الأصلية</text>
     <text x="648" y="514" font-family="sans-serif" font-size="14" fill="#35554d" text-anchor="end">دون تغيير الترويسة أو تنسيق الجداول، وتُقفل نهائيًا بعد آخر موقّع.</text>
     <line x1="48" y1="680" x2="672" y2="680" stroke="#cde0d9" stroke-dasharray="6 4"/>
     <text x="648" y="712" font-family="sans-serif" font-size="15" font-weight="700" fill="#0f766e" text-anchor="end">منطقة التوقيعات والاعتمادات</text>

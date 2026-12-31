@@ -32,6 +32,7 @@ import { ApprovalsListPage } from '../features/approvals/pages/ApprovalsListPage
 import { ApprovalEditorPage } from '../features/approvals/pages/ApprovalEditorPage'
 import { ApprovalDetailPage } from '../features/approvals/pages/ApprovalDetailPage'
 import { ContentTopBar } from '../shared/components/ContentTopBar'
+import { ErrorBoundary } from '../shared/components/ErrorBoundary'
 import { ReadOnlyBanner } from '../shared/components/ReadOnlyBanner'
 import { RemoteData } from '../shared/components/RemoteData'
 import { NotFoundPage } from '../shared/components/NotFoundPage'
@@ -613,6 +614,7 @@ function ConnectedWorkspace({
         />
       }
     >
+      <ErrorBoundary resetKey={pathname} homePath={defaultLandingPath}>
       <Routes key={`${user.id}:${pageRefreshTick}`}>
         <Route
           path="/"
@@ -844,8 +846,10 @@ function ConnectedWorkspace({
         <Route path="/projects/:projectId/defects" element={canAccessProjects ? <ConnectedDefects /> : <ModuleDeniedPanel user={user} sectionLabel="قسم المشاريع" />} />
         <Route path="/projects/:projectId/reports" element={canAccessProjects ? <ConnectedReports /> : <ModuleDeniedPanel user={user} sectionLabel="قسم المشاريع" />} />
         <Route path="/projects/:projectId/archive" element={canAccessProjects ? <ConnectedArchive /> : <ModuleDeniedPanel user={user} sectionLabel="قسم المشاريع" />} />
+        <Route path="/approvals/*" element={<Navigate to="/approvals" replace />} />
         <Route path="*" element={<NotFoundPage connected />} />
       </Routes>
+      </ErrorBoundary>
     </AppShell>
   )
 }

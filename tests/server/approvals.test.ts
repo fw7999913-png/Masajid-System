@@ -162,17 +162,26 @@ describe('pdfStamper: coordinate math, PDF/image stamping, QR badge & appended s
   })
 })
 
-describe('Static server PDF.js worker (.mjs) MIME type & CSP policy', () => {
-  it('serves .mjs module workers as application/javascript with worker-src and connect-src allowing self and blob:', async () => {
+describe('Static server PDF.js worker (.mjs) & local cmaps/standard_fonts MIME types & CSP policy', () => {
+  it('serves .mjs workers and /pdfjs/ assets with valid MIME types and CSP allowing font-src/worker-src/connect-src blob:', async () => {
     expect(MIME_TYPES['.mjs']).toBe('application/javascript; charset=utf-8')
+    expect(MIME_TYPES['.bcmap']).toBe('application/octet-stream')
+    expect(MIME_TYPES['.pfb']).toBe('application/x-font-type1')
+    expect(SECURITY_CSP).toContain("font-src 'self' data: blob:")
     expect(SECURITY_CSP).toContain("worker-src 'self' blob:")
     expect(SECURITY_CSP).toContain("connect-src 'self' blob:")
     expect(SECURITY_CSP).toContain("img-src 'self' data: blob:")
 
     const tmpDist = mkdtempSync(path.join(tmpdir(), 'masajid-mjs-test-'))
     const assetsDir = path.join(tmpDist, 'assets')
+    const cmapsDir = path.join(tmpDist, 'pdfjs', 'cmaps')
+    const fontsDir = path.join(tmpDist, 'pdfjs', 'standard_fonts')
     mkdirSync(assetsDir, { recursive: true })
+    mkdirSync(cmapsDir, { recursive: true })
+    mkdirSync(fontsDir, { recursive: true })
     writeFileSync(path.join(assetsDir, 'pdf.worker.min-test.mjs'), 'export default {};\n', 'utf8')
+    writeFileSync(path.join(cmapsDir, 'Adobe-Identity-UCS2.bcmap'), Buffer.from([1, 2, 3, 4]))
+    writeFileSync(path.join(fontsDir, 'LiberationSans-Regular.pfb'), Buffer.from([0x80, 0x01, 0x00]))
 
     const server = createServer((req, res) => serveStaticFile(tmpDist, req, res, true))
     server.listen(0, '127.0.0.1')
@@ -184,9 +193,22 @@ describe('Static server PDF.js worker (.mjs) MIME type & CSP policy', () => {
       expect(res.status).toBe(200)
       expect(res.headers.get('content-type')).toBe('application/javascript; charset=utf-8')
       const csp = res.headers.get('content-security-policy') ?? ''
+      expect(csp).toContain("font-src 'self' data: blob:")
       expect(csp).toContain("worker-src 'self' blob:")
       expect(csp).toContain("connect-src 'self' blob:")
       expect(csp).toContain("img-src 'self' data: blob:")
+
+      const cmapRes = await fetch(`${origin}/pdfjs/cmaps/Adobe-Identity-UCS2.bcmap`)
+      expect(cmapRes.status).toBe(200)
+      expect(cmapRes.headers.get('content-type')).toBe('application/octet-stream')
+
+      const fontRes = await fetch(`${origin}/pdfjs/standard_fonts/LiberationSans-Regular.pfb`)
+      expect(fontRes.status).toBe(200)
+      expect(fontRes.headers.get('content-type')).toBe('application/x-font-type1')
+
+      // Missing /pdfjs/ files must return 404 (not SPA index.html fallback)
+      const missingRes = await fetch(`${origin}/pdfjs/cmaps/nonexistent.bcmap`)
+      expect(missingRes.status).toBe(404)
     } finally {
       server.close()
       rmSync(tmpDist, { recursive: true, force: true })

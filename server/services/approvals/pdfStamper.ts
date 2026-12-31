@@ -97,7 +97,7 @@ async function renderTransparentHtmlToPng(html: string, widthPx: number, heightP
   const browser = await getPdfBrowser()
   const context = await browser.newContext({
     viewport: { width: widthPx, height: heightPx },
-    deviceScaleFactor: 2,
+    deviceScaleFactor: 3,
     offline: true,
   })
   const page = await context.newPage()

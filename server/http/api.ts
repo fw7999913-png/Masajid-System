@@ -36,7 +36,7 @@ import {
 } from './originPolicy.ts'
 
 export const SECURITY_CSP =
-  "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; worker-src 'self' blob:; font-src 'self' data:; connect-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+  "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; worker-src 'self' blob:; font-src 'self' data: blob:; connect-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 
 export function applySecurityHeaders(res: ServerResponse, isSecure = false): void {
   res.setHeader('X-Content-Type-Options', 'nosniff')

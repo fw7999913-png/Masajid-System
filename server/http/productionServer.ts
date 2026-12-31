@@ -29,6 +29,8 @@ export const MIME_TYPES: Record<string, string> = {
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',
   '.ttf': 'font/ttf',
+  '.pfb': 'application/x-font-type1',
+  '.bcmap': 'application/octet-stream',
 }
 
 export function serveStaticFile(
@@ -67,9 +69,13 @@ export function serveStaticFile(
     }
   }
 
-  // SPA fallback to dist/index.html for client-side routes (never for missing /assets/* or /icons/* files)
+  // SPA fallback to dist/index.html for client-side routes (never for missing /assets/*, /icons/*, or /pdfjs/* files)
   if (!filePath) {
-    if (normalizedRel.startsWith('assets/') || normalizedRel.startsWith('icons/')) {
+    if (
+      normalizedRel.startsWith('assets/') ||
+      normalizedRel.startsWith('icons/') ||
+      normalizedRel.startsWith('pdfjs/')
+    ) {
       res.statusCode = 404
       res.end('Not Found')
       return
@@ -92,7 +98,7 @@ export function serveStaticFile(
   res.setHeader('Content-Length', String(content.length))
   const cacheControl = normalizedRel.startsWith('assets/')
     ? 'public, max-age=31536000, immutable'
-    : normalizedRel.startsWith('icons/')
+    : normalizedRel.startsWith('icons/') || normalizedRel.startsWith('pdfjs/')
       ? 'public, max-age=604800'
       : 'no-cache'
   res.setHeader('Cache-Control', cacheControl)

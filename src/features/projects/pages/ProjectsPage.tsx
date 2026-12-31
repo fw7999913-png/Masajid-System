@@ -17,6 +17,7 @@ import { Icon } from '../../../shared/components/Icon'
 import { EmptyState } from '../../../shared/components/EmptyState'
 import { errorMessage } from '../../../shared/lib/api'
 import { formatNumber } from '../../../shared/lib/formatNumber'
+import { ApprovalsListWidget } from '../../approvals/components/ApprovalsListWidget'
 import {
   DEMO_TRASH_CHANGED_EVENT,
   demoGetDeletedProjectIds,
@@ -185,15 +186,6 @@ export function ProjectsPage({
     setQuickPickMode(target)
   }
 
-  function handleScrollToActiveProjects() {
-    const el = document.getElementById('active-projects-section')
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    } else {
-      navigate('/projects')
-    }
-  }
-
   const statusOrder: PortalProjectStatus[] = kpis.hasPlanned
     ? ['active', 'delayed', 'completed', 'planned']
     : ['active', 'delayed', 'completed']
@@ -289,47 +281,61 @@ export function ProjectsPage({
               </div>
             </button>
 
-            <button
-              type="button"
+            <Link
+              to="/approvals?module=projects"
               className="bento-action-card bento-action-card--sky bento-action-card--span-mobile"
-              onClick={handleScrollToActiveProjects}
             >
               <div className="bento-action-top">
                 <span className="bento-action-icon bento-action-icon--sky" aria-hidden="true">
-                  <Icon name="mosque" />
+                  <Icon name="pen" />
                 </span>
                 <span className="bento-action-arrow" aria-hidden="true">
                   <Icon name="arrowUpRight" />
                 </span>
               </div>
               <div className="bento-action-body">
-                <h3>المشاريع النشطة</h3>
-                <p>{formatNumber(kpis.inProgressCount)} مساجد قيد المتابعة</p>
+                <h3>قسم الاعتمادات</h3>
+                <p>التوقيع والاعتماد المباشر</p>
               </div>
-            </button>
+            </Link>
           </div>
         </section>
       )}
 
-      {/* 3. Active Projects Section (Horizontal Scroll on Mobile Home, Bento Grid / Table on Desktop) */}
-      <section
-        id="active-projects-section"
-        className="bento-section bento-projects-section"
-        aria-label="المشاريع النشطة"
-      >
-        <div className="bento-section-head">
-          <h2>{isDirectoryView ? 'جميع المشاريع الميدانية' : 'المشاريع النشطة'}</h2>
-          {!isDirectoryView ? (
-            <Link className="bento-view-all-link" to="/projects">
+      {/* 3. Home View -> Approvals Section («قسم الاعتمادات»); Directory View (/projects) -> All Field Projects */}
+      {!isDirectoryView ? (
+        <section
+          id="approvals-home-section"
+          className="bento-section bento-projects-section"
+          aria-label="قسم الاعتمادات"
+        >
+          <div className="bento-section-head">
+            <h2>قسم الاعتمادات</h2>
+            <Link className="bento-view-all-link" to="/approvals?module=projects">
               <span>عرض الكل</span>
               <span aria-hidden="true">←</span>
             </Link>
-          ) : (
+          </div>
+
+          <ApprovalsListWidget
+            user={supervisor}
+            connected={Boolean(connected)}
+            moduleKey="projects"
+            embeddedInHome
+          />
+        </section>
+      ) : (
+        <section
+          id="active-projects-section"
+          className="bento-section bento-projects-section"
+          aria-label="جميع المشاريع الميدانية"
+        >
+          <div className="bento-section-head">
+            <h2>جميع المشاريع الميدانية</h2>
             <Link className="bento-view-all-link" to="/">
               <span>العودة للرئيسية</span>
             </Link>
-          )}
-        </div>
+          </div>
 
         {/* Clean Filter, Search & View Toggle Toolbar */}
         <div className="bento-directory-toolbar">
@@ -586,6 +592,7 @@ export function ProjectsPage({
           </div>
         )}
       </section>
+      )}
 
       {!connected && (
         <aside className="demo-note">

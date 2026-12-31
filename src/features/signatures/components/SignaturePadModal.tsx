@@ -30,8 +30,8 @@ export function SignaturePadModal({
     if (!canvas) return
     const ctx = canvas.getContext('2d')
     if (!ctx) return
-    ctx.fillStyle = '#ffffff'
-    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    // Keep transparent alpha channel so exported PNG stamps cleanly over original PDFs
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
   }, [])
 
   function getPoint(e: ReactPointerEvent<HTMLCanvasElement>) {
@@ -81,8 +81,7 @@ export function SignaturePadModal({
     if (!canvas) return
     const ctx = canvas.getContext('2d')
     if (!ctx) return
-    ctx.fillStyle = '#ffffff'
-    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
     setHasInk(false)
   }
 

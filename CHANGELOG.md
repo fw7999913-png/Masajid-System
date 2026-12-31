@@ -1,5 +1,18 @@
 # سجل التغييرات
 
+## قسم الاعتمادات والتوقيع المباشر على الوثائق الأصلية (الخطوات 1–3) — 31 ديسمبر 2026
+
+- **الخطوة 1 — قاعدة البيانات، المحرك الموحّد في الخادم، وخدمة ختم PDF والـ QR ([`db/migrations/021_approvals_engine.sql`](db/migrations/021_approvals_engine.sql)):**
+  - إنشاء جداول النواة الموحّدة `app.approval_requests` و`app.approval_steps` و`app.approval_templates` (ضمن النطاق `001`–`399`) لخدمة الأقسام الثلاثة (`projects` / `inventory` / `management`) عبر `module_key`، مع سياسات PostgreSQL RLS صارمة وtriggers لـ `internal.audit_change()` وقفل دائم بعد `locked_at` ومنع `DELETE` النهائي على `masajid_runtime`.
+  - بناء [`server/services/approvals/pdfStamper.ts`](server/services/approvals/pdfStamper.ts) بالحل الهجين (`pdf-lib` + `qrcode` + Chromium المحلي بخط `IBM Plex Sans Arabic`) للختم المباشر فوق PDF الأصلي والصور المحوّلة لـ PDF مع مراعاة دوران الصفحات (`0°/90°/180°/270°`)، ودعم إضافة صفحة توقيعات مستقلة عبر `copyPages`، وختم باركود التحقق QR عند القفل النهائي.
+  - بناء [`server/services/approvals/approvalsService.ts`](server/services/approvals/approvalsService.ts) وربط مسارات `/api/approvals/*` في [`server/http/api.ts`](server/http/api.ts) مع الفرض المزدوج للصلاحيات عبر [`server/domain/authorization.ts`](server/domain/authorization.ts) (حجب `contractor`/`consultant` ومنع `viewer` من الإنشاء، وتمكين التوقيع التسلسلي الذرّي عبر الأقسام، ودورة الإعادة للتعديل وإبطال التوقيعات وإعادة الإرسال، وإدارة القوالب، والتحقق بالـ QR)، وتغطيتها باختبارات الخادم في [`tests/server/approvals.test.ts`](tests/server/approvals.test.ts).
+- **الخطوة 2 — واجهات Soft Bento PWA والتوقيع الشفاف وعرض PDF محليًا:**
+  - تحديث [`src/features/signatures/components/SignaturePadModal.tsx`](src/features/signatures/components/SignaturePadModal.tsx) لتصدير PNG شفاف تمامًا، وإضافة بطاقة «توقيعي المحفوظ» مباشرة في [`src/app/ProfilePage.tsx`](src/app/ProfilePage.tsx).
+  - إضافة بطاقة «بانتظار اعتمادي» الموحّدة في [`src/app/AssociationPortalPage.tsx`](src/app/AssociationPortalPage.tsx)، واستبدال بطاقة وقائمة «المشاريع النشطة» في رئيسية المشاريع ([`src/features/projects/pages/ProjectsPage.tsx`](src/features/projects/pages/ProjectsPage.tsx)) بـ «قسم الاعتمادات» مع إبقاء بطاقة الترحيب الكريمية ودليل `/projects` كما هما.
+  - إنشاء واجهات [`src/features/approvals/`](src/features/approvals/pages/ApprovalsListPage.tsx) (`ApprovalsListPage`, `ApprovalEditorPage`, `ApprovalDetailPage`, `ApprovalsListWidget`, `DocumentSignatureCanvas`) مع تحزيم `pdfjs-dist` worker محليًا عبر Vite دون أي CDN خارجي، ودعم السحب باللمس (`touch-action: none`)، وزر «تذكير عبر واتساب» أعلى صفحة التفاصيل، وبيانات المعاينة المستقلة لـ `Masajid-Preview.html`، واختبارات الواجهة في [`src/features/approvals/ApprovalsUi.test.tsx`](src/features/approvals/ApprovalsUi.test.tsx).
+- **الخطوة 3 — التوثيق والحوكمة والتحقق النهائي:**
+  - تحديث [`AGENTS.md`](AGENTS.md) و[`docs/specs/02-نموذج-البيانات.md`](docs/specs/02-%D9%86%D9%85%D9%88%D8%B0%D8%AC-%D8%A7%D9%84%D8%A8%D9%8A%D8%A7%D9%86%D8%A7%D8%AA.md) و[`docs/specs/03-الصلاحيات.md`](docs/specs/03-%D8%A7%D9%84%D8%B5%D9%84%D8%A7%D8%AD%D9%8A%D8%A7%D8%AA.md) و[`docs/specs/05-سجل-القرارات.md`](docs/specs/05-%D8%B3%D8%AC%D9%84-%D8%A7%D9%84%D9%82%D8%B1%D8%A7%D8%B1%D8%A7%D8%AA.md) مع الإبقاء التام على نطاقات الترحيلات (`001`–`399`، `400`–`499`، `500`–`599`).
+
 ## الدفعة الثالثة: الصلاحيات الموحّدة، ملكية وقفل الاستمارات، صلاحية رافد، والأوسمة الفردية — 30 ديسمبر 2026
 
 - **الخطوة 1 — بوابة الأقسام الموحّدة، نوع الحساب، والأوسمة الفردية (`db/migrations/019_unified_permissions_and_preferences.sql`):**

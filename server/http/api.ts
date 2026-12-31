@@ -12,9 +12,10 @@ import { DefectsService } from '../services/defects.ts'
 import { SignaturesService } from '../services/signatures.ts'
 import { ArchiveService } from '../services/archive/archiveService.ts'
 import { TrashConflictError, TrashService } from '../services/trash.ts'
+import { ApprovalConflictError, ApprovalsService } from '../services/approvals/approvalsService.ts'
 import { WorkspaceService, type BinaryContentResult } from '../services/workspace.ts'
 import { parseReportFormat, ReportsService, type GeneratedReport } from '../services/reports/reportsService.ts'
-import { ForbiddenError, requireModuleAccess } from '../domain/authorization.ts'
+import { ForbiddenError, isExternalAccount, requireModuleAccess } from '../domain/authorization.ts'
 import { NotFoundError } from '../domain/errors.ts'
 import { ValidationError } from '../contracts/validation.ts'
 import { MAX_IMAGE_BYTES, PayloadTooLargeError, UnsupportedMediaError } from '../storage/imageValidation.ts'
@@ -201,6 +202,7 @@ export function createApi(
   const archive = new ArchiveService(pool, resolvedStorage)
   const trash = new TrashService(pool, resolvedStorage, options.trashRetentionDays)
   const workspace = new WorkspaceService(pool, resolvedStorage)
+  const approvals = new ApprovalsService(pool, resolvedStorage, policy.primaryOrigin)
 
   return async (req: IncomingMessage, res: ServerResponse) => {
     const requestSecure = isSecureRequest(req, policy.primaryProtocol, forceCookieSecure, trustProxy)
@@ -897,9 +899,111 @@ export function createApi(
         }
       }
 
+      // Unified Core Approvals & Direct PDF/Image Signing Engine (projects / inventory / management)
+      if (reqPath === '/api/approvals' || reqPath.startsWith('/api/approvals/')) {
+        if (isExternalAccount(user)) {
+          throw new ForbiddenError('حسابات المقاولين والاستشاريين محجوبة عن نظام الاعتمادات.')
+        }
+        if (reqPath === '/api/approvals/signers' && method === 'GET') {
+          return send(200, await approvals.listInternalSigners(actor, user))
+        }
+        if (reqPath === '/api/approvals/pending-mine' && method === 'GET') {
+          return send(200, await approvals.listPendingMine(actor, user))
+        }
+        const approvalVerifyCode = reqPath.match(/^\/api\/approvals\/verify\/([^/]+)$/)?.[1]
+        if (approvalVerifyCode && method === 'GET') {
+          return send(200, await approvals.verifyByCode(actor, user, decodeURIComponent(approvalVerifyCode)))
+        }
+        if (reqPath === '/api/approvals/upload-source' && method === 'POST') {
+          const data = await binaryBody(req, MAX_DOCUMENT_BYTES)
+          const declaredType = typeof req.headers['content-type'] === 'string' ? req.headers['content-type'] : undefined
+          const filename = decodeHeader(req.headers['x-filename'])
+          const moduleKey = parsedUrl.searchParams.get('moduleKey') ?? decodeHeader(req.headers['x-module-key']) ?? 'projects'
+          return send(201, await approvals.uploadSourceDocument(actor, user, moduleKey, data, declaredType, filename))
+        }
+        if (reqPath === '/api/approvals/templates') {
+          if (method === 'GET') {
+            return send(200, await approvals.listTemplates(actor, user, parsedUrl.searchParams.get('moduleKey') ?? undefined))
+          }
+          if (method === 'POST') {
+            return send(201, await approvals.createTemplate(actor, user, await body(req)))
+          }
+        }
+        const approvalTemplateArchive = reqPath.match(/^\/api\/approvals\/templates\/([^/]+)\/archive$/)?.[1]
+        if (approvalTemplateArchive && method === 'POST') {
+          await body(req)
+          await approvals.archiveTemplate(actor, user, decodeURIComponent(approvalTemplateArchive))
+          return send(204)
+        }
+        const approvalTemplateId = reqPath.match(/^\/api\/approvals\/templates\/([^/]+)$/)?.[1]
+        if (approvalTemplateId && method === 'PATCH') {
+          return send(200, await approvals.updateTemplate(actor, user, decodeURIComponent(approvalTemplateId), await body(req)))
+        }
+        if (reqPath === '/api/approvals') {
+          if (method === 'GET') {
+            return send(200, await approvals.listRequests(actor, user, {
+              moduleKey: parsedUrl.searchParams.get('moduleKey') ?? undefined,
+              filter: parsedUrl.searchParams.get('filter') ?? undefined,
+              projectId: parsedUrl.searchParams.get('projectId') ?? undefined,
+              query: parsedUrl.searchParams.get('q') ?? undefined,
+            }))
+          }
+          if (method === 'POST') {
+            return send(201, await approvals.createRequest(actor, user, await body(req, 262144)))
+          }
+        }
+        const approvalSourceId = reqPath.match(/^\/api\/approvals\/([^/]+)\/source$/)?.[1]
+        if (approvalSourceId && method === 'GET') {
+          const file = await approvals.readSourceFile(actor, user, decodeURIComponent(approvalSourceId))
+          const forceDownload = parsedUrl.searchParams.get('download') === '1'
+          return sendBinaryContent(file, 'approval-source', forceDownload)
+        }
+        const approvalStampedId = reqPath.match(/^\/api\/approvals\/([^/]+)\/stamped$/)?.[1]
+        if (approvalStampedId && method === 'GET') {
+          const file = await approvals.readStampedFile(actor, user, decodeURIComponent(approvalStampedId))
+          const forceDownload = parsedUrl.searchParams.get('download') === '1'
+          return sendBinaryContent(file, 'approval-stamped', forceDownload)
+        }
+        const approvalSignId = reqPath.match(/^\/api\/approvals\/([^/]+)\/sign$/)?.[1]
+        if (approvalSignId && method === 'POST') {
+          return send(200, await approvals.signCurrentStep(actor, user, decodeURIComponent(approvalSignId), await body(req, 4 * 1024 * 1024)))
+        }
+        const approvalReturnId = reqPath.match(/^\/api\/approvals\/([^/]+)\/return$/)?.[1]
+        if (approvalReturnId && method === 'POST') {
+          return send(200, await approvals.returnCurrentStep(actor, user, decodeURIComponent(approvalReturnId), await body(req)))
+        }
+        const approvalRejectId = reqPath.match(/^\/api\/approvals\/([^/]+)\/reject$/)?.[1]
+        if (approvalRejectId && method === 'POST') {
+          return send(200, await approvals.rejectCurrentStep(actor, user, decodeURIComponent(approvalRejectId), await body(req)))
+        }
+        const approvalResubmitId = reqPath.match(/^\/api\/approvals\/([^/]+)\/resubmit$/)?.[1]
+        if (approvalResubmitId && method === 'POST') {
+          return send(200, await approvals.resubmitRequest(actor, user, decodeURIComponent(approvalResubmitId), await body(req, 262144)))
+        }
+        const approvalArchiveId = reqPath.match(/^\/api\/approvals\/([^/]+)\/archive$/)?.[1]
+        if (approvalArchiveId && method === 'POST') {
+          await body(req)
+          await approvals.archiveRequest(actor, user, decodeURIComponent(approvalArchiveId))
+          return send(204)
+        }
+        const approvalId = reqPath.match(/^\/api\/approvals\/([^/]+)$/)?.[1]
+        if (approvalId) {
+          if (method === 'GET') {
+            return send(200, await approvals.getRequestDetail(actor, user, decodeURIComponent(approvalId)))
+          }
+          if (method === 'PATCH') {
+            return send(200, await approvals.updateRequest(actor, user, decodeURIComponent(approvalId), await body(req, 262144)))
+          }
+        }
+      }
+
       throw new HttpError(404, 'المورد غير موجود.')
     } catch (error) {
-      if (error instanceof TrashConflictError || error instanceof FormConflictError) {
+      if (
+        error instanceof TrashConflictError ||
+        error instanceof FormConflictError ||
+        error instanceof ApprovalConflictError
+      ) {
         return send(409, { message: error.message, code: error.code })
       }
       if (error instanceof ForbiddenError && error.message && error.message !== 'Forbidden') {

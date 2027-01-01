@@ -329,6 +329,69 @@
   background: linear-gradient(180deg, rgba(20, 26, 23, 0) 0%, rgba(20, 26, 23, 0.72) 32%, rgba(16, 22, 19, 0.92) 100%);
 }
 
+/* Inline Quick Note Fallback Bar (shown when dictation fails or is unsupported) */
+.iv-quick-note-bar {
+  width: calc(100% - 28px);
+  max-width: 420px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 999px;
+  background: rgba(20, 30, 26, 0.9);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.iv-quick-note-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 0.84rem;
+}
+
+.iv-quick-note-input::placeholder {
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.iv-quick-note-input:focus {
+  outline: 2px solid #6ee7b7;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.iv-quick-note-save,
+.iv-quick-note-cancel {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: none;
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.iv-quick-note-save {
+  background: var(--iv-green);
+  color: #ffffff;
+}
+
+.iv-quick-note-cancel {
+  background: rgba(255, 255, 255, 0.14);
+  color: #e8eeeb;
+}
+
 /* 0.5x | 1x | 2x Zoom Bar */
 .iv-zoom-bar {
   display: inline-flex;

@@ -95,18 +95,36 @@ export function InstantCameraView({
   const [shutterFlash, setShutterFlash] = useState(false)
   const [capturing, setCapturing] = useState(false)
   const [hardwareZoomActive, setHardwareZoomActive] = useState(false)
+  const [quickNoteOpen, setQuickNoteOpen] = useState(false)
+  const [quickNoteText, setQuickNoteText] = useState('')
+  const quickNoteInputRef = useRef<HTMLInputElement>(null)
 
   const dictation = useSpeechDictation({
     onTranscript: (text) => {
       onVoiceNote(text)
     },
     onUnsupported: () => {
-      onNotice('الإملاء الصوتي غير مدعوم هنا — يمكنك الكتابة في شاشة المراجعة')
+      onNotice('الإملاء الصوتي غير مدعوم هنا — تم فتح حقل الكتابة السريعة')
     },
     onError: (msg) => {
       onNotice(msg)
     },
+    onFallback: () => {
+      setQuickNoteOpen(true)
+      window.setTimeout(() => quickNoteInputRef.current?.focus(), 60)
+    },
   })
+
+  const handleSubmitQuickNote = () => {
+    const clean = quickNoteText.trim()
+    if (!clean) {
+      setQuickNoteOpen(false)
+      return
+    }
+    onVoiceNote(clean)
+    setQuickNoteText('')
+    setQuickNoteOpen(false)
+  }
 
   const stopStream = useCallback(() => {
     const active = streamRef.current
@@ -380,6 +398,44 @@ export function InstantCameraView({
 
         {/* Bottom Dock Container (Zero-Scroll) */}
         <div className="iv-cam-bottom-dock">
+          {/* Quick Inline Text Fallback when Microphone Dictation Fails / Is Unsupported */}
+          {quickNoteOpen && (
+            <form
+              className="iv-quick-note-bar"
+              onSubmit={(e) => {
+                e.preventDefault()
+                handleSubmitQuickNote()
+              }}
+            >
+              <input
+                ref={quickNoteInputRef}
+                type="text"
+                maxLength={400}
+                className="iv-quick-note-input"
+                aria-label="كتابة ملاحظة سريعة"
+                placeholder="اكتب ملاحظتك السريعة هنا..."
+                value={quickNoteText}
+                onChange={(e) => setQuickNoteText(e.target.value)}
+              />
+              <button
+                type="submit"
+                className="iv-quick-note-save"
+                aria-label="حفظ الملاحظة"
+              >
+                <IconCheck size={16} />
+                <span>حفظ</span>
+              </button>
+              <button
+                type="button"
+                className="iv-quick-note-cancel"
+                aria-label="إغلاق حقل الملاحظة"
+                onClick={() => setQuickNoteOpen(false)}
+              >
+                إلغاء
+              </button>
+            </form>
+          )}
+
           {/* 0.5x | 1x | 2x Zoom Pill */}
           <div className="iv-zoom-bar" role="group" aria-label="التقريب والعدسات">
             {ZOOM_LEVELS.map((level) => {

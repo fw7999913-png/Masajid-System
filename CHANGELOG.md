@@ -1,5 +1,10 @@
 # سجل التغييرات
 
+## إصلاح عاجل لإذن الميكروفون والإملاء الصوتي في الزيارة الميدانية الفورية — 1 يناير 2027
+
+- **ترويسة الأمان (`server/http/api.ts`):** تحديث `Permissions-Policy` (المطبّقة على API وخادم الإنتاج `productionServer.ts`) من `camera=(self), microphone=(), geolocation=()` إلى `camera=(self), microphone=(self), geolocation=()` للسماح بالميكروفون للموقع نفسه، وإضافة تحقق خادم في [`tests/server/approvals.test.ts`](tests/server/approvals.test.ts).
+- **الإملاء الصوتي وطلب الإذن ([`src/features/field/lib/useSpeechDictation.ts`](src/features/field/lib/useSpeechDictation.ts) و[`InstantCameraView.tsx`](src/features/field/components/InstantCameraView.tsx)):** فحص حالة إذن الميكروفون (`navigator.permissions.query`) قبل تشغيل `SpeechRecognition`، وإطلاق `navigator.mediaDevices.getUserMedia({ audio: true })` مع إيقاف المسارات فورًا قبل `recognition.start()` عند الحاجة لإظهار مربع الإذن الرسمي على Android Chrome دون تعارض، والتفريق الدقيق بين `not-allowed` و`service-not-allowed` و`no-speech`، وفتح حقل كتابة سريعة تلقائيًا كبديل فوري عند تعذّر الإملاء، مع اختبارات وحدة في [`src/features/field/lib/useSpeechDictation.test.ts`](src/features/field/lib/useSpeechDictation.test.ts).
+
 ## الزيارة الميدانية الفورية (Camera-First) — 1 يناير 2027
 
 - **إعادة بناء شاشة «المتابعة اليومية والزيارة الميدانية» بتجربة Zero-Scroll بيد واحدة (Green Soft Bento UI وبصفر إيموجي):**

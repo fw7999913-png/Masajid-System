@@ -15,7 +15,7 @@ import { PDFDocument, PDFName, degrees } from 'pdf-lib'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { hashPassword } from '../../server/auth/password.ts'
 import { ForbiddenError } from '../../server/domain/authorization.ts'
-import { createApi, SECURITY_CSP } from '../../server/http/api.ts'
+import { createApi, PERMISSIONS_POLICY, SECURITY_CSP } from '../../server/http/api.ts'
 import { MIME_TYPES, serveStaticFile } from '../../server/http/productionServer.ts'
 import { ApprovalConflictError, ApprovalsService } from '../../server/services/approvals/approvalsService.ts'
 import {
@@ -335,6 +335,11 @@ describe('Static server PDF.js worker (.mjs) & local cmaps/standard_fonts MIME t
       expect(csp).toContain("worker-src 'self' blob:")
       expect(csp).toContain("connect-src 'self' blob:")
       expect(csp).toContain("img-src 'self' data: blob:")
+      expect(PERMISSIONS_POLICY).toBe('camera=(self), microphone=(self), geolocation=()')
+      const permissionsPolicy = res.headers.get('permissions-policy') ?? ''
+      expect(permissionsPolicy).toContain('camera=(self)')
+      expect(permissionsPolicy).toContain('microphone=(self)')
+      expect(permissionsPolicy).not.toContain('microphone=()')
 
       const cmapRes = await fetch(`${origin}/pdfjs/cmaps/Adobe-Identity-UCS2.bcmap`)
       expect(cmapRes.status).toBe(200)

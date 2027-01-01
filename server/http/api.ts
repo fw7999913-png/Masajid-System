@@ -38,12 +38,14 @@ import {
 export const SECURITY_CSP =
   "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; worker-src 'self' blob:; font-src 'self' data: blob:; connect-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 
+export const PERMISSIONS_POLICY = 'camera=(self), microphone=(self), geolocation=()'
+
 export function applySecurityHeaders(res: ServerResponse, isSecure = false): void {
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader('X-Frame-Options', 'DENY')
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
   res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
-  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()')
+  res.setHeader('Permissions-Policy', PERMISSIONS_POLICY)
   res.setHeader('Content-Security-Policy', SECURITY_CSP)
   if (isSecure) {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')

@@ -1,14 +1,29 @@
 import type { Pool, PoolClient } from 'pg'
+import {
+  CONTRACTOR_DEFECTS_SECTION_ID,
+  DAILY_VISIT_V2_PREFIX,
+  DEFAULT_STICKY_SECTIONS,
+  QUICK_SHOTS_SECTION_ID,
+  type DailyVisitV2Payload,
+} from '../../shared/dailyVisit.ts'
 import type {
   AllowedImageMediaType,
   AttachmentRecord,
   AttachmentScope,
+  InternalResolutionStatus,
   ObservationCategory,
   ObservationRecord,
   ObservationStatus,
   PhotoRole,
+  SortStatus,
+  VisitRafidDbStatus,
   VisitRecord,
 } from '../../shared/field.ts'
+import {
+  computeUpdatedPhotoSorting,
+  parseDailyPayloadRaw,
+  resolveSectionLabel,
+} from '../../shared/rafidSorting.ts'
 import { inputObject, text, uuid, ValidationError } from '../contracts/validation.ts'
 import { withActor, type TrustedSession } from '../data/session.ts'
 import { ForbiddenError, requirePermission } from '../domain/authorization.ts'
@@ -20,6 +35,8 @@ import { applyFieldPhotoWatermark } from './watermark.ts'
 const timestampPattern = /^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d{1,6})?)?(?:Z|[+-]\d\d:\d\d)$/
 const validStatuses: readonly ObservationStatus[] = ['open', 'in_progress', 'resolved']
 const validPhotoRoles: readonly PhotoRole[] = ['general', 'before', 'after']
+const validSortStatuses: readonly SortStatus[] = ['pending', 'sorted']
+const validInternalStatuses: readonly InternalResolutionStatus[] = ['open', 'resolved']
 
 function isoTimestamp(value: unknown, field: string): string {
   if (typeof value !== 'string' || !timestampPattern.test(value) || Number.isNaN(Date.parse(value))) {
@@ -64,6 +81,12 @@ interface AttachmentRow {
   byteSize: string | number
   originalFilename: string | null
   caption: string | null
+  sections?: string[] | null
+  primarySection?: string | null
+  isStarred?: boolean
+  isExcluded?: boolean
+  sortStatus?: SortStatus
+  internalStatus?: InternalResolutionStatus
   createdBy: string
   createdByName: string
   createdAt: Date | string
@@ -85,6 +108,12 @@ function mapAttachment(row: AttachmentRow): AttachmentRecord {
     byteSize: Number(row.byteSize),
     originalFilename: row.originalFilename,
     caption: row.caption,
+    sections: Array.isArray(row.sections) ? row.sections : [],
+    primarySection: row.primarySection ?? null,
+    isStarred: Boolean(row.isStarred),
+    isExcluded: Boolean(row.isExcluded),
+    sortStatus: row.sortStatus ?? 'pending',
+    internalStatus: row.internalStatus ?? 'open',
     createdBy: row.createdBy,
     createdByName: row.createdByName,
     createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : row.createdAt,
@@ -118,8 +147,10 @@ async function selectAttachments(db: PoolClient, projectId: string, visitId: str
     `SELECT a.id, a.project_id AS "projectId", a.visit_id AS "visitId", a.observation_id AS "observationId",
       a.form_submission_id AS "formSubmissionId", a.form_field_key AS "formFieldKey", a.form_context_key AS "formContextKey",
       a.scope_type AS "scopeType", a.photo_role AS "photoRole", a.media_type AS "mediaType", a.byte_size AS "byteSize",
-      a.original_filename AS "originalFilename", a.caption, a.created_by AS "createdBy",
-      a.created_by_name AS "createdByName", a.created_at AS "createdAt",
+      a.original_filename AS "originalFilename", a.caption,
+      a.sections, a.primary_section AS "primarySection", a.is_starred AS "isStarred",
+      a.is_excluded AS "isExcluded", a.sort_status AS "sortStatus", a.internal_status AS "internalStatus",
+      a.created_by AS "createdBy", a.created_by_name AS "createdByName", a.created_at AS "createdAt",
       ${attachmentCanEditSql} AS "canEdit"
      FROM app.attachments a
      WHERE a.project_id=$1 AND a.archived_at IS NULL
@@ -177,10 +208,13 @@ function mapObservation(row: ObservationRow, attachments: AttachmentRecord[]): O
 async function selectVisits(db: PoolClient, projectId: string, visitId: string | null): Promise<VisitRecord[]> {
   const visitsResult = await db.query<{
     id: string; projectId: string; occurredAt: Date | string; notes: string; followUpActions: string
+    rafidStatus: VisitRafidDbStatus; rafidExportedAt: Date | string | null; internalStatus: InternalResolutionStatus
     createdBy: string; createdByName: string; createdAt: Date | string; updatedAt: Date | string; canEdit: boolean
   }>(
     `SELECT v.id, v.project_id AS "projectId", v.occurred_at AS "occurredAt", v.notes,
-      v.follow_up_actions AS "followUpActions", v.created_by AS "createdBy",
+      v.follow_up_actions AS "followUpActions", v.rafid_status AS "rafidStatus",
+      v.rafid_exported_at AS "rafidExportedAt", v.internal_status AS "internalStatus",
+      v.created_by AS "createdBy",
       v.created_by_name AS "createdByName", v.created_at AS "createdAt",
       v.updated_at AS "updatedAt", internal.edits_visit(v.id) AS "canEdit"
      FROM app.visits v
@@ -231,6 +265,9 @@ async function selectVisits(db: PoolClient, projectId: string, visitId: string |
     occurredAt: toIso(v.occurredAt),
     notes: v.notes,
     followUpActions: v.followUpActions,
+    rafidStatus: v.rafidStatus ?? 'new',
+    rafidExportedAt: v.rafidExportedAt ? toIso(v.rafidExportedAt) : null,
+    internalStatus: v.internalStatus ?? 'open',
     createdBy: v.createdBy,
     createdByName: v.createdByName,
     createdAt: toIso(v.createdAt),
@@ -389,6 +426,32 @@ export class FieldService {
         [pid, vid, occurredAt, notes, followUpActions],
       )
       if (updated.rowCount !== 1) throw new NotFoundError('Visit not found')
+
+      if (followUpActions) {
+        const parsed = parseDailyPayloadRaw(followUpActions)
+        if (parsed?.photoSections && typeof parsed.photoSections === 'object') {
+          for (const [attId, secList] of Object.entries(parsed.photoSections)) {
+            if (!Array.isArray(secList)) continue
+            const clean = Array.from(
+              new Set(secList.filter((s): s is string => typeof s === 'string' && s.trim().length > 0).map((s) => s.trim())),
+            )
+            if (clean.length === 0) continue
+            const nonQuick = clean.filter((s) => s !== QUICK_SHOTS_SECTION_ID)
+            const primary =
+              nonQuick.find((s) => s !== CONTRACTOR_DEFECTS_SECTION_ID) ?? clean[0] ?? null
+            const sortStatus: SortStatus = nonQuick.length === 0 ? 'pending' : 'sorted'
+            await db.query(
+              `UPDATE app.attachments
+               SET sections = $3,
+                   primary_section = $4,
+                   sort_status = $5
+               WHERE project_id = $1 AND visit_id = $2 AND id::text = $6 AND archived_at IS NULL`,
+              [pid, vid, clean, primary, sortStatus, attId],
+            )
+          }
+        }
+      }
+
       return (await selectVisits(db, pid, vid))[0]!
     })
   }
@@ -862,6 +925,451 @@ export class FieldService {
         if (msg.includes('ENTITY_NOT_FOUND')) throw new NotFoundError('Visit not found')
         throw err
       }
+    })
+  }
+
+  async setVisitsRafidStatusBulk(
+    session: TrustedSession,
+    projectId: string,
+    input: unknown,
+  ): Promise<{ updated: Array<{ visitId: string; rafidStatus: 'pending' | 'uploaded'; rafidUploadedAt: string | null }> }> {
+    const pid = uuid(projectId, 'projectId')
+    const obj = inputObject(input, ['visitIds', 'rafidStatus'])
+    if (!Array.isArray(obj.visitIds) || obj.visitIds.length === 0 || obj.visitIds.length > 100) {
+      throw new ValidationError('visitIds: expected non-empty array of up to 100 visit IDs')
+    }
+    const visitIds = Array.from(new Set(obj.visitIds.map((v, idx) => uuid(v, `visitIds[${idx}]`))))
+    const rawStatus = obj.rafidStatus
+    const status: 'pending' | 'uploaded' | null =
+      rawStatus === 'uploaded' || rawStatus === 'exported'
+        ? 'uploaded'
+        : rawStatus === 'pending' || rawStatus === 'new'
+          ? 'pending'
+          : null
+    if (!status) {
+      throw new ValidationError('rafidStatus: expected pending/new or uploaded/exported')
+    }
+
+    return withActor(this.pool, session, async (db) => {
+      const updated: Array<{ visitId: string; rafidStatus: 'pending' | 'uploaded'; rafidUploadedAt: string | null }> = []
+      for (const vid of visitIds) {
+        try {
+          const res = await db.query<{
+            result: { visitId: string; rafidStatus: 'pending' | 'uploaded'; rafidUploadedAt: string | null }
+          }>('SELECT app.set_visit_rafid_status($1, $2, $3) AS result', [pid, vid, status])
+          updated.push(res.rows[0]!.result)
+        } catch (err) {
+          const msg = err && typeof err === 'object' && 'message' in err ? String(err.message) : ''
+          if (msg.includes('ENTITY_NOT_FOUND')) throw new NotFoundError('Visit not found')
+          throw err
+        }
+      }
+      return { updated }
+    })
+  }
+
+  async updateVisitInternalStatus(
+    session: TrustedSession,
+    projectId: string,
+    visitId: string,
+    input: unknown,
+  ): Promise<{ visitId: string; internalStatus: InternalResolutionStatus }> {
+    const pid = uuid(projectId, 'projectId')
+    const vid = uuid(visitId, 'visitId')
+    const obj = inputObject(input, ['internalStatus'])
+    if (typeof obj.internalStatus !== 'string' || !validInternalStatuses.includes(obj.internalStatus as InternalResolutionStatus)) {
+      throw new ValidationError('internalStatus: expected open or resolved')
+    }
+    const nextStatus = obj.internalStatus as InternalResolutionStatus
+
+    return withActor(this.pool, session, async (db) => {
+      const check = await db.query<{ exists: boolean; allowed: boolean }>(
+        'SELECT EXISTS(SELECT 1 FROM app.visits WHERE project_id=$1 AND id=$2 AND archived_at IS NULL) AS exists, internal.edits_visit($2) AS allowed',
+        [pid, vid],
+      )
+      if (!check.rows[0]?.exists) throw new NotFoundError('Visit not found')
+      requirePermission(check.rows[0]?.allowed === true)
+      await db.query(
+        'UPDATE app.visits SET internal_status = $3 WHERE project_id = $1 AND id = $2 AND archived_at IS NULL',
+        [pid, vid, nextStatus],
+      )
+      return { visitId: vid, internalStatus: nextStatus }
+    })
+  }
+
+  private parseSectionList(raw: unknown, fieldName: string): string[] {
+    if (!Array.isArray(raw) || raw.length > 25) {
+      throw new ValidationError(`${fieldName}: expected array of up to 25 section IDs`)
+    }
+    const out: string[] = []
+    for (const item of raw) {
+      if (typeof item !== 'string') throw new ValidationError(`${fieldName}: invalid section ID`)
+      const clean = item.trim()
+      if (!clean || clean.length > 64) throw new ValidationError(`${fieldName}: invalid section ID`)
+      if (!out.includes(clean)) out.push(clean)
+    }
+    return out
+  }
+
+  private parseSectionLabels(raw: unknown): Map<string, string> {
+    const map = new Map<string, string>()
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return map
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+      if (typeof v === 'string' && k.trim() && v.trim()) {
+        map.set(k.trim().slice(0, 64), v.trim().slice(0, 80))
+      }
+    }
+    return map
+  }
+
+  private async syncVisitPayloadForAttachment(
+    db: PoolClient,
+    projectId: string,
+    visitId: string,
+    attachmentId: string,
+    sections: readonly string[],
+    labelMap: ReadonlyMap<string, string>,
+  ): Promise<void> {
+    const row = await db.query<{ occurredAt: Date | string; followUpActions: string }>(
+      'SELECT occurred_at AS "occurredAt", follow_up_actions AS "followUpActions" FROM app.visits WHERE project_id=$1 AND id=$2 AND archived_at IS NULL',
+      [projectId, visitId],
+    )
+    const visitRow = row.rows[0]
+    if (!visitRow) return
+
+    const occurredIso = toIso(visitRow.occurredAt)
+    const parsed = parseDailyPayloadRaw(visitRow.followUpActions)
+    const payload: DailyVisitV2Payload = {
+      v: 2,
+      rafidStatus: parsed?.rafidStatus === 'uploaded' ? 'uploaded' : 'pending',
+      rafidUploadedAt: parsed?.rafidUploadedAt ?? null,
+      ...(typeof parsed?.visitReason === 'string' && parsed.visitReason.trim()
+        ? { visitReason: parsed.visitReason.trim() }
+        : {}),
+      internalFollowUpNote:
+        typeof parsed?.internalFollowUpNote === 'string' ? parsed.internalFollowUpNote : '',
+      sections: Array.isArray(parsed?.sections) ? [...parsed.sections] : [],
+      photoSections:
+        parsed?.photoSections && typeof parsed.photoSections === 'object'
+          ? { ...parsed.photoSections }
+          : {},
+      ...(parsed?.photoMeta ? { photoMeta: parsed.photoMeta } : {}),
+      contractorDefects: {
+        sectionId: CONTRACTOR_DEFECTS_SECTION_ID,
+        internalOnly: true,
+        excludeFromRafid: true,
+        notes: parsed?.contractorDefects?.notes ?? '',
+        attachmentIds: Array.isArray(parsed?.contractorDefects?.attachmentIds)
+          ? [...parsed.contractorDefects.attachmentIds]
+          : [],
+        recordedAt: parsed?.contractorDefects?.recordedAt ?? occurredIso,
+      },
+    }
+
+    payload.photoSections[attachmentId] = [...sections]
+    const existingIds = new Set(payload.sections.map((s) => s.id))
+    for (const sid of sections) {
+      if (!existingIds.has(sid)) {
+        const preset = DEFAULT_STICKY_SECTIONS.find((p) => p.id === sid)
+        payload.sections.push({
+          id: sid,
+          label: resolveSectionLabel(sid, labelMap),
+          note: '',
+          ...(sid === CONTRACTOR_DEFECTS_SECTION_ID || preset?.isInternal ? { isInternal: true } : {}),
+          ...(!preset && sid !== QUICK_SHOTS_SECTION_ID ? { isCustom: true } : {}),
+        })
+        existingIds.add(sid)
+      }
+    }
+
+    payload.contractorDefects.attachmentIds = Object.entries(payload.photoSections)
+      .filter(([, list]) => Array.isArray(list) && list.includes(CONTRACTOR_DEFECTS_SECTION_ID))
+      .map(([id]) => id)
+
+    const serialized = `${DAILY_VISIT_V2_PREFIX}${JSON.stringify(payload)}`
+    if (serialized.length <= 10000) {
+      await db.query(
+        'UPDATE app.visits SET follow_up_actions = $3 WHERE project_id = $1 AND id = $2 AND archived_at IS NULL',
+        [projectId, visitId, serialized],
+      )
+    }
+  }
+
+  async updateAttachmentSorting(
+    session: TrustedSession,
+    projectId: string,
+    attachmentId: string,
+    input: unknown,
+  ): Promise<AttachmentRecord> {
+    const pid = uuid(projectId, 'projectId')
+    const aid = uuid(attachmentId, 'attachmentId')
+    const data = inputObject(input, [
+      'sections',
+      'addSections',
+      'removeSections',
+      'primarySection',
+      'isStarred',
+      'isExcluded',
+      'sortStatus',
+      'internalStatus',
+      'sectionLabels',
+    ])
+
+    const sections = data.sections !== undefined ? this.parseSectionList(data.sections, 'sections') : undefined
+    const addSections = data.addSections !== undefined ? this.parseSectionList(data.addSections, 'addSections') : undefined
+    const removeSections = data.removeSections !== undefined ? this.parseSectionList(data.removeSections, 'removeSections') : undefined
+    const primarySection =
+      data.primarySection === undefined
+        ? undefined
+        : data.primarySection === null
+          ? null
+          : nullableText(data.primarySection, 'primarySection', 64)
+    const isStarred =
+      data.isStarred === undefined
+        ? undefined
+        : typeof data.isStarred === 'boolean'
+          ? data.isStarred
+          : (() => {
+              throw new ValidationError('isStarred: expected boolean')
+            })()
+    const isExcluded =
+      data.isExcluded === undefined
+        ? undefined
+        : typeof data.isExcluded === 'boolean'
+          ? data.isExcluded
+          : (() => {
+              throw new ValidationError('isExcluded: expected boolean')
+            })()
+    const sortStatus =
+      data.sortStatus === undefined
+        ? undefined
+        : typeof data.sortStatus === 'string' && validSortStatuses.includes(data.sortStatus as SortStatus)
+          ? (data.sortStatus as SortStatus)
+          : (() => {
+              throw new ValidationError('sortStatus: expected pending or sorted')
+            })()
+    const internalStatus =
+      data.internalStatus === undefined
+        ? undefined
+        : typeof data.internalStatus === 'string' && validInternalStatuses.includes(data.internalStatus as InternalResolutionStatus)
+          ? (data.internalStatus as InternalResolutionStatus)
+          : (() => {
+              throw new ValidationError('internalStatus: expected open or resolved')
+            })()
+    const labelMap = this.parseSectionLabels(data.sectionLabels)
+
+    return withActor(this.pool, session, async (db) => {
+      const existingRes = await db.query<AttachmentRow>(
+        `SELECT a.id, a.project_id AS "projectId", a.visit_id AS "visitId", a.observation_id AS "observationId",
+          a.scope_type AS "scopeType", a.photo_role AS "photoRole", a.media_type AS "mediaType", a.byte_size AS "byteSize",
+          a.original_filename AS "originalFilename", a.caption,
+          a.sections, a.primary_section AS "primarySection", a.is_starred AS "isStarred",
+          a.is_excluded AS "isExcluded", a.sort_status AS "sortStatus", a.internal_status AS "internalStatus",
+          a.created_by AS "createdBy", a.created_by_name AS "createdByName", a.created_at AS "createdAt",
+          ${attachmentCanEditSql} AS "canEdit"
+         FROM app.attachments a
+         WHERE a.project_id = $1 AND a.id = $2 AND a.archived_at IS NULL`,
+        [pid, aid],
+      )
+      const current = existingRes.rows[0]
+      if (!current) throw new NotFoundError('Attachment not found')
+      requirePermission(current.canEdit === true)
+
+      const computed = computeUpdatedPhotoSorting(
+        {
+          sections: Array.isArray(current.sections) ? current.sections : [],
+          primarySection: current.primarySection ?? null,
+          isStarred: Boolean(current.isStarred),
+          isExcluded: Boolean(current.isExcluded),
+          sortStatus: current.sortStatus ?? 'pending',
+          internalStatus: current.internalStatus ?? 'open',
+        },
+        {
+          sections,
+          addSections,
+          removeSections,
+          primarySection,
+          isStarred,
+          isExcluded,
+          sortStatus,
+          internalStatus,
+        },
+      )
+
+      const updated = await db.query<AttachmentRow>(
+        `UPDATE app.attachments a
+         SET sections = $3,
+             primary_section = $4,
+             is_starred = $5,
+             is_excluded = $6,
+             sort_status = $7,
+             internal_status = $8
+         WHERE a.project_id = $1 AND a.id = $2 AND a.archived_at IS NULL
+         RETURNING a.id, a.project_id AS "projectId", a.visit_id AS "visitId", a.observation_id AS "observationId",
+           a.scope_type AS "scopeType", a.photo_role AS "photoRole", a.media_type AS "mediaType", a.byte_size AS "byteSize",
+           a.original_filename AS "originalFilename", a.caption,
+           a.sections, a.primary_section AS "primarySection", a.is_starred AS "isStarred",
+           a.is_excluded AS "isExcluded", a.sort_status AS "sortStatus", a.internal_status AS "internalStatus",
+           a.created_by AS "createdBy", a.created_by_name AS "createdByName", a.created_at AS "createdAt",
+           ${attachmentCanEditSql} AS "canEdit"`,
+        [
+          pid,
+          aid,
+          computed.sections,
+          computed.primarySection,
+          computed.isStarred,
+          computed.isExcluded,
+          computed.sortStatus,
+          computed.internalStatus,
+        ],
+      )
+
+      if (current.visitId && (sections !== undefined || addSections !== undefined || removeSections !== undefined)) {
+        await this.syncVisitPayloadForAttachment(db, pid, current.visitId, aid, computed.sections, labelMap)
+      }
+
+      return mapAttachment(updated.rows[0]!)
+    })
+  }
+
+  async bulkUpdateAttachmentSorting(
+    session: TrustedSession,
+    projectId: string,
+    input: unknown,
+  ): Promise<{ attachments: AttachmentRecord[] }> {
+    const pid = uuid(projectId, 'projectId')
+    const data = inputObject(input, [
+      'attachmentIds',
+      'addSections',
+      'removeSections',
+      'primarySection',
+      'isStarred',
+      'isExcluded',
+      'sortStatus',
+      'internalStatus',
+      'sectionLabels',
+    ])
+
+    if (!Array.isArray(data.attachmentIds) || data.attachmentIds.length === 0 || data.attachmentIds.length > 200) {
+      throw new ValidationError('attachmentIds: expected non-empty array of up to 200 IDs')
+    }
+    const attachmentIds = Array.from(new Set(data.attachmentIds.map((id, idx) => uuid(id, `attachmentIds[${idx}]`))))
+    const addSections = data.addSections !== undefined ? this.parseSectionList(data.addSections, 'addSections') : undefined
+    const removeSections = data.removeSections !== undefined ? this.parseSectionList(data.removeSections, 'removeSections') : undefined
+    const primarySection =
+      data.primarySection === undefined
+        ? undefined
+        : data.primarySection === null
+          ? null
+          : nullableText(data.primarySection, 'primarySection', 64)
+    const isStarred =
+      data.isStarred === undefined
+        ? undefined
+        : typeof data.isStarred === 'boolean'
+          ? data.isStarred
+          : (() => {
+              throw new ValidationError('isStarred: expected boolean')
+            })()
+    const isExcluded =
+      data.isExcluded === undefined
+        ? undefined
+        : typeof data.isExcluded === 'boolean'
+          ? data.isExcluded
+          : (() => {
+              throw new ValidationError('isExcluded: expected boolean')
+            })()
+    const sortStatus =
+      data.sortStatus === undefined
+        ? undefined
+        : typeof data.sortStatus === 'string' && validSortStatuses.includes(data.sortStatus as SortStatus)
+          ? (data.sortStatus as SortStatus)
+          : (() => {
+              throw new ValidationError('sortStatus: expected pending or sorted')
+            })()
+    const internalStatus =
+      data.internalStatus === undefined
+        ? undefined
+        : typeof data.internalStatus === 'string' && validInternalStatuses.includes(data.internalStatus as InternalResolutionStatus)
+          ? (data.internalStatus as InternalResolutionStatus)
+          : (() => {
+              throw new ValidationError('internalStatus: expected open or resolved')
+            })()
+    const labelMap = this.parseSectionLabels(data.sectionLabels)
+
+    return withActor(this.pool, session, async (db) => {
+      const results: AttachmentRecord[] = []
+      for (const aid of attachmentIds) {
+        const existingRes = await db.query<AttachmentRow>(
+          `SELECT a.id, a.project_id AS "projectId", a.visit_id AS "visitId", a.observation_id AS "observationId",
+            a.scope_type AS "scopeType", a.photo_role AS "photoRole", a.media_type AS "mediaType", a.byte_size AS "byteSize",
+            a.original_filename AS "originalFilename", a.caption,
+            a.sections, a.primary_section AS "primarySection", a.is_starred AS "isStarred",
+            a.is_excluded AS "isExcluded", a.sort_status AS "sortStatus", a.internal_status AS "internalStatus",
+            a.created_by AS "createdBy", a.created_by_name AS "createdByName", a.created_at AS "createdAt",
+            ${attachmentCanEditSql} AS "canEdit"
+           FROM app.attachments a
+           WHERE a.project_id = $1 AND a.id = $2 AND a.archived_at IS NULL`,
+          [pid, aid],
+        )
+        const current = existingRes.rows[0]
+        if (!current) throw new NotFoundError('Attachment not found')
+        requirePermission(current.canEdit === true)
+
+        const computed = computeUpdatedPhotoSorting(
+          {
+            sections: Array.isArray(current.sections) ? current.sections : [],
+            primarySection: current.primarySection ?? null,
+            isStarred: Boolean(current.isStarred),
+            isExcluded: Boolean(current.isExcluded),
+            sortStatus: current.sortStatus ?? 'pending',
+            internalStatus: current.internalStatus ?? 'open',
+          },
+          {
+            addSections,
+            removeSections,
+            primarySection,
+            isStarred,
+            isExcluded,
+            sortStatus,
+            internalStatus,
+          },
+        )
+
+        const updated = await db.query<AttachmentRow>(
+          `UPDATE app.attachments a
+           SET sections = $3,
+               primary_section = $4,
+               is_starred = $5,
+               is_excluded = $6,
+               sort_status = $7,
+               internal_status = $8
+           WHERE a.project_id = $1 AND a.id = $2 AND a.archived_at IS NULL
+           RETURNING a.id, a.project_id AS "projectId", a.visit_id AS "visitId", a.observation_id AS "observationId",
+             a.scope_type AS "scopeType", a.photo_role AS "photoRole", a.media_type AS "mediaType", a.byte_size AS "byteSize",
+             a.original_filename AS "originalFilename", a.caption,
+             a.sections, a.primary_section AS "primarySection", a.is_starred AS "isStarred",
+             a.is_excluded AS "isExcluded", a.sort_status AS "sortStatus", a.internal_status AS "internalStatus",
+             a.created_by AS "createdBy", a.created_by_name AS "createdByName", a.created_at AS "createdAt",
+             ${attachmentCanEditSql} AS "canEdit"`,
+          [
+            pid,
+            aid,
+            computed.sections,
+            computed.primarySection,
+            computed.isStarred,
+            computed.isExcluded,
+            computed.sortStatus,
+            computed.internalStatus,
+          ],
+        )
+
+        if (current.visitId && (addSections !== undefined || removeSections !== undefined)) {
+          await this.syncVisitPayloadForAttachment(db, pid, current.visitId, aid, computed.sections, labelMap)
+        }
+
+        results.push(mapAttachment(updated.rows[0]!))
+      }
+      return { attachments: results }
     })
   }
 }

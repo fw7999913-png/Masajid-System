@@ -1,5 +1,19 @@
 # سجل التغييرات
 
+## محطة الفرز وتجهيز رافد المطوّرة (Desktop-First + توافق الجوال) وترحيل `023` — 1 يناير 2027
+
+- **قاعدة البيانات والترحيل المتوافق للخلف ([`db/migrations/023_rafid_sorting_station.sql`](db/migrations/023_rafid_sorting_station.sql) — نطاق النواة `001`–`399`):**
+  - إضافة دعم تعدد الأقسام والفرز على `app.attachments` (`sections text[]`، `primary_section`، `is_starred`، `is_excluded`، `sort_status`، `internal_status`) وحالة الرفع لرافد والمتابعة الداخلية على `app.visits` (`rafid_status`، `rafid_exported_at`، `internal_status`) مع تعبئة مبدئية آمنة (Backfill) من `MASAJID_DAILY_V2:` وتحديث دالة `app.set_visit_rafid_status` دون أي صلاحية `DELETE` على `masajid_runtime`.
+- **منطق الفرز والتصدير الفعلي للخادم ([`shared/rafidSorting.ts`](shared/rafidSorting.ts)، [`server/services/field.ts`](server/services/field.ts)، [`server/services/rafidExport.ts`](server/services/rafidExport.ts)، [`server/http/api.ts`](server/http/api.ts)):**
+  - مزامنة تلقائية لحقول الفرز عند حفظ الزيارات من الجوال دون أي تعديل على شاشة «الزيارة الميدانية الفورية».
+  - إضافة مسارات API محمية بـ RLS: تحديث فرز الصورة فرديًا وجماعيًا تراكميًا (`/attachments/:attachmentId/sorting` و`/attachments/bulk-sorting`)، تأشير الزيارات جماعيًا لرافد (`/visits/rafid-bulk`)، تحديث حالة الملاحظة الداخلية (`/visits/:visitId/internal-status`)، وتصدير حزمة **ZIP** فعلية منظمة بمجلدات الأقسام مع خيار توزيع الصور المشتركة (`duplicate` مقابل `primary_only`) وتقرير **PDF مصوّر رسمي (A4)** بـ 4 صور في الصفحة واستبعاد 100% لوسم «داخلي» (`/rafid/export-zip` و`/rafid/export-pdf`).
+- **واجهة «محطة الفرز وتجهيز رافد» ذات التبويبات الثلاثة (Green Soft Bento UI وصفر إيموجي):**
+  - إنشاء [`RafidSortingStation.tsx`](src/features/field/components/RafidSortingStation.tsx)، [`RafidBasketPanel.tsx`](src/features/field/components/RafidBasketPanel.tsx)، [`RafidSortingDesk.tsx`](src/features/field/components/RafidSortingDesk.tsx)، [`RafidArchiveAndInternal.tsx`](src/features/field/components/RafidArchiveAndInternal.tsx)، [`RafidStationIcons.tsx`](src/features/field/components/RafidStationIcons.tsx)، و[`rafidStation.css`](src/app/styles/rafidStation.css) وربطها حصرًا بتبويب «سجل الزيارات وتجهيز رافد» في [`DailyFollowUpPage.tsx`](src/features/field/pages/DailyFollowUpPage.tsx) مع الإبقاء التام على شاشة الزيارة الميدانية الفورية دون أي تعديل.
+  - **تبويب 1 (سجل الزيارات وسلة رافد الحية):** تخطيط عمودين على الكمبيوتر (وشريط عائم + نافذة سفلية على الجوال)، تنبيه الصور غير المفروزة مع زر «افرزها الآن»، شارة الحماية الخضراء، تبديل توزيع الصور المشتركة، تصفية المميزة بنجمة، دمج الملاحظات المتكررة بدون تكرار، والتصدير (ZIP / PDF A4 / نسخ الملخص) وسؤال التأشير التلقائي لرافد.
+  - **تبويب 2 (طاولة الفرز السريع):** وضع التركيز مع اختصارات لوحة المفاتيح (`1`–`9` للأقسام، `S` للتمييز، `X` للاستبعاد، `Enter`/الأسهم للتنقل) وبطاقة اختيار القسم الرئيسي التلقائية، ووضع الشبكة للإضافة التراكمية الجماعية.
+  - **تبويب 3 (أرشيف البنود والمتابعة الداخلية):** استعراض زمني حسب البند مع أداة مقارنة «قبل وبعد» وتصدير صور البند وحده، وقسم الملاحظات الداخلية المفتوحة مع زر «تمت المعالجة» وتجهيز رسالة واتساب مختصرة للمقاول.
+- **الاختبارات والتحقق:** إضافة [`src/features/field/domain/rafidSorting.test.ts`](src/features/field/domain/rafidSorting.test.ts) و[`tests/server/rafidSorting.test.ts`](tests/server/rafidSorting.test.ts) والتحقق بـ Playwright على مقاسي الكمبيوتر (`1280×800`) والجوال (`390×844`) بما في ذلك اختبار حماية (Regression) لشاشة الزيارة الميدانية الفورية.
+
 ## إصلاح عاجل لإذن الميكروفون والإملاء الصوتي في الزيارة الميدانية الفورية — 1 يناير 2027
 
 - **ترويسة الأمان (`server/http/api.ts`):** تحديث `Permissions-Policy` (المطبّقة على API وخادم الإنتاج `productionServer.ts`) من `camera=(self), microphone=(), geolocation=()` إلى `camera=(self), microphone=(self), geolocation=()` للسماح بالميكروفون للموقع نفسه، وإضافة تحقق خادم في [`tests/server/approvals.test.ts`](tests/server/approvals.test.ts).

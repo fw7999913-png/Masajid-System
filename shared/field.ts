@@ -9,6 +9,10 @@ export interface ObservationCategory {
   readonly label: string
 }
 
+export type SortStatus = 'pending' | 'sorted'
+export type VisitRafidDbStatus = 'new' | 'exported'
+export type InternalResolutionStatus = 'open' | 'resolved'
+
 export interface AttachmentRecord {
   id: string
   projectId: string
@@ -23,6 +27,12 @@ export interface AttachmentRecord {
   byteSize: number
   originalFilename: string | null
   caption: string | null
+  sections?: string[]
+  primarySection?: string | null
+  isStarred?: boolean
+  isExcluded?: boolean
+  sortStatus?: SortStatus
+  internalStatus?: InternalResolutionStatus
   createdBy: string
   createdByName: string
   createdAt: string
@@ -54,6 +64,9 @@ export interface VisitRecord {
   occurredAt: string
   notes: string
   followUpActions: string
+  rafidStatus?: VisitRafidDbStatus
+  rafidExportedAt?: string | null
+  internalStatus?: InternalResolutionStatus
   createdBy: string
   createdByName: string
   createdAt: string

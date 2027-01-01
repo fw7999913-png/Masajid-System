@@ -6,6 +6,7 @@ import { Sessions, InvalidLogin, RateLimited, type SessionOptions } from '../aut
 import { AdminService } from '../services/admin.ts'
 import { ProjectService } from '../services/projects.ts'
 import { FieldService } from '../services/field.ts'
+import { RafidExportService } from '../services/rafidExport.ts'
 import { QuantitiesService } from '../services/quantities.ts'
 import { FormConflictError, FormsService } from '../services/forms.ts'
 import { DefectsService } from '../services/defects.ts'
@@ -196,6 +197,7 @@ export function createApi(
   const admin = new AdminService(pool, storageDir, backupDir)
   const projects = new ProjectService(pool)
   const field = new FieldService(pool, resolvedStorage)
+  const rafidExport = new RafidExportService(pool, field, resolvedStorage)
   const quantities = new QuantitiesService(pool)
   const forms = new FormsService(pool)
   const defects = new DefectsService(pool, resolvedStorage)
@@ -339,6 +341,11 @@ export function createApi(
         return send(result.deduplicated ? 200 : 201, result.visit)
       }
 
+      const visitsRafidBulkMatch = reqPath.match(/^\/api\/projects\/([^/]+)\/visits\/rafid-bulk$/)
+      if (visitsRafidBulkMatch?.[1] && method === 'POST') {
+        return send(200, await field.setVisitsRafidStatusBulk(actor, visitsRafidBulkMatch[1], await body(req)))
+      }
+
       const visitMatch = reqPath.match(/^\/api\/projects\/([^/]+)\/visits\/([^/]+)$/)
       if (visitMatch?.[1] && visitMatch[2]) {
         if (method === 'GET') {
@@ -355,6 +362,33 @@ export function createApi(
         return send(200, await field.setVisitRafidStatus(actor, visitRafidMatch[1], visitRafidMatch[2], await body(req)))
       }
 
+      const visitInternalStatusMatch = reqPath.match(/^\/api\/projects\/([^/]+)\/visits\/([^/]+)\/internal-status$/)
+      if (visitInternalStatusMatch?.[1] && visitInternalStatusMatch[2] && method === 'PATCH') {
+        return send(200, await field.updateVisitInternalStatus(actor, visitInternalStatusMatch[1], visitInternalStatusMatch[2], await body(req)))
+      }
+
+      const rafidExportZipMatch = reqPath.match(/^\/api\/projects\/([^/]+)\/rafid\/export-zip$/)
+      if (rafidExportZipMatch?.[1] && method === 'POST') {
+        const zip = await rafidExport.exportZip(actor, rafidExportZipMatch[1], await body(req))
+        res.statusCode = 200
+        res.setHeader('Content-Type', 'application/zip')
+        res.setHeader('Content-Length', String(zip.data.length))
+        res.setHeader('Content-Disposition', buildUtf8ContentDisposition(zip.filename, 'rafid-bundle', 'zip', 'attachment'))
+        res.setHeader('Cache-Control', 'private, no-store')
+        return res.end(zip.data)
+      }
+
+      const rafidExportPdfMatch = reqPath.match(/^\/api\/projects\/([^/]+)\/rafid\/export-pdf$/)
+      if (rafidExportPdfMatch?.[1] && method === 'POST') {
+        const pdf = await rafidExport.exportPdf(actor, rafidExportPdfMatch[1], await body(req))
+        res.statusCode = 200
+        res.setHeader('Content-Type', 'application/pdf')
+        res.setHeader('Content-Length', String(pdf.data.length))
+        res.setHeader('Content-Disposition', buildUtf8ContentDisposition(pdf.filename, 'rafid-report', 'pdf', 'attachment'))
+        res.setHeader('Cache-Control', 'private, no-store')
+        return res.end(pdf.data)
+      }
+
       const obsProjectId = reqPath.match(/^\/api\/projects\/([^/]+)\/observations$/)?.[1]
       if (obsProjectId && method === 'GET') return send(200, await field.listObservations(actor, obsProjectId))
       if (obsProjectId && method === 'POST') {
@@ -365,6 +399,16 @@ export function createApi(
       const obsMatch = reqPath.match(/^\/api\/projects\/([^/]+)\/observations\/([^/]+)$/)
       if (obsMatch?.[1] && obsMatch[2] && method === 'PATCH') {
         return send(200, await field.updateObservation(actor, obsMatch[1], obsMatch[2], await body(req)))
+      }
+
+      const attachBulkSortMatch = reqPath.match(/^\/api\/projects\/([^/]+)\/attachments\/bulk-sorting$/)
+      if (attachBulkSortMatch?.[1] && method === 'POST') {
+        return send(200, await field.bulkUpdateAttachmentSorting(actor, attachBulkSortMatch[1], await body(req)))
+      }
+
+      const attachSortMatch = reqPath.match(/^\/api\/projects\/([^/]+)\/attachments\/([^/]+)\/sorting$/)
+      if (attachSortMatch?.[1] && attachSortMatch[2] && method === 'PATCH') {
+        return send(200, await field.updateAttachmentSorting(actor, attachSortMatch[1], attachSortMatch[2], await body(req)))
       }
 
       const attachProjectId = reqPath.match(/^\/api\/projects\/([^/]+)\/attachments$/)?.[1]

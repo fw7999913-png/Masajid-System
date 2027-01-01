@@ -10,12 +10,10 @@ import {
   type DailyVisitPhotoMeta,
   type DailyVisitSectionRecord,
   type DailyVisitV2Payload,
-  type RafidUploadStatus,
 } from '../../../../shared/dailyVisit'
 import type { AttachmentRecord, ObservationCategory, VisitRecord } from '../../../../shared/field'
 import type { Person, ProjectRecord } from '../../../../shared/projects'
 import { ConfirmDeleteModal } from '../../../shared/components/ConfirmDeleteModal'
-import { EmptyState } from '../../../shared/components/EmptyState'
 import { LabelManagerModal } from '../../../shared/components/LabelManagerModal'
 import { api, errorMessage, uploadAttachmentFile } from '../../../shared/lib/api'
 import { useCustomLabels } from '../../../shared/lib/customLabels'
@@ -28,6 +26,7 @@ import { compressFormImage } from '../../forms/lib/compressImage'
 import { AddTagBottomSheet } from '../components/AddTagBottomSheet'
 import { InstantCameraView } from '../components/InstantCameraView'
 import { QuickCloseBottomSheet } from '../components/QuickCloseBottomSheet'
+import { RafidSortingStation } from '../components/RafidSortingStation'
 import {
   VisitReviewView,
   type InstantPendingPhoto,
@@ -36,28 +35,19 @@ import {
 import {
   buildEmptyContractorDefects,
   buildReadableVisitSummary,
-  countDefectPhotos,
-  countRafidPhotos,
-  formatDatedSectionText,
   formatSaudiShortTime,
   formatSaudiSlashDate,
   generateVisitRafidText,
-  getAttachmentsForSection,
-  getRafidSections,
   isInternalSectionId,
   parseVisitToDailyV2,
   serializeDailyVisitPayload,
-  sharePhotosWithSections,
-  unsharePhotoFromSection,
 } from '../domain/dailyVisitState'
 import { createRequestId } from '../domain/observationStatus'
 import { clearDraft, loadDraft, saveDraft } from '../lib/drafts'
-import { downloadRafidZipBundle } from '../lib/rafidZip'
 import { clearDraftPhotos, loadDraftPhotos, saveDraftPhotos } from '../lib/visitDraftStore'
 
 type MainTab = 'new_visit' | 'office_log'
 type VisitStep = 'camera' | 'review'
-type OfficeFilter = 'all' | 'pending' | 'uploaded'
 
 interface LocalNewVisitDraft {
   occurredAtLocal: string
@@ -121,7 +111,10 @@ export function DailyFollowUpPage({
   )
 
   const pendingVisitsCount = useMemo(
-    () => parsedVisits.filter((v) => v.payload.rafidStatus !== 'uploaded').length,
+    () =>
+      parsedVisits.filter(
+        (v) => v.visit.rafidStatus !== 'exported' && v.payload.rafidStatus !== 'uploaded',
+      ).length,
     [parsedVisits],
   )
 
@@ -150,8 +143,6 @@ export function DailyFollowUpPage({
       ? rawSelectedVisitId
       : (visits[0]?.id ?? '')
   const setSelectedVisitId = (id: string) => setSelectedVisitState({ activeProp: activeVisitId, id })
-
-  const [officeFilter, setOfficeFilter] = useState<OfficeFilter>('all')
 
   // Customizable Sticky-Tag section labels (persisted via user preferences + localStorage;
   // CONTRACTOR_DEFECTS_SECTION_ID remains strictly protected).
@@ -701,8 +692,6 @@ export function DailyFollowUpPage({
         clientRequestId: createRequestId(),
       })
       setSelectedVisitId(created.id)
-      setOfficeFilter('all')
-      setOfficeSectionFilter('all')
       setMainTab('office_log')
       onRefresh(created.id)
       showToast('تم حفظ وإغلاق الزيارة وإرسالها لسجل الزيارات وتجهيز رافد.')
@@ -714,325 +703,17 @@ export function DailyFollowUpPage({
     }
   }
 
-  // ============================================================================
-  // TAB 2 STATE: Office Station (Saved Visits + Batch Sharing + Rafid ZIP)
-  // ============================================================================
-  const [officeBusy, setOfficeBusy] = useState(false)
-  const [zipProgress, setZipProgress] = useState('')
-  const [showShareModal, setShowShareModal] = useState(false)
-  const [shareTargetIds, setShareTargetIds] = useState<string[]>([])
-
-  const activeOfficeEntry = useMemo(
-    () => parsedVisits.find((v) => v.visit.id === selectedVisitId) ?? parsedVisits[0] ?? null,
-    [parsedVisits, selectedVisitId],
-  )
-
-  const activeOfficeKey = activeOfficeEntry
-    ? `${activeOfficeEntry.visit.id}:${activeOfficeEntry.visit.updatedAt}:${activeOfficeEntry.visit.followUpActions ?? ''}`
-    : ''
-
-  const [officeSectionState, setOfficeSectionState] = useState<{ key: string; value: string }>({
-    key: '',
-    value: 'all',
-  })
-  const officeSectionFilter = officeSectionState.key === activeOfficeKey ? officeSectionState.value : 'all'
-  const setOfficeSectionFilter = (value: string) => setOfficeSectionState({ key: activeOfficeKey, value })
-
-  const [officeErrorState, setOfficeErrorState] = useState<{ key: string; value: string }>({
-    key: '',
-    value: '',
-  })
-  const officeError = officeErrorState.key === activeOfficeKey ? officeErrorState.value : ''
-  const setOfficeError = (value: string) => setOfficeErrorState({ key: activeOfficeKey, value })
-
-  const [selectedPhotosState, setSelectedPhotosState] = useState<{ key: string; ids: string[] }>({
-    key: '',
-    ids: [],
-  })
-  const selectedPhotoIds = selectedPhotosState.key === activeOfficeKey ? selectedPhotosState.ids : []
-  const setSelectedPhotoIds = (next: string[] | ((prev: string[]) => string[])) => {
-    setSelectedPhotosState((prev) => {
-      const current = prev.key === activeOfficeKey ? prev.ids : []
-      const resolved = typeof next === 'function' ? next(current) : next
-      return { key: activeOfficeKey, ids: resolved }
-    })
-  }
-
-  const defaultEditingNotesMap = useMemo(() => {
-    if (!activeOfficeEntry) return {} as Record<string, string>
-    const notesMap: Record<string, string> = {}
-    for (const sec of activeOfficeEntry.payload.sections) {
-      notesMap[sec.id] = formatDatedSectionText(sec, activeOfficeEntry.visit.occurredAt)
-    }
-    return notesMap
-  }, [activeOfficeEntry])
-
-  const [editingNotesState, setEditingNotesState] = useState<{ key: string; map: Record<string, string> }>({
-    key: '',
-    map: {},
-  })
-  const editingNotesMap = editingNotesState.key === activeOfficeKey ? editingNotesState.map : defaultEditingNotesMap
-  const setEditingNotesMap = (
-    next: Record<string, string> | ((prev: Record<string, string>) => Record<string, string>),
-  ) => {
-    setEditingNotesState((prev) => {
-      const current = prev.key === activeOfficeKey ? prev.map : defaultEditingNotesMap
-      const resolved = typeof next === 'function' ? next(current) : next
-      return { key: activeOfficeKey, map: resolved }
-    })
-  }
-
-  const officeKpis = useMemo(() => {
-    let pending = 0
-    let uploaded = 0
-    let readyPhotos = 0
-    for (const item of parsedVisits) {
-      if (item.payload.rafidStatus === 'uploaded') uploaded += 1
-      else pending += 1
-      readyPhotos += countRafidPhotos(item.allAttachments, item.payload.photoSections)
-    }
-    return {
-      total: parsedVisits.length,
-      pending,
-      uploaded,
-      readyPhotos,
-    }
-  }, [parsedVisits])
-
-  const filteredVisits = useMemo(() => {
-    if (officeFilter === 'all') return parsedVisits
-    return parsedVisits.filter((v) => v.payload.rafidStatus === officeFilter)
-  }, [parsedVisits, officeFilter])
-
-  async function persistOfficePayload(
-    visit: VisitRecord,
-    nextPayload: DailyVisitV2Payload,
-    successToast: string,
-  ) {
-    if (!visit.canEdit) return
-    setOfficeBusy(true)
-    setOfficeError('')
-    try {
-      await api<VisitRecord>(
-        `projects/${encodeURIComponent(project.id)}/visits/${encodeURIComponent(visit.id)}`,
-        'PATCH',
-        {
-          notes: buildReadableVisitSummary(nextPayload, visit.occurredAt),
-          followUpActions: serializeDailyVisitPayload(nextPayload, visit.occurredAt),
-        },
-      )
-      onRefresh(visit.id)
-      showToast(successToast)
-    } catch (err) {
-      setOfficeError(errorMessage(err))
-    } finally {
-      setOfficeBusy(false)
-    }
-  }
-
-  function handleSaveSectionNote(sectionId: string) {
-    if (!activeOfficeEntry || !activeOfficeEntry.visit.canEdit) return
-    const nextText = (editingNotesMap[sectionId] ?? '').trim()
-    const currentSec = activeOfficeEntry.payload.sections.find((s) => s.id === sectionId)
-    if (!currentSec) return
-    const prevFormatted = formatDatedSectionText(currentSec, activeOfficeEntry.visit.occurredAt)
-    if (nextText === prevFormatted) return
-
-    const nextPayload: DailyVisitV2Payload = {
-      ...activeOfficeEntry.payload,
-      sections: activeOfficeEntry.payload.sections.map((s) =>
-        s.id === sectionId ? { ...s, note: nextText } : s,
-      ),
-    }
-    void persistOfficePayload(
-      activeOfficeEntry.visit,
-      nextPayload,
-      `تم حفظ نص قسم «${currentSec.label}».`,
-    )
-  }
-
-  async function handleToggleRafidStatus() {
-    if (!activeOfficeEntry) return
-    const nextStatus: RafidUploadStatus =
-      activeOfficeEntry.payload.rafidStatus === 'uploaded' ? 'pending' : 'uploaded'
-    setOfficeBusy(true)
-    setOfficeError('')
-    try {
-      await api(
-        `projects/${encodeURIComponent(project.id)}/visits/${encodeURIComponent(activeOfficeEntry.visit.id)}/rafid`,
-        'POST',
-        { rafidStatus: nextStatus },
-      )
-      onRefresh(activeOfficeEntry.visit.id)
-      showToast(
-        nextStatus === 'uploaded'
-          ? '✓ تم اعتماد الزيارة: تم الرفع في رافد.'
-          : 'تمت إعادة حالة الزيارة إلى «بانتظار الرفع لرافد».',
-      )
-    } catch (err) {
-      setOfficeError(errorMessage(err))
-    } finally {
-      setOfficeBusy(false)
-    }
-  }
-
-  function toggleSelectPhoto(attachmentId: string) {
-    setSelectedPhotoIds((prev) =>
-      prev.includes(attachmentId)
-        ? prev.filter((id) => id !== attachmentId)
-        : [...prev, attachmentId],
-    )
-  }
-
-  function handleConfirmSharePhotos() {
-    if (!activeOfficeEntry || selectedPhotoIds.length === 0 || shareTargetIds.length === 0) return
-    const nextPayload = sharePhotosWithSections(
-      activeOfficeEntry.payload,
-      selectedPhotoIds,
-      shareTargetIds,
-    )
-    setShowShareModal(false)
-    setSelectedPhotoIds([])
-    setShareTargetIds([])
-    void persistOfficePayload(
-      activeOfficeEntry.visit,
-      nextPayload,
-      `🔗 تمت مشاركة ${selectedPhotoIds.length === 1 ? 'صورة واحدة' : `${selectedPhotoIds.length} صور`} مع الأقسام المختارة دون إعادة رفع.`,
-    )
-  }
-
-  function handleUnsharePhoto(attachmentId: string, sectionId: string, sectionLabel: string) {
-    if (!activeOfficeEntry || !activeOfficeEntry.visit.canEdit) return
-    const nextPayload = unsharePhotoFromSection(activeOfficeEntry.payload, attachmentId, sectionId)
-    void persistOfficePayload(
-      activeOfficeEntry.visit,
-      nextPayload,
-      `تمت إزالة النسخة المشتركة من «${sectionLabel}» مع الإبقاء عليها في قسمها الأصلي.`,
-    )
-  }
-
   function handleConfirmAddCustomSection() {
     const clean = customSectionName.trim().slice(0, 60)
     if (!clean) return
     const slug = `custom_${createRequestId().replace(/-/g, '').slice(0, 12)}`
-
-    if (customSectionMode === 'new_visit') {
-      updateDraft({
-        customSections: [...draft.customSections, { id: slug, label: clean }],
-        activeSectionId: slug,
-      })
-      setCustomSectionMode('none')
-      setCustomSectionName('')
-      showToast(`تمت إضافة قسم «${clean}»`)
-      return
-    }
-
-    if (customSectionMode === 'office_visit' && activeOfficeEntry) {
-      // Allow activating an existing preset OR creating a new custom sorting section
-      const existingByName = activeOfficeEntry.payload.sections.find(
-        (s) => s.label.trim() === clean,
-      )
-      if (existingByName) {
-        setOfficeSectionFilter(existingByName.id)
-        setCustomSectionMode('none')
-        setCustomSectionName('')
-        return
-      }
-      const preset = DEFAULT_STICKY_SECTIONS.find((p) => !p.isInternal && p.label === clean)
-      const nextSec: DailyVisitSectionRecord = {
-        id: preset?.id ?? slug,
-        label: preset?.label ?? clean,
-        note: '',
-        ...(preset ? {} : { isCustom: true }),
-      }
-      const nextPayload: DailyVisitV2Payload = {
-        ...activeOfficeEntry.payload,
-        sections: [...activeOfficeEntry.payload.sections, nextSec],
-      }
-      setCustomSectionMode('none')
-      setCustomSectionName('')
-      void persistOfficePayload(
-        activeOfficeEntry.visit,
-        nextPayload,
-        `تمت إضافة قسم «${nextSec.label}» للفرز.`,
-      )
-    }
-  }
-
-  function handleAddPresetSortingSection(presetId: string, presetLabel: string) {
-    if (!activeOfficeEntry || !activeOfficeEntry.visit.canEdit) return
-    if (activeOfficeEntry.payload.sections.some((s) => s.id === presetId)) {
-      setOfficeSectionFilter(presetId)
-      setCustomSectionMode('none')
-      return
-    }
-    const nextPayload: DailyVisitV2Payload = {
-      ...activeOfficeEntry.payload,
-      sections: [
-        ...activeOfficeEntry.payload.sections,
-        { id: presetId, label: presetLabel, note: '' },
-      ],
-    }
-    setCustomSectionMode('none')
-    void persistOfficePayload(
-      activeOfficeEntry.visit,
-      nextPayload,
-      `تمت إضافة قسم «${presetLabel}» للفرز.`,
-    )
-  }
-
-  async function handleCopyText(onlySectionId?: string) {
-    if (!activeOfficeEntry) return
-    // Use latest edited textarea text when copying
-    const mergedPayload: DailyVisitV2Payload = {
-      ...activeOfficeEntry.payload,
-      sections: activeOfficeEntry.payload.sections.map((s) => ({
-        ...s,
-        note: editingNotesMap[s.id] !== undefined ? editingNotesMap[s.id]! : s.note,
-      })),
-    }
-    const text = generateVisitRafidText({
-      mosqueName: project.mosqueName || project.name,
-      occurredAtIso: activeOfficeEntry.visit.occurredAt,
-      supervisorName: activeOfficeEntry.visit.createdByName,
-      payload: mergedPayload,
-      onlySectionId,
+    updateDraft({
+      customSections: [...draft.customSections, { id: slug, label: clean }],
+      activeSectionId: slug,
     })
-    await copyTextToClipboard(text)
-    showToast(onlySectionId ? '✓ تم نسخ نص القسم الجاهز لرافد!' : '✓ تم نسخ نص رافد الجاهز للزيارة كاملة!')
-  }
-
-  async function handleDownloadZip(onlySectionId?: string) {
-    if (!activeOfficeEntry || officeBusy) return
-    setOfficeBusy(true)
-    setOfficeError('')
-    setZipProgress('جارٍ تجميع حزمة رافد (ZIP)…')
-    try {
-      const mergedPayload: DailyVisitV2Payload = {
-        ...activeOfficeEntry.payload,
-        sections: activeOfficeEntry.payload.sections.map((s) => ({
-          ...s,
-          note: editingNotesMap[s.id] !== undefined ? editingNotesMap[s.id]! : s.note,
-        })),
-      }
-      const res = await downloadRafidZipBundle({
-        mosqueName: project.mosqueName || project.name,
-        occurredAtIso: activeOfficeEntry.visit.occurredAt,
-        supervisorName: activeOfficeEntry.visit.createdByName,
-        payload: mergedPayload,
-        allAttachments: activeOfficeEntry.allAttachments,
-        onlySectionId,
-        onProgress: setZipProgress,
-      })
-      showToast(
-        `📦 تم تنزيل حزمة رافد (${formatNumber(res.exportedSections)} أقسام • ${formatNumber(res.exportedPhotos)} صورة + ملف النصوص).`,
-      )
-    } catch (err) {
-      setOfficeError(errorMessage(err))
-    } finally {
-      setOfficeBusy(false)
-      setZipProgress('')
-    }
+    setCustomSectionMode('none')
+    setCustomSectionName('')
+    showToast(`تمت إضافة قسم «${clean}»`)
   }
 
   async function handleConfirmDeleteVisit() {
@@ -1212,668 +893,30 @@ export function DailyFollowUpPage({
       )}
 
       {/* =====================================================================
-          TAB 2: OFFICE STATION (SAVED VISITS + BATCH SHARING + RAFID ZIP)
+          TAB 2: RAFID SORTING STATION (3-Tab Desktop-First + Mobile PWA)
          ===================================================================== */}
       {mainTab === 'office_log' && (
-        <div className="dv-stack">
-          {/* 4 KPI Summary Cards */}
-          <section className="dv-kpi-grid" aria-label="إحصاءات الزيارات وتجهيز رافد">
-            <div className="dv-kpi-card">
-              <span>إجمالي الزيارات</span>
-              <strong>{formatNumber(officeKpis.total)}</strong>
-            </div>
-            <div className="dv-kpi-card dv-kpi-card--amber">
-              <span>بانتظار الرفع لرافد</span>
-              <strong>{formatNumber(officeKpis.pending)}</strong>
-            </div>
-            <div className="dv-kpi-card dv-kpi-card--mint">
-              <span>تم الرفع في رافد ✓</span>
-              <strong>{formatNumber(officeKpis.uploaded)}</strong>
-            </div>
-            <div className="dv-kpi-card">
-              <span>إجمالي صور رافد الجاهزة</span>
-              <strong className="dv-kpi-accent">{formatNumber(officeKpis.readyPhotos)}</strong>
-            </div>
-          </section>
-
-          {/* Saved Visits Selector Strip */}
-          <section className="dv-card dv-visits-list-card" aria-label="سجل الزيارات الميدانية">
-            <div className="dv-visits-list-head">
-              <h2>سجل الزيارات الميدانية</h2>
-              <div className="dv-filter-pills" role="group" aria-label="تصفية الزيارات حسب حالة رافد">
-                {(
-                  [
-                    ['all', `الكل (${formatNumber(officeKpis.total)})`],
-                    ['pending', `بانتظار الرفع لرافد (${formatNumber(officeKpis.pending)})`],
-                    ['uploaded', `تم الرفع في رافد ✓ (${formatNumber(officeKpis.uploaded)})`],
-                  ] as const
-                ).map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    className={`dv-filter-pill${officeFilter === key ? ' is-active' : ''}`}
-                    aria-pressed={officeFilter === key}
-                    onClick={() => setOfficeFilter(key)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {filteredVisits.length === 0 ? (
-              <EmptyState title="لا توجد زيارات ميدانية مطابقة للتصفية الحالية">
-                <p>سجّل زيارة ميدانية جديدة أو غيّر حالة التصفية أعلاه.</p>
-                {canCreate && (
-                  <button
-                    type="button"
-                    className="dv-btn dv-btn--primary"
-                    onClick={() => setMainTab('new_visit')}
-                  >
-                    + تسجيل زيارة ميدانية جديدة
-                  </button>
-                )}
-              </EmptyState>
-            ) : (
-              <div className="dv-visits-strip">
-                {filteredVisits.map((entry) => {
-                  const isSel = activeOfficeEntry?.visit.id === entry.visit.id
-                  const rafidSecs = getRafidSections(entry.payload)
-                  const rafidCount = countRafidPhotos(entry.allAttachments, entry.payload.photoSections)
-                  const defectCount = countDefectPhotos(entry.allAttachments, entry.payload.photoSections)
-                  const isUploaded = entry.payload.rafidStatus === 'uploaded'
-
-                  return (
-                    <button
-                      key={entry.visit.id}
-                      type="button"
-                      className={`dv-visit-chip${isSel ? ' is-selected' : ''}`}
-                      onClick={() => setSelectedVisitId(entry.visit.id)}
-                    >
-                      <div className="dv-visit-chip-top">
-                        <strong>زيارة ميدانية — {formatSaudiSlashDate(entry.visit.occurredAt)}</strong>
-                        <span className={`dv-pill ${isUploaded ? 'dv-pill--mint' : 'dv-pill--amber'}`}>
-                          {isUploaded ? 'تم الرفع ✓' : 'بانتظار رافد'}
-                        </span>
-                      </div>
-                      <div className="dv-visit-chip-meta">
-                        {entry.payload.visitReason && (
-                          <span className="dv-reason-pill">{entry.payload.visitReason}</span>
-                        )}
-                        <span>{entry.visit.createdByName}</span>
-                        <span>·</span>
-                        <span>
-                          {formatNumber(rafidSecs.length)} أقسام ({formatNumber(rafidCount)} صورة)
-                        </span>
-                        {defectCount > 0 && (
-                          <>
-                            <span>·</span>
-                            <span className="dv-meta-defect">
-                              {formatNumber(defectCount)} عيوب داخلية
-                            </span>
-                          </>
-                        )}
-                      </div>
-                    </button>
-                  )
-                })}
-              </div>
-            )}
-          </section>
-
-          {/* Active Visit Rafid Sorting & Export Workstation */}
-          {activeOfficeEntry && (
-            <>
-              <section className="dv-card dv-station-header" aria-label="محطة الفرز وتجهيز رافد">
-                <div className="dv-station-top">
-                  <div className="dv-station-title-wrap">
-                    <div className="dv-station-title-line">
-                      <h2>
-                        محطة الفرز وتجهيز رافد — زيارة ميدانية —{' '}
-                        {formatSaudiSlashDate(activeOfficeEntry.visit.occurredAt)}
-                      </h2>
-                      {activeOfficeEntry.payload.visitReason && (
-                        <span className="dv-reason-pill">
-                          {activeOfficeEntry.payload.visitReason}
-                        </span>
-                      )}
-                      <span
-                        className={`dv-pill ${activeOfficeEntry.payload.rafidStatus === 'uploaded' ? 'dv-pill--mint' : 'dv-pill--amber'}`}
-                      >
-                        {activeOfficeEntry.payload.rafidStatus === 'uploaded'
-                          ? 'تم الرفع في رافد ✓'
-                          : 'بانتظار الرفع لرافد'}
-                      </span>
-                    </div>
-                    <p className="dv-station-sub">
-                      المشرف: <strong>{activeOfficeEntry.visit.createdByName}</strong> · الوقت:{' '}
-                      <span dir="ltr">{formatSaudiShortTime(activeOfficeEntry.visit.occurredAt)}</span>
-                      {activeOfficeEntry.isLegacy ? ' · (زيارة محفوظة سابقًا — توافق عكسي)' : ''}
-                    </p>
-                  </div>
-
-                  <div className="dv-station-actions">
-                    <button
-                      type="button"
-                      className="dv-btn dv-btn--primary"
-                      disabled={officeBusy}
-                      onClick={() => void handleDownloadZip()}
-                    >
-                      📦 تنزيل حزمة رافد (ZIP)
-                    </button>
-                    <button
-                      type="button"
-                      className="dv-btn dv-btn--amber"
-                      onClick={() => void handleCopyText()}
-                    >
-                      📋 نسخ نص رافد الجاهز
-                    </button>
-                    <button
-                      type="button"
-                      className={`dv-btn ${activeOfficeEntry.payload.rafidStatus === 'uploaded' ? 'dv-btn--outline' : 'dv-btn--mint-outline'}`}
-                      disabled={officeBusy}
-                      onClick={() => void handleToggleRafidStatus()}
-                    >
-                      {activeOfficeEntry.payload.rafidStatus === 'uploaded'
-                        ? 'إعادة لـ بانتظار الرفع'
-                        : 'اعتماد: تم الرفع في رافد ✓'}
-                    </button>
-                    {activeOfficeEntry.visit.canEdit && (
-                      <button
-                        type="button"
-                        className="dv-btn dv-btn--outline"
-                        disabled={officeBusy || deleteBusy}
-                        onClick={() => {
-                          setDeleteError('')
-                          setDeleteVisitTarget({
-                            id: activeOfficeEntry.visit.id,
-                            title: `زيارة ميدانية — ${formatSaudiSlashDate(activeOfficeEntry.visit.occurredAt)}`,
-                            context: `${project.mosqueName || project.name} · المشرف: ${activeOfficeEntry.visit.createdByName}`,
-                          })
-                        }}
-                      >
-                        🗑️ حذف الزيارة
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="dv-tip-bar">
-                  💡 <strong>لفرز الصور المشتركة (مثل اللياسة وألواح الطين):</strong> حدّد الصور المطلوبة ثم اضغط «🔗 مشاركة نسخة مع قسم آخر» — ستُدرج تلقائيًا داخل المجلدين عند تنزيل ملف الـ ZIP دون إعادة رفع.
-                </div>
-
-                {/* Section Filter Pills + Add Sorting Section */}
-                <div className="dv-station-sections-bar">
-                  <button
-                    type="button"
-                    className={`dv-sec-filter-pill${officeSectionFilter === 'all' ? ' is-active' : ''}`}
-                    onClick={() => setOfficeSectionFilter('all')}
-                  >
-                    كل أقسام رافد ({formatNumber(getRafidSections(activeOfficeEntry.payload).length)})
-                  </button>
-                  {getRafidSections(activeOfficeEntry.payload).map((sec) => {
-                    const cnt = getAttachmentsForSection(
-                      sec.id,
-                      activeOfficeEntry.allAttachments,
-                      activeOfficeEntry.payload.photoSections,
-                    ).length
-                    return (
-                      <button
-                        key={sec.id}
-                        type="button"
-                        className={`dv-sec-filter-pill${officeSectionFilter === sec.id ? ' is-active' : ''}`}
-                        onClick={() => setOfficeSectionFilter(sec.id)}
-                      >
-                        {sec.label} ({formatNumber(cnt)})
-                      </button>
-                    )
-                  })}
-                  {activeOfficeEntry.visit.canEdit && (
-                    <button
-                      type="button"
-                      className="dv-sec-filter-pill dv-sec-filter-pill--add"
-                      onClick={() => {
-                        setCustomSectionName('')
-                        setCustomSectionMode('office_visit')
-                      }}
-                    >
-                      + إظهار/إضافة قسم للفرز
-                    </button>
-                  )}
-                </div>
-
-                {/* Batch Selection Action Bar */}
-                {selectedPhotoIds.length > 0 && activeOfficeEntry.visit.canEdit && (
-                  <div className="dv-batch-share-bar">
-                    <span>
-                      تم تحديد <strong>{formatNumber(selectedPhotoIds.length)}</strong>{' '}
-                      {selectedPhotoIds.length === 1 ? 'صورة' : 'صور'}
-                    </span>
-                    <div className="dv-batch-share-btns">
-                      <button
-                        type="button"
-                        className="dv-btn dv-btn--primary dv-btn--sm"
-                        onClick={() => {
-                          setShareTargetIds([])
-                          setShowShareModal(true)
-                        }}
-                      >
-                        🔗 مشاركة نسخة مع قسم آخر
-                      </button>
-                      <button
-                        type="button"
-                        className="dv-btn dv-btn--outline dv-btn--sm"
-                        onClick={() => setSelectedPhotoIds([])}
-                      >
-                        إلغاء التحديد
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {zipProgress && <p className="dv-status-info" role="status">{zipProgress}</p>}
-                {officeError && <p className="field-error" role="alert">{officeError}</p>}
-              </section>
-
-              {/* Rafid Sections Cards */}
-              {getRafidSections(activeOfficeEntry.payload)
-                .filter((s) => officeSectionFilter === 'all' || s.id === officeSectionFilter)
-                .map((sec) => {
-                  const secPhotos = getAttachmentsForSection(
-                    sec.id,
-                    activeOfficeEntry.allAttachments,
-                    activeOfficeEntry.payload.photoSections,
-                  )
-                  const currentText =
-                    editingNotesMap[sec.id] ??
-                    formatDatedSectionText(sec, activeOfficeEntry.visit.occurredAt)
-
-                  return (
-                    <section key={sec.id} className="dv-card dv-office-sec-card">
-                      <div className="dv-office-sec-head">
-                        <div className="dv-office-sec-title">
-                          <span aria-hidden="true">📁</span>
-                          <h3>{sec.label}</h3>
-                          <span className="dv-pill dv-pill--neutral">
-                            {formatNumber(secPhotos.length)} صور
-                          </span>
-                        </div>
-                        <div className="dv-office-sec-actions">
-                          <button
-                            type="button"
-                            className="dv-btn dv-btn--subtle dv-btn--sm"
-                            disabled={officeBusy}
-                            onClick={() => void handleDownloadZip(sec.id)}
-                          >
-                            📦 ZIP القسم
-                          </button>
-                          <button
-                            type="button"
-                            className="dv-btn dv-btn--amber dv-btn--sm"
-                            onClick={() => void handleCopyText(sec.id)}
-                          >
-                            📋 نسخ نص هذا القسم
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="dv-office-note-wrap">
-                        <div className="dv-office-note-head">
-                          <label htmlFor={`office-note-${sec.id}`}>
-                            نص التقرير لهذا القسم (قابل للتنقيح قبل النسخ):
-                          </label>
-                          {activeOfficeEntry.visit.canEdit && (
-                            <button
-                              type="button"
-                              className="dv-link-save-btn"
-                              disabled={officeBusy}
-                              onClick={() => handleSaveSectionNote(sec.id)}
-                            >
-                              حفظ التنقيح
-                            </button>
-                          )}
-                        </div>
-                        <textarea
-                          id={`office-note-${sec.id}`}
-                          rows={2}
-                          className="dv-note-textarea"
-                          disabled={!activeOfficeEntry.visit.canEdit}
-                          value={currentText}
-                          onChange={(e) =>
-                            setEditingNotesMap((prev) => ({ ...prev, [sec.id]: e.target.value }))
-                          }
-                          onBlur={() => handleSaveSectionNote(sec.id)}
-                        />
-                      </div>
-
-                      {secPhotos.length > 0 ? (
-                        <div className="dv-office-photo-grid">
-                          {secPhotos.map((item, idx) => {
-                            const att = item.attachment
-                            const isChecked = selectedPhotoIds.includes(att.id)
-                            const numLabel = `#${String(idx + 1).padStart(2, '0')}`
-                            const fileLabel = `${sec.label}_${String(idx + 1).padStart(2, '0')}.jpg`
-                            const imgUrl = `/api/attachments/${encodeURIComponent(att.id)}/content`
-
-                            return (
-                              <div
-                                key={`${sec.id}:${att.id}`}
-                                className={`dv-office-photo-card${isChecked ? ' is-checked' : ''}`}
-                              >
-                                <div className="dv-office-photo-frame">
-                                  {activeOfficeEntry.visit.canEdit && (
-                                    <label className="dv-photo-check-wrap" title="تحديد للمشاركة">
-                                      <input
-                                        type="checkbox"
-                                        checked={isChecked}
-                                        onChange={() => toggleSelectPhoto(att.id)}
-                                      />
-                                    </label>
-                                  )}
-                                  {item.isShared && (
-                                    <span className="dv-shared-badge">🔗 مشتركة</span>
-                                  )}
-                                  <button
-                                    type="button"
-                                    className="dv-office-photo-imgbtn"
-                                    onClick={() =>
-                                      setLightbox({ url: imgUrl, title: fileLabel, badge: numLabel })
-                                    }
-                                  >
-                                    <img src={imgUrl} alt={fileLabel} loading="lazy" />
-                                  </button>
-                                  <span className="dv-thumb-num">{numLabel}</span>
-                                </div>
-                                <div className="dv-office-photo-foot">
-                                  <span className="dv-photo-filename" title={fileLabel}>
-                                    {fileLabel}
-                                  </span>
-                                  {item.isShared && !item.isOriginHere && activeOfficeEntry.visit.canEdit && (
-                                    <button
-                                      type="button"
-                                      className="dv-unshare-btn"
-                                      disabled={officeBusy}
-                                      onClick={() => handleUnsharePhoto(att.id, sec.id, sec.label)}
-                                      title="إزالة الصورة المشتركة من هذا القسم فقط دون حذفها من قسمها الأصلي"
-                                    >
-                                      × إزالة من القسم
-                                    </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    className="dv-unshare-btn"
-                                    disabled={officeBusy || deleteBusy}
-                                    aria-label={`حذف ${fileLabel}`}
-                                    title="حذف الصورة"
-                                    onClick={() => {
-                                      setDeleteError('')
-                                      setDeletePhotoTarget({
-                                        id: att.id,
-                                        title: fileLabel,
-                                        context: `${sec.label} · ${formatSaudiSlashDate(activeOfficeEntry.visit.occurredAt)}`,
-                                        thumbnailUrl: imgUrl,
-                                      })
-                                    }}
-                                  >
-                                    🗑️ حذف
-                                  </button>
-                                </div>
-                              </div>
-                            )
-                          })}
-                        </div>
-                      ) : (
-                        <p className="dv-empty-sec-hint">
-                          لا توجد صور في هذا القسم بعد — حدّد صورًا من قسم آخر واضغط «🔗 مشاركة نسخة مع قسم آخر».
-                        </p>
-                      )}
-                    </section>
-                  )
-                })}
-
-              {/* Dedicated Internal Contractor Defects & Follow-Up Card (Excluded from Rafid) */}
-              {(() => {
-                const defects = activeOfficeEntry.payload.contractorDefects
-                const defectPhotos = getAttachmentsForSection(
-                  CONTRACTOR_DEFECTS_SECTION_ID,
-                  activeOfficeEntry.allAttachments,
-                  activeOfficeEntry.payload.photoSections,
-                )
-                const hasInternalContent =
-                  Boolean(activeOfficeEntry.payload.internalFollowUpNote.trim()) ||
-                  Boolean(defects.notes.trim()) ||
-                  defectPhotos.length > 0
-
-                if (!hasInternalContent) return null
-
-                return (
-                  <section
-                    className="dv-card dv-internal-card"
-                    aria-label="عيوب المقاول وملاحظات داخلية مستبعدة من رافد"
-                  >
-                    <div className="dv-internal-head">
-                      <h3>⚠️ عيوب المقاول وملاحظات داخلية (مستبعدة تلقائيًا من رافد)</h3>
-                      <span className="dv-pill dv-pill--danger">داخلي للفريق الهندسي فقط</span>
-                    </div>
-
-                    {activeOfficeEntry.payload.internalFollowUpNote.trim() && (
-                      <div className="dv-internal-box">
-                        <strong>متابعة الزيارة القادمة:</strong>{' '}
-                        <span>{activeOfficeEntry.payload.internalFollowUpNote}</span>
-                      </div>
-                    )}
-
-                    {(defects.notes.trim() || defectPhotos.length > 0) && (
-                      <div className="dv-internal-box">
-                        <strong className="dv-internal-defect-label">ملاحظات عيوب المقاول:</strong>
-                        {defects.notes.trim() && (
-                          <p className="dv-internal-note-text">
-                            {defects.notes} (بتاريخ {formatSaudiSlashDate(activeOfficeEntry.visit.occurredAt)})
-                          </p>
-                        )}
-                        {defectPhotos.length > 0 && (
-                          <div className="dv-thumb-grid" style={{ marginTop: 10 }}>
-                            {defectPhotos.map((item, idx) => {
-                              const imgUrl = `/api/attachments/${encodeURIComponent(item.attachment.id)}/content`
-                              return (
-                                <div key={item.attachment.id} className="dv-thumb-item">
-                                  <button
-                                    type="button"
-                                    className="dv-thumb-preview-btn"
-                                    onClick={() =>
-                                      setLightbox({
-                                        url: imgUrl,
-                                        title: `عيب مقاول داخلي #${idx + 1}`,
-                                        badge: `داخلي #${idx + 1}`,
-                                      })
-                                    }
-                                  >
-                                    <img src={imgUrl} alt={`عيب داخلي ${idx + 1}`} loading="lazy" />
-                                    <span className="dv-thumb-num">#{String(idx + 1).padStart(2, '0')}</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="dv-thumb-remove"
-                                    aria-label={`حذف صورة عيب داخلي ${idx + 1}`}
-                                    onClick={() => {
-                                      setDeleteError('')
-                                      setDeletePhotoTarget({
-                                        id: item.attachment.id,
-                                        title: `عيب مقاول داخلي #${idx + 1}`,
-                                        context: `عيوب المقاول · ${formatSaudiSlashDate(activeOfficeEntry.visit.occurredAt)}`,
-                                        thumbnailUrl: imgUrl,
-                                      })
-                                    }}
-                                  >
-                                    ×
-                                  </button>
-                                </div>
-                              )
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </section>
-                )
-              })()}
-            </>
-          )}
-        </div>
-      )}
-
-      {/* Modal 1: Add Sorting Section (Office Log) */}
-      {customSectionMode === 'office_visit' && (
-        <div
-          className="fe-modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="dv-custom-sec-title"
-          onClick={() => setCustomSectionMode('none')}
-        >
-          <div className="fe-modal-card" onClick={(e) => e.stopPropagation()}>
-            <div className="fe-modal-head">
-              <h2 id="dv-custom-sec-title">إظهار أو إضافة قسم للفرز</h2>
-              <button
-                type="button"
-                className="fe-modal-close"
-                aria-label="إغلاق"
-                onClick={() => setCustomSectionMode('none')}
-              >
-                ×
-              </button>
-            </div>
-
-            {customSectionMode === 'office_visit' && activeOfficeEntry && (
-              <div className="dv-preset-pick-wrap">
-                <p className="fe-modal-desc">أقسام جاهزة غير ظاهرة في هذه الزيارة:</p>
-                <div className="dv-quick-phrases">
-                  {stickySectionLabels
-                    .filter((p) => !activeOfficeEntry.payload.sections.some((s) => s.id === p.id))
-                    .map((p) => (
-                      <button
-                        key={p.id}
-                        type="button"
-                        className="dv-phrase-btn"
-                        onClick={() => handleAddPresetSortingSection(p.id, p.label)}
-                      >
-                        + {p.label}
-                      </button>
-                    ))}
-                </div>
-              </div>
-            )}
-
-            <label className="fe-field">
-              <span>أو اكتب اسم قسم جديد</span>
-              <input
-                type="text"
-                maxLength={60}
-                placeholder="مثال: أعمال القبة أو التكييف المركزي"
-                value={customSectionName}
-                onChange={(e) => setCustomSectionName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault()
-                    handleConfirmAddCustomSection()
-                  }
-                }}
-              />
-            </label>
-
-            <div className="fe-modal-actions">
-              <button
-                type="button"
-                className="dv-btn dv-btn--primary"
-                disabled={!customSectionName.trim()}
-                onClick={handleConfirmAddCustomSection}
-              >
-                إضافة القسم
-              </button>
-              <button
-                type="button"
-                className="dv-btn dv-btn--outline"
-                onClick={() => setCustomSectionMode('none')}
-              >
-                إلغاء
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal 2: Share Selected Photos with Additional Sections */}
-      {showShareModal && activeOfficeEntry && (
-        <div
-          className="fe-modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="dv-share-title"
-          onClick={() => setShowShareModal(false)}
-        >
-          <div className="fe-modal-card" onClick={(e) => e.stopPropagation()}>
-            <div className="fe-modal-head">
-              <h2 id="dv-share-title">
-                🔗 مشاركة {formatNumber(selectedPhotoIds.length)}{' '}
-                {selectedPhotoIds.length === 1 ? 'صورة' : 'صور'} مع قسم آخر
-              </h2>
-              <button
-                type="button"
-                className="fe-modal-close"
-                aria-label="إغلاق"
-                onClick={() => setShowShareModal(false)}
-              >
-                ×
-              </button>
-            </div>
-            <p className="fe-modal-desc">
-              اختر القسم أو الأقسام الإضافية (مثل «ألواح الطين» أو «اللياسة»). ستظهر الصور تلقائيًا بشارة «مشتركة» وتُنسخ في مجلد كل قسم داخل ملف الـ ZIP دون إعادة رفع.
-            </p>
-            <div className="dv-share-targets-list">
-              {[
-                ...getRafidSections(activeOfficeEntry.payload),
-                ...stickySectionLabels
-                  .filter((p) => !activeOfficeEntry.payload.sections.some((s) => s.id === p.id))
-                  .map((p) => ({ id: p.id, label: p.label })),
-              ].map((sec) => {
-                const checked = shareTargetIds.includes(sec.id)
-                return (
-                  <label key={sec.id} className={`dv-share-target-row${checked ? ' is-checked' : ''}`}>
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() =>
-                        setShareTargetIds((prev) =>
-                          prev.includes(sec.id)
-                            ? prev.filter((id) => id !== sec.id)
-                            : [...prev, sec.id],
-                        )
-                      }
-                    />
-                    <span>📁 {sec.label}</span>
-                  </label>
-                )
-              })}
-            </div>
-            <div className="fe-modal-actions">
-              <button
-                type="button"
-                className="dv-btn dv-btn--primary"
-                disabled={shareTargetIds.length === 0 || officeBusy}
-                onClick={handleConfirmSharePhotos}
-              >
-                حفظ المشاركة الآن
-              </button>
-              <button
-                type="button"
-                className="dv-btn dv-btn--outline"
-                onClick={() => setShowShareModal(false)}
-              >
-                إلغاء
-              </button>
-            </div>
-          </div>
-        </div>
+        <RafidSortingStation
+          project={project}
+          visits={visits}
+          sectionOptions={allNewVisitTags.rafidTags.map((t) => ({ id: t.id, label: t.label }))}
+          activeVisitId={selectedVisitId || activeVisitId}
+          canCreateNewVisit={canCreate}
+          onStartNewVisit={() => {
+            setMainTab('new_visit')
+            setVisitStep('camera')
+          }}
+          onRequestDeleteVisit={(visit) => {
+            setDeleteError('')
+            setDeleteVisitTarget({
+              id: visit.id,
+              title: `زيارة ميدانية — ${formatSaudiSlashDate(visit.occurredAt)}`,
+              context: `${project.mosqueName || project.name} · المشرف: ${visit.createdByName}`,
+            })
+          }}
+          onPreviewImage={(payload) => setLightbox(payload)}
+          onToast={showToast}
+        />
       )}
 
       {/* Modal 3: Manage Sticky-Tag Section Labels */}

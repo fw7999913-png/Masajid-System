@@ -367,7 +367,7 @@ export function resolveTemplateSummary(template: FormTemplateSummary): ResolvedT
     template,
     v17,
     code: template.code,
-    title: v17?.title ?? template.title,
+    title: template.v17TitleOverride?.trim() || v17?.title || template.title,
     weight: v17?.weight ?? template.weight ?? 0,
     portalStage,
     portalStageName: v17?.portalStageName ?? template.portalStageName ?? stageDef.label,
@@ -570,6 +570,7 @@ export function initializeV17Payload(
     projectCode?: string
     managerName?: string
     submissionStatus?: FormSubmissionStatus
+    projectV17Customization?: V17FormPayload['customization'] | null
   },
 ): V17FormPayload {
   const rawV17 = existingPayload?.v17
@@ -623,6 +624,13 @@ export function initializeV17Payload(
         status: b.status === 'completed' ? 'completed' : 'in_progress',
         ...(b.generalNotes ? { generalNotes: b.generalNotes } : {}),
         ...(b.photoCaptions ? { photoCaptions: { ...b.photoCaptions } } : {}),
+        ...(Array.isArray(b.reportPhotoKeys)
+          ? {
+              reportPhotoKeys: b.reportPhotoKeys.filter(
+                (k): k is string => typeof k === 'string' && k.trim().length > 0,
+              ),
+            }
+          : {}),
       }
       if (form.layout === 'zone_matrix') {
         normalized.matrices = buildDefaultMatricesMap(form, b.matrices)
@@ -674,7 +682,8 @@ export function initializeV17Payload(
         ? !rawV17?.batches && defaults?.submissionStatus === 'completed'
         : defaults?.submissionStatus === 'completed' || activeBatch.status === 'completed'
 
-  if (rawV17?.customization) out.customization = rawV17.customization
+  const effectiveCust = rawV17?.customization ?? defaults?.projectV17Customization ?? undefined
+  if (effectiveCust) out.customization = effectiveCust
   out.batches = batches
   out.activeBatchId = activeBatch.id
   out.itemClosed = itemClosed
@@ -902,6 +911,7 @@ export function buildIndexedPdfPhotos(options: {
   captionOverrides?: Readonly<Record<string, string>>
   batchNumber?: number
   batchLabel?: string
+  selectedOrderedPhotoKeys?: readonly string[] | null
 }): {
   allPhotos: IndexedPdfPhoto[]
   byItemNumber: Map<number, IndexedPdfPhoto[]>
@@ -976,11 +986,20 @@ export function buildIndexedPdfPhotos(options: {
     return a.sortOrder - b.sortOrder
   })
 
+  let filteredRaw = raw
+  if (options.selectedOrderedPhotoKeys !== undefined && options.selectedOrderedPhotoKeys !== null) {
+    const orderMap = new Map<string, number>()
+    options.selectedOrderedPhotoKeys.forEach((k, idx) => orderMap.set(k, idx))
+    filteredRaw = raw
+      .filter((entry) => orderMap.has(entry.photoKey))
+      .sort((a, b) => (orderMap.get(a.photoKey) ?? 0) - (orderMap.get(b.photoKey) ?? 0))
+  }
+
   const allPhotos: IndexedPdfPhoto[] = []
   const byItemNumber = new Map<number, IndexedPdfPhoto[]>()
   const generalPhotos: IndexedPdfPhoto[] = []
 
-  raw.forEach((entry, idx) => {
+  filteredRaw.forEach((entry, idx) => {
     const photoIndex = idx + 1
     const indexed: IndexedPdfPhoto = {
       photoIndex,
@@ -1022,9 +1041,9 @@ export interface BatchPhotoGroup {
 
 /**
  * Collects all photos across all batches for the Consolidated Final Report.
- * When `selectedPhotoKeys` is provided, only matching photos are included in the final
- * numbered appendix (`selectedPhotos` & `byItemNumber`), while `allGroups` always returns
- * every batch's photos so the selection modal can toggle them freely.
+ * When `selectedPhotoKeys` or `selectedOrderedPhotoKeys` is provided, only matching photos
+ * are included in the final numbered appendix (`selectedPhotos` & `byItemNumber`), while
+ * `allGroups` always returns every batch's photos so the selection screen can toggle them freely.
  */
 export function buildConsolidatedPdfPhotos(options: {
   form: V17FormTemplate
@@ -1032,6 +1051,7 @@ export function buildConsolidatedPdfPhotos(options: {
   attachments: readonly AttachmentRecord[]
   pendingPhotos: readonly PendingPhotoEntry[]
   selectedPhotoKeys?: ReadonlySet<string> | null
+  selectedOrderedPhotoKeys?: readonly string[] | null
 }): {
   allGroups: BatchPhotoGroup[]
   totalAvailableCount: number
@@ -1065,9 +1085,18 @@ export function buildConsolidatedPdfPhotos(options: {
     candidates.push(...allPhotos)
   })
 
-  const filtered = options.selectedPhotoKeys
-    ? candidates.filter((p) => options.selectedPhotoKeys!.has(p.photoKey))
-    : candidates
+  let filtered: IndexedPdfPhoto[]
+  if (options.selectedOrderedPhotoKeys !== undefined && options.selectedOrderedPhotoKeys !== null) {
+    const orderMap = new Map<string, number>()
+    options.selectedOrderedPhotoKeys.forEach((k, idx) => orderMap.set(k, idx))
+    filtered = candidates
+      .filter((p) => orderMap.has(p.photoKey))
+      .sort((a, b) => (orderMap.get(a.photoKey) ?? 0) - (orderMap.get(b.photoKey) ?? 0))
+  } else if (options.selectedPhotoKeys) {
+    filtered = candidates.filter((p) => options.selectedPhotoKeys!.has(p.photoKey))
+  } else {
+    filtered = candidates
+  }
 
   const selectedPhotos: IndexedPdfPhoto[] = []
   const byItemNumber = new Map<number, IndexedPdfPhoto[]>()

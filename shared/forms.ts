@@ -27,6 +27,7 @@ export interface V17FormItem {
 }
 
 export interface V17FormSection {
+  readonly id?: string
   readonly title: string
   readonly items: readonly V17FormItem[]
 }
@@ -97,20 +98,64 @@ export interface V17BatchRecord {
   fixedNotesChecked?: boolean[]
   generalNotes?: string
   photoCaptions?: Record<string, string>
+  /** قائمة مرتّبة بمعرفات الصور المختارة للظهور في تقرير الدفعة الرسمي A4 (undefined = كل الصور للتوافق الخلفي). */
+  reportPhotoKeys?: string[]
 }
 
-/** بند مخصص مضاف داخل استمارة واحدة فقط (لا يمس القالب الأصلي). */
+/** قسم مخصص مضاف داخل هيكلة الاستمارة لمشروع معين دون المساس بالقالب الأساسي. */
+export interface V17ExtraSection {
+  id: string
+  title: string
+}
+
+/** بند مخصص مضاف داخل استمارة واحدة أو مشروع واحد فقط (لا يمس القالب الأصلي). */
 export interface V17ExtraItem {
   number: number
   sectionIndex: number
+  sectionId?: string
   text: string
 }
 
-/** تخصيص مستقل لكل استمارة مرتبطة بمشروع/مسجد؛ يُخزَّن داخل payload JSONB. */
+/** تخصيص مستقل لهيكلة الاستمارة على مستوى المشروع/المسجد؛ يُخزَّن داخل customization وpayload JSONB. */
 export interface V17FormCustomization {
+  /** عنوان مخصص للاستمارة لهذا المشروع فقط. */
+  titleOverride?: string
+  /** أسماء بديلة للأقسام مفتاحها معرّف القسم (`base_0`, `custom_1`, ...). */
+  sectionTitleOverrides?: Record<string, string>
+  /** ترتيب معرّفات الأقسام (`base_0`, `custom_1`, ...). */
+  sectionOrder?: string[]
+  /** معرّفات الأقسام الأساسية المخفية (حذف آمن دون إتلاف البيانات التاريخية). */
+  hiddenSectionIds?: string[]
+  /** الأقسام المضافة للمشروع. */
+  extraSections?: V17ExtraSection[]
   /** نص بديل لبند أصلي مفتاحه رقم البند. */
   textOverrides?: Record<string, string>
+  /** أرقام البنود الأساسية المخفية (حذف آمن دون إتلاف البيانات التاريخية). */
+  hiddenItemNumbers?: number[]
+  /** ترتيب أرقام البنود داخل كل قسم مفتاحه معرّف القسم. */
+  itemOrderBySection?: Record<string, number[]>
   extraItems?: V17ExtraItem[]
+}
+
+export interface StructurePropagationTarget {
+  projectId: string
+  projectName: string
+  mosqueName: string
+  area: string
+  status: 'locked' | 'draft' | 'not_started'
+  canApply: boolean
+  reason?: string
+  hasExistingCustomization: boolean
+}
+
+export interface StructurePropagationResult {
+  appliedProjectIds: string[]
+  appliedCount: number
+  skippedLocked: Array<{
+    projectId: string
+    projectName: string
+    reason: string
+  }>
 }
 
 export type V17PdfReportMode = 'active_batch' | 'final_consolidated'
@@ -128,7 +173,7 @@ export interface V17FormPayload {
   fixedNotesChecked?: boolean[]
   /** Supported densities: 4 (2×2), 8 (2×4), 12 (3×4); legacy 16 is normalized gracefully to 12. */
   photoDensity?: V17PhotoDensity | 16
-  /** قائمة معرفات الصور المختارة للظهور في ملحق التقرير النهائي الموحّد (اختياري). */
+  /** قائمة مرتّبة بمعرفات الصور المختارة للظهور في ملحق التقرير النهائي الموحّد (اختياري). */
   finalReportPhotoKeys?: string[]
   batches?: V17BatchRecord[]
   activeBatchId?: string
@@ -191,6 +236,7 @@ export interface ProjectFormCustomization {
   hiddenFieldKeys: string[]
   fieldLabelOverrides: Record<string, string>
   customFields: ProjectCustomFieldDefinition[]
+  v17Customization?: V17FormCustomization | null
   updatedByName?: string
   updatedAt?: string
 }
@@ -213,6 +259,7 @@ export interface FormTemplateSummary {
   latestSubmissionAt: string | null
   hiddenInProject: boolean
   hasCustomization: boolean
+  v17TitleOverride?: string | null
   /** V17 weighted catalog metadata */
   weight?: number
   portalStage?: PortalStageNumber

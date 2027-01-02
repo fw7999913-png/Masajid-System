@@ -81,15 +81,17 @@ export class SignaturesService {
       const res = await db.query<{
         watermarkEnabled: boolean
         customLabels: unknown
+        jobTitle: string
         updatedAt: Date | string
       }>(
-        'SELECT watermark_enabled AS "watermarkEnabled", custom_labels AS "customLabels", updated_at AS "updatedAt" FROM app.user_preferences WHERE user_id = internal.actor()',
+        'SELECT watermark_enabled AS "watermarkEnabled", custom_labels AS "customLabels", COALESCE(job_title, \'\') AS "jobTitle", updated_at AS "updatedAt" FROM app.user_preferences WHERE user_id = internal.actor()',
       )
       const row = res.rows[0]
       return {
         hasRow: Boolean(row),
         watermarkEnabled: row ? row.watermarkEnabled : true,
         customLabels: row ? sanitizeCustomLabelsPreferences(row.customLabels) : {},
+        jobTitle: row ? row.jobTitle : '',
         updatedAt: row ? toIso(row.updatedAt) : null,
       }
     })
@@ -99,6 +101,7 @@ export class SignaturesService {
         watermarkEnabled: dbPref.watermarkEnabled,
         updatedAt: dbPref.updatedAt,
         customLabels: dbPref.customLabels,
+        jobTitle: dbPref.jobTitle,
       }
     }
 
@@ -126,6 +129,7 @@ export class SignaturesService {
       return {
         ...migrated,
         customLabels: legacyLabels,
+        jobTitle: dbPref.jobTitle,
       }
     }
 
@@ -133,19 +137,22 @@ export class SignaturesService {
       watermarkEnabled: dbPref.watermarkEnabled,
       updatedAt: dbPref.updatedAt,
       customLabels: {},
+      jobTitle: dbPref.jobTitle,
     }
   }
 
   async updatePreferences(session: TrustedSession, input: unknown): Promise<UserPreferencesRecord> {
-    const data = inputObject(input, ['watermarkEnabled', 'customLabels'])
+    const data = inputObject(input, ['watermarkEnabled', 'customLabels', 'jobTitle'])
     const hasWatermark = data.watermarkEnabled !== undefined
     const hasLabels = data.customLabels !== undefined
-    if (!hasWatermark && !hasLabels) {
+    const hasJobTitle = data.jobTitle !== undefined
+    if (!hasWatermark && !hasLabels && !hasJobTitle) {
       throw new ValidationError('At least one preference field is required')
     }
     if (hasWatermark && typeof data.watermarkEnabled !== 'boolean') {
       throw new ValidationError('watermarkEnabled: expected boolean')
     }
+    const cleanJobTitle = hasJobTitle ? optionalText(data.jobTitle, 'jobTitle', 120) : undefined
 
     let labelPatch: Record<string, unknown> | undefined
     if (hasLabels) {
@@ -163,8 +170,8 @@ export class SignaturesService {
     const legacyFallback = labelPatch ? await this.readLegacyCustomLabels(session.userId) : {}
 
     return withActor(this.pool, session, async (db) => {
-      const existingRes = await db.query<{ watermarkEnabled: boolean; customLabels: unknown }>(
-        'SELECT watermark_enabled AS "watermarkEnabled", custom_labels AS "customLabels" FROM app.user_preferences WHERE user_id = internal.actor()',
+      const existingRes = await db.query<{ watermarkEnabled: boolean; customLabels: unknown; jobTitle: string }>(
+        'SELECT watermark_enabled AS "watermarkEnabled", custom_labels AS "customLabels", COALESCE(job_title, \'\') AS "jobTitle" FROM app.user_preferences WHERE user_id = internal.actor()',
       )
       const existingRow = existingRes.rows[0]
       const currentDbLabels = existingRow ? sanitizeCustomLabelsPreferences(existingRow.customLabels) : {}
@@ -188,25 +195,29 @@ export class SignaturesService {
       const nextWatermark = hasWatermark
         ? (data.watermarkEnabled as boolean)
         : (existingRow ? existingRow.watermarkEnabled : true)
+      const nextJobTitle = hasJobTitle ? (cleanJobTitle ?? '') : (existingRow ? existingRow.jobTitle : '')
 
       const res = await db.query<{
         watermarkEnabled: boolean
         customLabels: unknown
+        jobTitle: string
         updatedAt: Date | string
       }>(
-        `INSERT INTO app.user_preferences(user_id, watermark_enabled, custom_labels)
-         VALUES(internal.actor(), $1, $2::jsonb)
+        `INSERT INTO app.user_preferences(user_id, watermark_enabled, custom_labels, job_title)
+         VALUES(internal.actor(), $1, $2::jsonb, $3)
          ON CONFLICT (user_id) DO UPDATE
            SET watermark_enabled = EXCLUDED.watermark_enabled,
-               custom_labels = EXCLUDED.custom_labels
-         RETURNING watermark_enabled AS "watermarkEnabled", custom_labels AS "customLabels", updated_at AS "updatedAt"`,
-        [nextWatermark, JSON.stringify(mergedLabels)],
+               custom_labels = EXCLUDED.custom_labels,
+               job_title = EXCLUDED.job_title
+         RETURNING watermark_enabled AS "watermarkEnabled", custom_labels AS "customLabels", COALESCE(job_title, '') AS "jobTitle", updated_at AS "updatedAt"`,
+        [nextWatermark, JSON.stringify(mergedLabels), nextJobTitle],
       )
 
       return {
         watermarkEnabled: res.rows[0]!.watermarkEnabled,
         updatedAt: toIso(res.rows[0]!.updatedAt),
         customLabels: sanitizeCustomLabelsPreferences(res.rows[0]!.customLabels),
+        jobTitle: res.rows[0]!.jobTitle,
       }
     })
   }
@@ -218,10 +229,15 @@ export class SignaturesService {
         mediaType: AllowedImageMediaType
         byteSize: number | string
         originalFilename: string | null
+        inkColor: string | null
+        strokeWidth: 'thin' | 'medium' | 'thick' | null
+        sourceMode: 'draw' | 'upload' | null
         createdAt: Date | string
       }>(
         `SELECT id, media_type AS "mediaType", byte_size AS "byteSize",
-                original_filename AS "originalFilename", created_at AS "createdAt"
+                original_filename AS "originalFilename",
+                ink_color AS "inkColor", stroke_width AS "strokeWidth", source_mode AS "sourceMode",
+                created_at AS "createdAt"
          FROM app.user_signatures
          WHERE user_id = internal.actor() AND archived_at IS NULL`,
       )
@@ -232,6 +248,9 @@ export class SignaturesService {
         mediaType: row.mediaType,
         byteSize: Number(row.byteSize),
         originalFilename: row.originalFilename,
+        inkColor: row.inkColor,
+        strokeWidth: row.strokeWidth,
+        sourceMode: row.sourceMode,
         createdAt: toIso(row.createdAt),
       }
     })
@@ -271,12 +290,24 @@ export class SignaturesService {
   async uploadSavedSignature(
     session: TrustedSession,
     data: Buffer,
-    meta: { declaredMediaType?: string; originalFilename?: string },
+    meta: {
+      declaredMediaType?: string
+      originalFilename?: string
+      inkColor?: string
+      strokeWidth?: string
+      sourceMode?: string
+    },
   ): Promise<SavedSignatureRecord> {
     if (data.length > MAX_SIGNATURE_BYTES) throw new PayloadTooLargeError('Signature exceeds 2MB limit')
     const verified = validateImageBuffer(data, meta.declaredMediaType)
     const originalFilename = sanitizeFilename(meta.originalFilename)
     const storageKey = createOpaqueStorageKey(verified.extension)
+    const inkColor = meta.inkColor && /^#[0-9a-fA-F]{6}$/.test(meta.inkColor.trim()) ? meta.inkColor.trim() : null
+    const strokeWidth =
+      meta.strokeWidth === 'thin' || meta.strokeWidth === 'medium' || meta.strokeWidth === 'thick'
+        ? meta.strokeWidth
+        : null
+    const sourceMode = meta.sourceMode === 'draw' || meta.sourceMode === 'upload' ? meta.sourceMode : null
 
     await this.storage.put(storageKey, data)
     try {
@@ -289,13 +320,18 @@ export class SignaturesService {
           mediaType: AllowedImageMediaType
           byteSize: number | string
           originalFilename: string | null
+          inkColor: string | null
+          strokeWidth: 'thin' | 'medium' | 'thick' | null
+          sourceMode: 'draw' | 'upload' | null
           createdAt: Date | string
         }>(
-          `INSERT INTO app.user_signatures(storage_key, media_type, byte_size, original_filename)
-           VALUES($1, $2, $3, $4)
+          `INSERT INTO app.user_signatures(storage_key, media_type, byte_size, original_filename, ink_color, stroke_width, source_mode)
+           VALUES($1, $2, $3, $4, $5, $6, $7)
            RETURNING id, media_type AS "mediaType", byte_size AS "byteSize",
-                     original_filename AS "originalFilename", created_at AS "createdAt"`,
-          [storageKey, verified.mediaType, verified.byteSize, originalFilename],
+                     original_filename AS "originalFilename",
+                     ink_color AS "inkColor", stroke_width AS "strokeWidth", source_mode AS "sourceMode",
+                     created_at AS "createdAt"`,
+          [storageKey, verified.mediaType, verified.byteSize, originalFilename, inkColor, strokeWidth, sourceMode],
         )
         const row = inserted.rows[0]!
         return {
@@ -303,6 +339,9 @@ export class SignaturesService {
           mediaType: row.mediaType,
           byteSize: Number(row.byteSize),
           originalFilename: row.originalFilename,
+          inkColor: row.inkColor,
+          strokeWidth: row.strokeWidth,
+          sourceMode: row.sourceMode,
           createdAt: toIso(row.createdAt),
         }
       })

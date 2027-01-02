@@ -1,8 +1,9 @@
-// Approval Request Detail & Direct Signing page (Green Soft Bento PWA):
-// - Clean single-row top header (Title right, WhatsApp Reminder + Back button left — zero overlap with AppShell header)
-// - Explicit safe routing (never navigate(-1)), null/undefined guards, and safe post-sign state updates
+// Approval Request Detail & Direct Signing page (Green Soft Bento PWA — Zero Emojis):
+// - Supports both Parallel («الجميع معًا») and Sequential («بالترتيب») signing modes
+// - Multi-signer WhatsApp reminder (wa.me), High-DPI Live/Saved Signature, CEO-only Official Stamp,
+//   and Delete Request with confirmation modal (creator before completion or system_admin).
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useNavigate, useParams } from 'react-router'
 import type { ApprovalRequestDetail, ApprovalStepStatus } from '../../../../shared/approvals'
 import type { Person } from '../../../../shared/projects'
 import type { SavedSignatureRecord } from '../../../../shared/signatures'
@@ -16,6 +17,7 @@ import { DocumentSignatureCanvas, type SignatureBoxOverlay } from '../components
 import {
   approvalSourceUrl,
   approvalStampedUrl,
+  archiveApprovalRequest,
   buildApprovalWhatsAppUrl,
   getApprovalDetail,
   rejectApprovalStep,
@@ -26,7 +28,7 @@ import { DEMO_DOCUMENT_IMAGE_URL } from '../data/demoApprovals'
 
 const STEP_STATUS_LABELS: Record<ApprovalStepStatus, string> = {
   waiting: 'بانتظار الدور',
-  active: 'عليه الدور الآن',
+  active: 'بانتظار التوقيع',
   approved: 'تم التوقيع',
   returned: 'أعاد للتعديل',
   rejected: 'رفض الطلب',
@@ -53,6 +55,7 @@ export function ApprovalDetailPage({
   connected: boolean
 }) {
   const { approvalId } = useParams()
+  const navigate = useNavigate()
   const [loadedId, setLoadedId] = useState<string | null>(null)
   const [detail, setDetail] = useState<ApprovalRequestDetail | null>(null)
   const [error, setError] = useState('')
@@ -69,9 +72,13 @@ export function ApprovalDetailPage({
   const [hasOfficialStamp, setHasOfficialStamp] = useState(false)
   const [reasonModal, setReasonModal] = useState<null | 'return' | 'reject'>(null)
   const [reasonText, setReasonText] = useState('')
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false)
   const [busy, setBusy] = useState(false)
 
-  const isCeoOfficialStampEligible = user.canApplyOfficialStamp === true && user.accountType !== 'contractor' && user.accountType !== 'consultant'
+  const isCeoOfficialStampEligible =
+    user.canApplyOfficialStamp === true &&
+    user.accountType !== 'contractor' &&
+    user.accountType !== 'consultant'
   const loading = Boolean(approvalId) && loadedId !== approvalId
 
   useEffect(() => {
@@ -125,10 +132,17 @@ export function ApprovalDetailPage({
     }
   }, [connected, detail?.canSignNow, isCeoOfficialStampEligible])
 
-  const safeSteps = useMemo(
-    () => (Array.isArray(detail?.steps) ? detail.steps : []),
-    [detail],
-  )
+  const safeSteps = useMemo(() => (Array.isArray(detail?.steps) ? detail.steps : []), [detail])
+
+  const remainingSignerNames = useMemo(() => {
+    if (Array.isArray(detail?.remainingSignerNames) && detail.remainingSignerNames.length > 0) {
+      return detail.remainingSignerNames
+    }
+    return safeSteps
+      .filter((s) => s.status === 'active' || s.status === 'waiting')
+      .map((s) => s.signerName)
+      .filter(Boolean)
+  }, [detail, safeSteps])
 
   const canvasBoxes: SignatureBoxOverlay[] = useMemo(
     () =>
@@ -167,7 +181,9 @@ export function ApprovalDetailPage({
         setActionNotice(
           updated.status === 'approved'
             ? 'تم اعتماد الوثيقة نهائيًا وقفلها بنجاح.'
-            : 'تم تسجيل توقيعك وانتقال الطلب تلقائيًا إلى الموقّع التالي.',
+            : updated.routingMode === 'parallel'
+              ? 'تم تسجيل توقيعك بنجاح على الوثيقة.'
+              : 'تم تسجيل توقيعك وانتقال الطلب تلقائيًا إلى الموقّع التالي.',
         )
         if (updated.hasStampedFile) {
           setCurrentPage(1)
@@ -205,7 +221,9 @@ export function ApprovalDetailPage({
         setActionNotice(
           updated.status === 'approved'
             ? 'تم اعتماد الوثيقة نهائيًا وقفلها بنجاح.'
-            : 'تم تسجيل توقيعك الحي وانتقال الطلب تلقائيًا إلى الموقّع التالي.',
+            : updated.routingMode === 'parallel'
+              ? 'تم تسجيل توقيعك الحي بنجاح على الوثيقة.'
+              : 'تم تسجيل توقيعك الحي وانتقال الطلب تلقائيًا إلى الموقّع التالي.',
         )
         if (updated.hasStampedFile) {
           setCurrentPage(1)
@@ -247,6 +265,19 @@ export function ApprovalDetailPage({
     }
   }
 
+  async function handleConfirmDelete() {
+    if (!detail?.id) return
+    setBusy(true)
+    setError('')
+    try {
+      await archiveApprovalRequest(connected, detail.id)
+      navigate(`/approvals?module=${detail.moduleKey ?? 'projects'}`, { replace: true })
+    } catch (err) {
+      setError(errorMessage(err))
+      setBusy(false)
+    }
+  }
+
   if (loading) {
     return (
       <div className="bento-page appr-page appr-page--wide">
@@ -272,12 +303,15 @@ export function ApprovalDetailPage({
   const safeModuleKey = detail.moduleKey ?? 'projects'
   const moduleLabel = MODULE_SHORT_LABELS[safeModuleKey] ?? 'المشاريع'
   const backToListPath = `/approvals?module=${safeModuleKey}`
+  const isParallel = detail.routingMode === 'parallel'
 
   const showWhatsAppReminder =
-    detail.status === 'pending' && !detail.lockedAt && Boolean(detail.currentSignerName)
+    detail.status === 'pending' && !detail.lockedAt && remainingSignerNames.length > 0
   const whatsAppUrl = showWhatsAppReminder
-    ? buildApprovalWhatsAppUrl(detail.title ?? '', detail.currentSignerName!, detail.id)
+    ? buildApprovalWhatsAppUrl(detail.title ?? '', remainingSignerNames, detail.id)
     : ''
+
+  const canDelete = detail.canArchive || user.isAdmin || (!detail.lockedAt && detail.createdBy === user.id)
 
   const effectiveSourceUrl = connected
     ? viewMode === 'stamped' && detail.hasStampedFile
@@ -292,7 +326,7 @@ export function ApprovalDetailPage({
 
   return (
     <div className="bento-page appr-page appr-page--wide">
-      {/* Clean Single-Row Top Header: Title Right, WhatsApp Reminder + Explicit Back Pill Left */}
+      {/* Clean Single-Row Top Header */}
       <header className="appr-page-header">
         <h1 className="appr-page-title">{detail.title || 'تفاصيل الاعتماد'}</h1>
 
@@ -303,10 +337,22 @@ export function ApprovalDetailPage({
               target="_blank"
               rel="noopener noreferrer"
               className="appr-whatsapp-btn"
-              aria-label={`تذكير ${detail.currentSignerName} عبر واتساب`}
+              aria-label="تذكير الموقّعين المتبقين عبر واتساب"
             >
+              <Icon name="message" />
               <span>تذكير عبر واتساب</span>
             </a>
+          )}
+          {canDelete && (
+            <button
+              type="button"
+              className="appr-soft-btn appr-btn-danger"
+              disabled={busy}
+              onClick={() => setDeleteModalOpen(true)}
+            >
+              <Icon name="trash" />
+              <span>حذف الطلب</span>
+            </button>
           )}
           <Link className="appr-back-pill" to={backToListPath}>
             <Icon name="chevronRight" />
@@ -340,11 +386,13 @@ export function ApprovalDetailPage({
 
       {/* Balanced 2-Column Desktop Layout */}
       <div className="appr-editor-layout">
-        {/* Sidebar Column: Summary, Active Signer 3-Action Bar & Sequential Stepper */}
         <div className="appr-editor-sidebar">
           <section className="bento-card appr-form-card">
             <div className="appr-detail-badges">
               <span className="appr-status-badge appr-status-badge--mine">{moduleLabel}</span>
+              <span className="appr-routing-chip">
+                {isParallel ? 'الجميع معًا (متوازي)' : 'بالترتيب (تسلسلي)'}
+              </span>
               {detail.projectName && <span className="appr-meta-chip">{detail.projectName}</span>}
               {(detail.cycleNumber ?? 1) > 1 && (
                 <span className="appr-meta-chip">الدورة رقم {formatNumber(detail.cycleNumber)}</span>
@@ -391,12 +439,12 @@ export function ApprovalDetailPage({
             </div>
           </section>
 
-          {/* Active Signer 3-Action Bar (shown ONLY to current active signer) */}
+          {/* Active Signer 3-Action Bar */}
           {detail.canSignNow && (
             <section className="bento-card appr-action-bar" aria-label="إجراءات الموقّع الحالي">
               <div className="appr-action-bar-text">
-                <strong>الدور الآن عليك للتوقيع والاعتماد</strong>
-                <span>اعتمد بتوقيعك المحفوظ أو الرسم الحي، أو أعد الطلب للتعديل، أو ارفضه.</span>
+                <strong>{isParallel ? 'الوثيقة بانتظار توقيعك' : 'الدور الآن عليك للتوقيع والاعتماد'}</strong>
+                <span>اعتمد بتوقيعك المحفوظ عالي الدقة أو الرسم الحي، أو أعد الطلب للتعديل، أو ارفضه.</span>
               </div>
               <div className="appr-action-bar-btns">
                 <button
@@ -436,11 +484,11 @@ export function ApprovalDetailPage({
             </section>
           )}
 
-          {/* Sequential Signers Stepper */}
-          <section className="bento-card appr-stepper-card" aria-label="مسار التوقيعات التسلسلي">
+          {/* Signers Stepper */}
+          <section className="bento-card appr-stepper-card" aria-label="قائمة الموقّعين">
             <div className="appr-section-subhead">
               <h2>
-                مسار التوقيعات ({formatNumber(detail.approvedSteps ?? 0)} / {formatNumber(detail.totalSteps ?? safeSteps.length)})
+                الموقّعون ({formatNumber(detail.approvedSteps ?? 0)} / {formatNumber(detail.totalSteps ?? safeSteps.length)})
               </h2>
             </div>
             <ol className="appr-stepper-list">
@@ -453,7 +501,9 @@ export function ApprovalDetailPage({
                     <div className="appr-step-top">
                       <strong>{step.signerName}</strong>
                       <span className={`appr-step-badge appr-step-badge--${step.status}`}>
-                        {STEP_STATUS_LABELS[step.status] ?? step.status}
+                        {step.status === 'active' && !isParallel
+                          ? 'عليه الدور الآن'
+                          : STEP_STATUS_LABELS[step.status] ?? step.status}
                       </span>
                     </div>
                     {step.signerRoleLabel && <span className="appr-step-role">{step.signerRoleLabel}</span>}
@@ -514,9 +564,14 @@ export function ApprovalDetailPage({
         </section>
       </div>
 
-      {/* Sign Modal: Pure Ink Options + CEO-Exclusive Official Stamp + Saved/Live Signing */}
+      {/* Sign Modal */}
       {signModalOpen && !livePadOpen && (
-        <div className="quick-action-sheet-backdrop no-print" role="dialog" aria-modal="true" aria-label="اعتماد وتوقيع الوثيقة">
+        <div
+          className="quick-action-sheet-backdrop no-print"
+          role="dialog"
+          aria-modal="true"
+          aria-label="اعتماد وتوقيع الوثيقة"
+        >
           <div className="quick-action-sheet appr-modal-sheet">
             <div className="quick-action-sheet-handle" aria-hidden="true" />
             <div className="quick-action-sheet-head">
@@ -544,11 +599,10 @@ export function ApprovalDetailPage({
                 />
               </label>
 
-              {/* Optional Name & Date below pure transparent ink (Default OFF = signature ink only) */}
               <div className="appr-toggle-card">
                 <div className="appr-toggle-text">
                   <strong id="show-stamp-meta-label">إظهار الاسم والتاريخ أسفل التوقيع</strong>
-                  <span>الافتراضي: توقيع حبر شفاف فقط بلا إطار فوق الورقة الأصلية</span>
+                  <span>الافتراضي: توقيع حبر شفاف عالي الدقة فقط بلا إطار فوق الورقة الأصلية</span>
                 </div>
                 <button
                   type="button"
@@ -563,7 +617,6 @@ export function ApprovalDetailPage({
                 </button>
               </div>
 
-              {/* Strictly CEO-Only Official Association Stamp Toggle (Hidden from all other accounts) */}
               {isCeoOfficialStampEligible && (
                 <div className="appr-toggle-card appr-toggle-card--ceo">
                   <div className="appr-toggle-text">
@@ -612,7 +665,7 @@ export function ApprovalDetailPage({
 
               {connected && !hasSavedSig && (
                 <p className="muted-line">
-                  ليس لديك توقيع محفوظ بعد. يمكنك استخدام «رسم توقيع حي الآن» أو حفظ توقيعك مرة واحدة من{' '}
+                  ليس لديك توقيع محفوظ بعد. يمكنك استخدام «رسم توقيع حي الآن» أو حفظ توقيعك عالي الدقة من{' '}
                   <Link to="/profile">صفحة البروفايل</Link>.
                 </p>
               )}
@@ -621,11 +674,12 @@ export function ApprovalDetailPage({
         </div>
       )}
 
-      {/* Live Transparent Signature Pad */}
+      {/* High-DPI Live Signature Pad */}
       {livePadOpen && (
         <SignaturePadModal
           defaultName={user.name}
           personalMode
+          allowImageUpload={false}
           onCancel={() => setLivePadOpen(false)}
           onSave={handleSignWithLive}
         />
@@ -633,7 +687,12 @@ export function ApprovalDetailPage({
 
       {/* Mandatory Reason Modal for Return / Reject */}
       {reasonModal && (
-        <div className="quick-action-sheet-backdrop no-print" role="dialog" aria-modal="true" aria-label={reasonModal === 'return' ? 'إعادة الطلب للتعديل' : 'رفض الطلب'}>
+        <div
+          className="quick-action-sheet-backdrop no-print"
+          role="dialog"
+          aria-modal="true"
+          aria-label={reasonModal === 'return' ? 'إعادة الطلب للتعديل' : 'رفض الطلب'}
+        >
           <div className="quick-action-sheet appr-modal-sheet">
             <div className="quick-action-sheet-handle" aria-hidden="true" />
             <div className="quick-action-sheet-head">
@@ -679,6 +738,60 @@ export function ApprovalDetailPage({
                   className="appr-soft-btn"
                   disabled={busy}
                   onClick={() => setReasonModal(null)}
+                >
+                  إلغاء
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal */}
+      {deleteModalOpen && (
+        <div
+          className="quick-action-sheet-backdrop no-print"
+          role="dialog"
+          aria-modal="true"
+          aria-label="تأكيد حذف الطلب"
+          onClick={() => !busy && setDeleteModalOpen(false)}
+        >
+          <div className="quick-action-sheet appr-modal-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="quick-action-sheet-handle" aria-hidden="true" />
+            <div className="quick-action-sheet-head">
+              <h2>تأكيد حذف الطلب</h2>
+              <button
+                type="button"
+                className="quick-action-sheet-close"
+                aria-label="إغلاق"
+                disabled={busy}
+                onClick={() => setDeleteModalOpen(false)}
+              >
+                <Icon name="close" />
+              </button>
+            </div>
+            <div className="appr-modal-body">
+              <p className="appr-confirm-text">
+                هل أنت متأكد من حذف طلب الاعتماد <strong>«{detail.title}»</strong>؟
+              </p>
+              <p className="muted-line">
+                سيتم إخفاء الطلب من سجل الاعتمادات ولن يتمكن الموقّعون من فتحه بعد ذلك.
+              </p>
+              <div className="appr-sign-choices">
+                <button
+                  type="button"
+                  className="bento-profile-logout-btn"
+                  disabled={busy}
+                  onClick={() => void handleConfirmDelete()}
+                >
+                  <Icon name="trash" />
+                  <span>{busy ? 'جارٍ الحذف...' : 'تأكيد حذف الطلب'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="appr-soft-btn"
+                  disabled={busy}
+                  onClick={() => setDeleteModalOpen(false)}
                 >
                   إلغاء
                 </button>

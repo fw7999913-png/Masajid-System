@@ -1,8 +1,11 @@
 // Offline / Masajid-Preview.html demo dataset & in-memory state for the unified approvals engine.
 import type {
+  ApprovalCommitteeMember,
+  ApprovalCommitteeRecord,
   ApprovalListFilter,
   ApprovalRequestDetail,
   ApprovalRequestSummary,
+  ApprovalRoutingMode,
   ApprovalSignerCandidate,
   ApprovalTemplateRecord,
 } from '../../../../shared/approvals'
@@ -12,25 +15,33 @@ export const DEMO_SIGNERS: readonly ApprovalSignerCandidate[] = [
   {
     id: 'sup-demo-1',
     name: 'م. عبدالله القحطاني',
+    jobTitle: 'المشرف الميداني',
     isAdmin: false,
+    canApplyOfficialStamp: false,
     moduleAccess: { projects: 'supervisor', inventory: 'hidden', management: 'hidden' },
   },
   {
     id: 'mgr-demo-2',
     name: 'م. فهد السبيعي',
+    jobTitle: 'مدير المشاريع',
     isAdmin: false,
+    canApplyOfficialStamp: false,
     moduleAccess: { projects: 'dept_manager', inventory: 'viewer', management: 'viewer' },
   },
   {
     id: 'fin-demo-3',
-    name: 'أ. خالد العتيبي (المدير المالي)',
+    name: 'أ. خالد العتيبي',
+    jobTitle: 'المدير المالي',
     isAdmin: false,
+    canApplyOfficialStamp: false,
     moduleAccess: { projects: 'hidden', inventory: 'dept_manager', management: 'dept_manager' },
   },
   {
     id: 'exec-demo-4',
-    name: 'أ. سعد الدوسري (المدير التنفيذي)',
+    name: 'أ. سعد الدوسري',
+    jobTitle: 'المدير التنفيذي',
     isAdmin: true,
+    canApplyOfficialStamp: true,
     moduleAccess: { projects: 'dept_manager', inventory: 'dept_manager', management: 'dept_manager' },
   },
 ]
@@ -51,10 +62,10 @@ const DEMO_DOC_SVG = encodeURIComponent(
     <text x="648" y="250" font-family="sans-serif" font-size="14" fill="#2c4942" text-anchor="end">المشروع: جامع الرحمة — حي الياسمين</text>
     <text x="648" y="298" font-family="sans-serif" font-size="14" fill="#2c4942" text-anchor="end">المرحلة: أعمال التكييف والكهرباء (الدفعة الثالثة)</text>
     <text x="648" y="346" font-family="sans-serif" font-size="14" fill="#2c4942" text-anchor="end">تاريخ الرفع: 2026/12/30</text>
-    <text x="648" y="394" font-family="sans-serif" font-size="14" fill="#2c4942" text-anchor="end">الحالة: بانتظار استكمال التوقيعات التسلسلية</text>
+    <text x="648" y="394" font-family="sans-serif" font-size="14" fill="#2c4942" text-anchor="end">الحالة: بانتظار استكمال التوقيعات</text>
     <rect x="48" y="444" width="624" height="170" rx="8" fill="#ffffff" stroke="#e4eeea"/>
-    <text x="648" y="482" font-family="sans-serif" font-size="14" fill="#35554d" text-anchor="end">تُختم التوقيعات الإلكترونية كحبر شفاف مباشرة فوق هذه النسخة الأصلية</text>
-    <text x="648" y="514" font-family="sans-serif" font-size="14" fill="#35554d" text-anchor="end">دون تغيير الترويسة أو تنسيق الجداول، وتُقفل نهائيًا بعد آخر موقّع.</text>
+    <text x="648" y="482" font-family="sans-serif" font-size="14" fill="#35554d" text-anchor="end">تُختم التوقيعات الإلكترونية كحبر شفاف عالي الدقة مباشرة فوق هذه الورقة الأصلية</text>
+    <text x="648" y="514" font-family="sans-serif" font-size="14" fill="#35554d" text-anchor="end">دون تغيير الترويسة أو تنسيق الجداول، وتُقفل نهائيًا بعد اكتمال جميع التوقيعات.</text>
     <line x1="48" y1="680" x2="672" y2="680" stroke="#cde0d9" stroke-dasharray="6 4"/>
     <text x="648" y="712" font-family="sans-serif" font-size="15" font-weight="700" fill="#0f766e" text-anchor="end">منطقة التوقيعات والاعتمادات</text>
   </svg>`,
@@ -71,6 +82,7 @@ const INITIAL_DEMO_REQUESTS: ApprovalRequestDetail[] = [
     title: 'اعتماد مستخلص أعمال التكييف رقم 3',
     description: 'مستخلص الدفعة الثالثة لأعمال التكييف المركزي بعد مطابقة الكميات ميدانيًا.',
     status: 'pending',
+    routingMode: 'parallel',
     sourceMediaType: 'image/png',
     sourceFilename: 'مستخلص-التكييف-3.pdf',
     sourceByteSize: 412000,
@@ -91,6 +103,8 @@ const INITIAL_DEMO_REQUESTS: ApprovalRequestDetail[] = [
     currentStepOrder: 2,
     currentSignerId: 'sup-demo-1',
     currentSignerName: 'م. عبدالله القحطاني',
+    activeSignerIds: ['sup-demo-1', 'exec-demo-4'],
+    remainingSignerNames: ['م. عبدالله القحطاني', 'أ. سعد الدوسري'],
     isMyTurn: true,
     steps: [
       {
@@ -135,9 +149,9 @@ const INITIAL_DEMO_REQUESTS: ApprovalRequestDetail[] = [
         cycleNumber: 1,
         stepOrder: 3,
         signerUserId: 'exec-demo-4',
-        signerName: 'أ. سعد الدوسري (المدير التنفيذي)',
+        signerName: 'أ. سعد الدوسري',
         signerRoleLabel: 'المدير التنفيذي',
-        status: 'waiting',
+        status: 'active',
         coordPage: 1,
         coordXPct: 6,
         coordYPct: 74,
@@ -162,6 +176,7 @@ const INITIAL_DEMO_REQUESTS: ApprovalRequestDetail[] = [
     title: 'محضر استلام ابتدائي لأعمال الدهانات',
     description: 'محضر الاستلام الابتدائي بعد معالجة جميع ملاحظات قائمة العيوب.',
     status: 'approved',
+    routingMode: 'sequential',
     sourceMediaType: 'image/png',
     sourceFilename: 'محضر-استلام-دهانات.pdf',
     sourceByteSize: 298000,
@@ -182,6 +197,8 @@ const INITIAL_DEMO_REQUESTS: ApprovalRequestDetail[] = [
     currentStepOrder: null,
     currentSignerId: null,
     currentSignerName: null,
+    activeSignerIds: [],
+    remainingSignerNames: [],
     isMyTurn: false,
     steps: [
       {
@@ -235,6 +252,7 @@ const INITIAL_DEMO_REQUESTS: ApprovalRequestDetail[] = [
     title: 'أمر تغيير توريد سجاد المحراب',
     description: 'طلب اعتماد فرق الكمية لسجاد الصف الأول والمحراب.',
     status: 'returned',
+    routingMode: 'sequential',
     sourceMediaType: 'image/png',
     sourceFilename: 'أمر-تغيير-سجاد.pdf',
     sourceByteSize: 185000,
@@ -255,6 +273,8 @@ const INITIAL_DEMO_REQUESTS: ApprovalRequestDetail[] = [
     currentStepOrder: null,
     currentSignerId: null,
     currentSignerName: null,
+    activeSignerIds: [],
+    remainingSignerNames: [],
     isMyTurn: false,
     steps: [
       {
@@ -281,7 +301,7 @@ const INITIAL_DEMO_REQUESTS: ApprovalRequestDetail[] = [
         cycleNumber: 1,
         stepOrder: 2,
         signerUserId: 'fin-demo-3',
-        signerName: 'أ. خالد العتيبي (المدير المالي)',
+        signerName: 'أ. خالد العتيبي',
         signerRoleLabel: 'المدير المالي',
         status: 'returned',
         coordPage: 1,
@@ -322,6 +342,24 @@ const demoTemplates: ApprovalTemplateRecord[] = [
   },
 ]
 
+const demoCommittees: ApprovalCommitteeRecord[] = [
+  {
+    id: 'demo-comm-1',
+    moduleKey: 'projects',
+    name: 'لجنة اعتماد المستخلصات',
+    routingMode: 'parallel',
+    members: [
+      { signerUserId: 'mgr-demo-2', signerRoleLabel: 'مدير المشاريع' },
+      { signerUserId: 'fin-demo-3', signerRoleLabel: 'المدير المالي' },
+      { signerUserId: 'exec-demo-4', signerRoleLabel: 'المدير التنفيذي' },
+    ],
+    createdBy: 'sup-demo-1',
+    createdByName: 'م. عبدالله القحطاني',
+    createdAt: '2026-12-20T08:00:00.000Z',
+    updatedAt: '2026-12-20T08:00:00.000Z',
+  },
+]
+
 export function demoListApprovals(
   moduleKey?: ModuleKey,
   filter: ApprovalListFilter = 'all',
@@ -342,7 +380,8 @@ export function demoListApprovals(
         ? true
         : item.title.toLowerCase().includes(q) ||
           item.createdByName.toLowerCase().includes(q) ||
-          (item.projectName?.toLowerCase().includes(q) ?? false),
+          (item.projectName?.toLowerCase().includes(q) ?? false) ||
+          (item.remainingSignerNames?.some((n) => n.toLowerCase().includes(q)) ?? false),
     )
     .map((item) => ({ ...item }))
 }
@@ -352,10 +391,50 @@ export function demoGetApproval(id: string): ApprovalRequestDetail | undefined {
   return found ? structuredClone(found) : undefined
 }
 
+export function demoArchiveApproval(id: string): boolean {
+  const idx = demoStore.findIndex((r) => r.id === id)
+  if (idx < 0) return false
+  demoStore.splice(idx, 1)
+  return true
+}
+
 export function demoListTemplates(moduleKey?: ModuleKey): ApprovalTemplateRecord[] {
   return demoTemplates
     .filter((t) => (!moduleKey ? true : t.moduleKey === moduleKey))
     .map((t) => structuredClone(t))
+}
+
+export function demoListCommittees(moduleKey?: ModuleKey): ApprovalCommitteeRecord[] {
+  return demoCommittees
+    .filter((c) => (!moduleKey ? true : c.moduleKey === moduleKey))
+    .map((c) => structuredClone(c))
+}
+
+export function demoCreateCommittee(
+  moduleKey: ModuleKey,
+  name: string,
+  routingMode: ApprovalRoutingMode,
+  members: ApprovalCommitteeMember[],
+): ApprovalCommitteeRecord {
+  const now = new Date().toISOString()
+  const rec: ApprovalCommitteeRecord = {
+    id: `demo-comm-${Date.now()}`,
+    moduleKey,
+    name,
+    routingMode,
+    members: members.map((m) => ({ ...m })),
+    createdBy: 'sup-demo-1',
+    createdByName: 'م. عبدالله القحطاني',
+    createdAt: now,
+    updatedAt: now,
+  }
+  demoCommittees.unshift(rec)
+  return structuredClone(rec)
+}
+
+export function demoArchiveCommittee(id: string): void {
+  const idx = demoCommittees.findIndex((c) => c.id === id)
+  if (idx >= 0) demoCommittees.splice(idx, 1)
 }
 
 export function demoSignCurrent(id: string): ApprovalRequestDetail | undefined {
@@ -370,12 +449,19 @@ export function demoSignCurrent(id: string): ApprovalRequestDetail | undefined {
   target.approvedSteps += 1
   target.hasStampedFile = true
   target.updatedAt = now
-  const next = target.steps[activeIdx + 1]
-  if (next) {
-    next.status = 'active'
-    target.currentStepOrder = next.stepOrder
-    target.currentSignerId = next.signerUserId
-    target.currentSignerName = next.signerName
+
+  const remaining = target.steps.filter((s) => s.status === 'active' || s.status === 'waiting')
+  if (remaining.length > 0) {
+    if (target.routingMode === 'sequential') {
+      const next = target.steps.find((s) => s.status === 'waiting')
+      if (next) next.status = 'active'
+    }
+    const nextActive = target.steps.find((s) => s.status === 'active') ?? null
+    target.currentStepOrder = nextActive?.stepOrder ?? null
+    target.currentSignerId = nextActive?.signerUserId ?? null
+    target.currentSignerName = nextActive?.signerName ?? null
+    target.remainingSignerNames = remaining.map((s) => s.signerName)
+    target.activeSignerIds = target.steps.filter((s) => s.status === 'active').map((s) => s.signerUserId)
     target.isMyTurn = false
     target.canSignNow = false
   } else {
@@ -385,6 +471,8 @@ export function demoSignCurrent(id: string): ApprovalRequestDetail | undefined {
     target.currentStepOrder = null
     target.currentSignerId = null
     target.currentSignerName = null
+    target.remainingSignerNames = []
+    target.activeSignerIds = []
     target.isMyTurn = false
     target.canSignNow = false
   }
@@ -413,10 +501,13 @@ export function demoReturnCurrent(id: string, reason: string): ApprovalRequestDe
   target.currentStepOrder = null
   target.currentSignerId = null
   target.currentSignerName = null
+  target.remainingSignerNames = []
+  target.activeSignerIds = []
   target.isMyTurn = false
   target.canSignNow = false
   target.canEdit = true
   target.canResubmit = true
+  target.canArchive = true
   target.updatedAt = now
   return structuredClone(target)
 }

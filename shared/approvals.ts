@@ -2,6 +2,7 @@ import type { ModuleAccessMap, ModuleKey } from './projects.ts'
 
 export type ApprovalStatus = 'draft' | 'pending' | 'approved' | 'returned' | 'rejected'
 export type ApprovalStepStatus = 'waiting' | 'active' | 'approved' | 'returned' | 'rejected' | 'invalidated'
+export type ApprovalRoutingMode = 'parallel' | 'sequential'
 export type ApprovalListFilter = 'all' | 'mine' | 'pending' | 'approved' | 'returned'
 export type ApprovalSignatureSource = 'saved' | 'live'
 export type ApprovalSourceMediaType = 'application/pdf' | 'image/png' | 'image/jpeg' | 'image/webp'
@@ -59,6 +60,7 @@ export interface ApprovalRequestSummary {
   title: string
   description: string
   status: ApprovalStatus
+  routingMode: ApprovalRoutingMode
   sourceMediaType: ApprovalSourceMediaType
   sourceFilename: string
   sourceByteSize: number
@@ -79,7 +81,11 @@ export interface ApprovalRequestSummary {
   currentStepOrder: number | null
   currentSignerId: string | null
   currentSignerName: string | null
+  activeSignerIds?: string[]
+  remainingSignerNames?: string[]
   isMyTurn: boolean
+  canArchive?: boolean
+  canResubmit?: boolean
 }
 
 export interface ApprovalRequestDetail extends ApprovalRequestSummary {
@@ -114,10 +120,45 @@ export interface ApprovalTemplateRecord {
   updatedAt: string
 }
 
+export interface ApprovalCommitteeMember {
+  signerUserId: string
+  signerRoleLabel: string
+}
+
+export interface ApprovalCommitteeRecord {
+  id: string
+  moduleKey: ModuleKey
+  name: string
+  routingMode: ApprovalRoutingMode
+  members: ApprovalCommitteeMember[]
+  createdBy: string
+  createdByName: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ApprovalFixedFormRecord {
+  id: string
+  code: string
+  moduleKey: ModuleKey
+  title: string
+  category: string
+  description: string
+  defaultRoutingMode: ApprovalRoutingMode
+  schemaJson: Record<string, unknown>
+  signaturePresets: ApprovalTemplateSlot[]
+  isActive: boolean
+  sortOrder: number
+  createdAt: string
+  updatedAt: string
+}
+
 export interface ApprovalSignerCandidate {
   id: string
   name: string
+  jobTitle?: string
   isAdmin: boolean
+  canApplyOfficialStamp?: boolean
   moduleAccess: ModuleAccessMap
 }
 

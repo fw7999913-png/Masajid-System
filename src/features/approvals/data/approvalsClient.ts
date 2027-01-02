@@ -1,20 +1,29 @@
 // Client API for the Unified Core Approvals Engine (/api/approvals/*) with offline demo fallback.
 import type {
+  ApprovalCommitteeMember,
+  ApprovalCommitteeRecord,
+  ApprovalFixedFormRecord,
   ApprovalListFilter,
   ApprovalRequestDetail,
   ApprovalRequestSummary,
+  ApprovalRoutingMode,
   ApprovalSignerCandidate,
   ApprovalSlotInput,
   ApprovalSourceMediaType,
   ApprovalTemplateRecord,
   ApprovalTemplateSlot,
+  OfficialStampStatusResponse,
 } from '../../../../shared/approvals'
 import type { ModuleKey } from '../../../../shared/projects'
 import { api, uploadBinaryEndpoint } from '../../../shared/lib/api'
 import {
   DEMO_SIGNERS,
+  demoArchiveApproval,
+  demoArchiveCommittee,
+  demoCreateCommittee,
   demoGetApproval,
   demoListApprovals,
+  demoListCommittees,
   demoListTemplates,
   demoReturnCurrent,
   demoSignCurrent,
@@ -69,6 +78,17 @@ export async function getApprovalDetail(
   return api<ApprovalRequestDetail>(`approvals/${encodeURIComponent(requestId)}`, 'GET', undefined, signal)
 }
 
+export async function archiveApprovalRequest(
+  connected: boolean,
+  requestId: string,
+): Promise<void> {
+  if (!connected) {
+    demoArchiveApproval(requestId)
+    return
+  }
+  await api(`approvals/${encodeURIComponent(requestId)}/archive`, 'POST', {})
+}
+
 export async function listApprovalSigners(
   connected: boolean,
   signal?: AbortSignal,
@@ -105,6 +125,60 @@ export async function createApprovalTemplate(
   })
 }
 
+export async function listApprovalCommittees(
+  connected: boolean,
+  moduleKey: ModuleKey,
+  signal?: AbortSignal,
+): Promise<ApprovalCommitteeRecord[]> {
+  if (!connected) return demoListCommittees(moduleKey)
+  return api<ApprovalCommitteeRecord[]>(
+    `approvals/committees?moduleKey=${encodeURIComponent(moduleKey)}`,
+    'GET',
+    undefined,
+    signal,
+  )
+}
+
+export async function createApprovalCommittee(
+  connected: boolean,
+  payload: {
+    moduleKey: ModuleKey
+    name: string
+    routingMode: ApprovalRoutingMode
+    members: ApprovalCommitteeMember[]
+  },
+): Promise<ApprovalCommitteeRecord> {
+  if (!connected) {
+    return demoCreateCommittee(payload.moduleKey, payload.name, payload.routingMode, payload.members)
+  }
+  return api<ApprovalCommitteeRecord>('approvals/committees', 'POST', payload)
+}
+
+export async function archiveApprovalCommittee(
+  connected: boolean,
+  committeeId: string,
+): Promise<void> {
+  if (!connected) {
+    demoArchiveCommittee(committeeId)
+    return
+  }
+  await api(`approvals/committees/${encodeURIComponent(committeeId)}/archive`, 'POST', {})
+}
+
+export async function listApprovalFixedForms(
+  connected: boolean,
+  moduleKey: ModuleKey,
+  signal?: AbortSignal,
+): Promise<ApprovalFixedFormRecord[]> {
+  if (!connected) return []
+  return api<ApprovalFixedFormRecord[]>(
+    `approvals/fixed-forms?moduleKey=${encodeURIComponent(moduleKey)}`,
+    'GET',
+    undefined,
+    signal,
+  )
+}
+
 export async function uploadApprovalSource(
   moduleKey: ModuleKey,
   file: File,
@@ -124,6 +198,7 @@ export async function createApprovalRequest(payload: {
   projectId?: string | null
   title: string
   description?: string
+  routingMode: ApprovalRoutingMode
   sourceStorageKey: string
   sourceMediaType: ApprovalSourceMediaType
   sourceFilename: string
@@ -140,6 +215,7 @@ export async function updateApprovalRequest(
   payload: {
     title?: string
     description?: string
+    routingMode?: ApprovalRoutingMode
     projectId?: string | null
     sourceStorageKey?: string
     sourceMediaType?: ApprovalSourceMediaType
@@ -155,7 +231,11 @@ export async function updateApprovalRequest(
 
 export async function resubmitApprovalRequest(
   requestId: string,
-  payload: { steps?: ApprovalSlotInput[]; appendSignaturePage?: boolean } = {},
+  payload: {
+    steps?: ApprovalSlotInput[]
+    appendSignaturePage?: boolean
+    routingMode?: ApprovalRoutingMode
+  } = {},
 ): Promise<ApprovalRequestDetail> {
   return api<ApprovalRequestDetail>(`approvals/${encodeURIComponent(requestId)}/resubmit`, 'POST', payload)
 }
@@ -183,30 +263,21 @@ export async function signApprovalStep(
 export async function getOfficialStampStatus(
   connected: boolean,
   signal?: AbortSignal,
-): Promise<import('../../../../shared/approvals').OfficialStampStatusResponse> {
+): Promise<OfficialStampStatusResponse> {
   if (!connected) {
     return { stamp: null, canManage: false, canApply: false }
   }
-  return api<import('../../../../shared/approvals').OfficialStampStatusResponse>(
-    'approvals/official-stamp',
-    'GET',
-    undefined,
-    signal,
-  )
+  return api<OfficialStampStatusResponse>('approvals/official-stamp', 'GET', undefined, signal)
 }
 
 export async function uploadOfficialStamp(
   file: File | Blob,
   filename = 'official-association-stamp.png',
-): Promise<import('../../../../shared/approvals').OfficialStampStatusResponse> {
-  return uploadBinaryEndpoint<import('../../../../shared/approvals').OfficialStampStatusResponse>(
-    'approvals/official-stamp',
-    file,
-    {
-      'Content-Type': file.type || 'image/png',
-      'X-Filename': encodeURIComponent(filename),
-    },
-  )
+): Promise<OfficialStampStatusResponse> {
+  return uploadBinaryEndpoint<OfficialStampStatusResponse>('approvals/official-stamp', file, {
+    'Content-Type': file.type || 'image/png',
+    'X-Filename': encodeURIComponent(filename),
+  })
 }
 
 export async function archiveOfficialStamp(): Promise<void> {
@@ -245,19 +316,37 @@ export function approvalStampedUrl(requestId: string, download = false): string 
   return `/api/approvals/${encodeURIComponent(requestId)}/stamped${download ? '?download=1' : ''}`
 }
 
+/**
+ * Builds a clean, emoji-free Arabic WhatsApp reminder link (wa.me) containing:
+ * - Request title
+ * - Remaining signer name(s)
+ * - Direct link to open & sign the request
+ */
 export function buildApprovalWhatsAppUrl(
   title: string,
-  nextSignerName: string,
+  remainingSigners: string | readonly string[],
   requestId: string,
 ): string {
   const origin = typeof window !== 'undefined' ? window.location.origin : ''
   const directLink = `${origin}/approvals/${encodeURIComponent(requestId)}`
-  const message = [
-    `السلام عليكم أ. ${nextSignerName}،`,
-    `تذكير لطيف: يوجد طلب اعتماد بانتظار توقيعك في نظام مساجد:`,
-    `«${title}»`,
-    `الرابط المباشر للتوقيع:`,
-    directLink,
-  ].join('\n')
-  return `https://wa.me/?text=${encodeURIComponent(message)}`
+  const names = (Array.isArray(remainingSigners) ? remainingSigners : [remainingSigners])
+    .map((n) => n.trim())
+    .filter(Boolean)
+
+  const lines: string[] = ['السلام عليكم ورحمة الله وبركاته،']
+  if (names.length === 1) {
+    lines.push(`تذكير لطيف للأستاذ/ة ${names[0]} بوجود طلب اعتماد بانتظار التوقيع في نظام مساجد:`)
+  } else if (names.length > 1) {
+    lines.push('تذكير لطيف بوجود طلب اعتماد بانتظار استكمال التواقيع في نظام مساجد:')
+  } else {
+    lines.push('تذكير بوجود طلب اعتماد بانتظار التوقيع في نظام مساجد:')
+  }
+  lines.push(`عنوان الطلب: «${title}»`)
+  if (names.length > 0) {
+    lines.push(`الموقّعون المتبقون: ${names.join('، ')}`)
+  }
+  lines.push(`الرابط المباشر للفتح والتوقيع:`)
+  lines.push(directLink)
+
+  return `https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`
 }

@@ -38,7 +38,7 @@ const viewerUser: Person = {
 }
 
 describe('Approvals UI & Soft Bento integration', () => {
-  it('renders ApprovalsListPage directly with title, 5 filters, and shows (+ طلب جديد) for supervisor but hides it for viewer', async () => {
+  it('renders ApprovalsListPage with 3 tabs (default: بانتظار توقيعي) and shows (+ طلب جديد) for supervisor but hides it for viewer', async () => {
     const { unmount } = render(
       <MemoryRouter initialEntries={['/approvals?module=projects']}>
         <ApprovalsListPage user={supervisorUser} connected={false} />
@@ -47,10 +47,10 @@ describe('Approvals UI & Soft Bento integration', () => {
 
     expect(screen.getByRole('heading', { name: 'قسم الاعتمادات' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /طلب جديد/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /بانتظار اعتمادي/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /قيد التوقيع/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /معتمد/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /مُعاد/ })).toBeInTheDocument()
+    const mineTab = screen.getByRole('tab', { name: /بانتظار توقيعي/ })
+    expect(mineTab).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tab', { name: /طلباتي ومتابعة/ })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /النماذج الثابتة/ })).toBeInTheDocument()
     await waitFor(() => {
       expect(screen.getByText('اعتماد مستخلص أعمال التكييف رقم 3')).toBeInTheDocument()
     })
@@ -64,13 +64,15 @@ describe('Approvals UI & Soft Bento integration', () => {
     expect(screen.queryByRole('link', { name: /طلب جديد/ })).not.toBeInTheDocument()
   })
 
-  it('renders ApprovalEditorPage with mint Dropzone, accessible Toggle Switch, and zero QR references', () => {
+  it('renders ApprovalEditorPage with Parallel/Sequential 2-button choice, Dropzone, and zero QR references', () => {
     render(
       <MemoryRouter initialEntries={['/approvals/new?module=projects']}>
         <ApprovalEditorPage user={supervisorUser} connected={false} />
       </MemoryRouter>,
     )
     expect(screen.getByRole('heading', { name: 'طلب اعتماد جديد' })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /الجميع معًا/ })).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByRole('radio', { name: /بالترتيب/ })).toHaveAttribute('aria-checked', 'false')
     expect(screen.getByRole('button', { name: /رفع ورقة PDF أو صورة من جهازك/ })).toBeInTheDocument()
     const toggle = screen.getByRole('switch', { name: 'إضافة صفحة توقيعات مستقلة' })
     expect(toggle).toHaveAttribute('aria-checked', 'false')
@@ -87,7 +89,6 @@ describe('Approvals UI & Soft Bento integration', () => {
   })
 
   it('shows WhatsApp reminder when pending, hides it when locked, and restricts Official Stamp toggle exclusively to CEO', async () => {
-    // 1. Non-CEO signer opens Sign Modal -> Official Stamp toggle MUST NOT appear
     const { unmount } = render(
       <MemoryRouter initialEntries={['/approvals/demo-appr-1']}>
         <Routes>
@@ -105,7 +106,6 @@ describe('Approvals UI & Soft Bento integration', () => {
     expect(screen.queryByRole('switch', { name: 'إرفاق ختم الجمعية الرسمي مع التوقيع' })).not.toBeInTheDocument()
     unmount()
 
-    // 2. CEO signer opens Sign Modal -> Official Stamp toggle MUST appear
     const ceoRender = render(
       <MemoryRouter initialEntries={['/approvals/demo-appr-1']}>
         <Routes>
@@ -120,7 +120,6 @@ describe('Approvals UI & Soft Bento integration', () => {
     expect(screen.getByRole('switch', { name: 'إرفاق ختم الجمعية الرسمي مع التوقيع' })).toBeInTheDocument()
     ceoRender.unmount()
 
-    // 3. Locked approved request -> WhatsApp hidden & zero QR wording
     render(
       <MemoryRouter initialEntries={['/approvals/demo-appr-2']}>
         <Routes>
@@ -137,13 +136,14 @@ describe('Approvals UI & Soft Bento integration', () => {
     expect(document.body.textContent ?? '').not.toMatch(/QR|باركود/i)
   })
 
-  it('renders «توقيعي المحفوظ» for all internal users and «ختم الجمعية الرسمي» only for CEO/Admin in ProfilePage', async () => {
+  it('renders High-DPI Signature Studio controls for all internal users and Official Stamp only for CEO/Admin in ProfilePage', async () => {
     const supProfile = render(
       <MemoryRouter>
         <ProfilePage user={supervisorUser} projects={[]} connected={false} onLogout={() => {}} />
       </MemoryRouter>,
     )
     expect(screen.getByRole('heading', { name: 'توقيعي المحفوظ' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /تحميل التوقيع من الصور/ })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'ختم الجمعية الرسمي' })).not.toBeInTheDocument()
     supProfile.unmount()
 
@@ -166,19 +166,17 @@ describe('Approvals UI & Soft Bento integration', () => {
     })
   })
 
-  it('restores Active Projects list on Projects home while keeping the Approvals quick action card linking to /projects/approvals', async () => {
+  it('renders Home pending approvals alert banner and Approvals quick card linking to /projects/approvals', async () => {
     render(
       <MemoryRouter initialEntries={['/']}>
         <ProjectsPage projects={demoProjects} supervisor={supervisorUser} connected={false} />
       </MemoryRouter>,
     )
-    // Restored Active Projects section
     expect(screen.getByRole('heading', { level: 2, name: 'المشاريع النشطة' })).toBeInTheDocument()
-    // Approvals Quick Action card linking directly to /projects/approvals
     const approvalsQuickLink = screen.getByRole('link', { name: /قسم الاعتمادات/ })
     expect(approvalsQuickLink).toHaveAttribute('href', '/projects/approvals')
-    // Active projects cards rendered on home
     await waitFor(() => {
+      expect(screen.getByRole('link', { name: /مراجعة وتوقيع/ })).toBeInTheDocument()
       expect(screen.getAllByText(demoProjects[0]!.mosqueName).length).toBeGreaterThan(0)
     })
   })

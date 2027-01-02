@@ -110,7 +110,14 @@ export function AssociationPortalPage({
       {/* Unified «بانتظار اعتمادي» Card across authorized modules */}
       <section className="bento-section" aria-labelledby="portal-pending-approvals-title">
         <div className="bento-section-head">
-          <h2 id="portal-pending-approvals-title">بانتظار اعتمادي</h2>
+          <div className="appr-page-title-row">
+            <h2 id="portal-pending-approvals-title">بانتظار اعتمادي</h2>
+            {pendingMine.length > 0 && (
+              <span className="appr-red-counter-badge">
+                {formatNumber(pendingMine.length)}
+              </span>
+            )}
+          </div>
           <Link className="bento-view-all-link" to="/approvals">
             <span>قسم الاعتمادات</span>
             <span aria-hidden="true">←</span>

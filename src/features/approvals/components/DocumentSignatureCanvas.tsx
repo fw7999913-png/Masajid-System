@@ -1,5 +1,7 @@
 // Interactive HiDPI PDF (locally bundled pdfjs-dist worker + local cmaps & standard_fonts — zero CDN)
-// and Image viewer with crash-proof renderTask/destroy sequencing and touch-action: none box placement.
+// and Image viewer supporting two clean modes:
+// - placementMode='tap': Completely separates free scrolling/pinch-zoom from tap-to-place signatures (ideal for mobile full-screen overlay)
+// - placementMode='drag': Supports click-to-place, drag, and corner resize (desktop inline)
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import type { ApprovalStepStatus } from '../../../../shared/approvals'
@@ -17,6 +19,7 @@ export interface SignatureBoxOverlay {
   coordYPct: number
   boxWPct: number
   boxHPct: number
+  placed?: boolean
 }
 
 interface PdfRenderTaskLike {
@@ -138,8 +141,13 @@ export function DocumentSignatureCanvas({
   onDetectedPageCount,
   boxes,
   editable = false,
+  placementMode = 'drag',
+  zoomScale = 1,
+  hidePager = false,
+  hideTip = false,
   selectedBoxKey = null,
   onSelectBox,
+  onTapPlace,
   onMoveBox,
   onResizeBox,
 }: {
@@ -152,8 +160,13 @@ export function DocumentSignatureCanvas({
   onDetectedPageCount?: (pages: number) => void
   boxes: readonly SignatureBoxOverlay[]
   editable?: boolean
+  placementMode?: 'tap' | 'drag'
+  zoomScale?: number
+  hidePager?: boolean
+  hideTip?: boolean
   selectedBoxKey?: string | null
   onSelectBox?: (key: string) => void
+  onTapPlace?: (centerXPct: number, centerYPct: number, page: number) => void
   onMoveBox?: (key: string, nextXPct: number, nextYPct: number, nextPage: number) => void
   onResizeBox?: (key: string, nextWPct: number, nextHPct: number) => void
 }) {
@@ -168,6 +181,16 @@ export function DocumentSignatureCanvas({
   const [pdfLoading, setPdfLoading] = useState(false)
   const [pdfError, setPdfError] = useState('')
   const [detectedPages, setDetectedPages] = useState(pageCount)
+
+  // Clean tap detector for scroll-safe placementMode='tap'
+  const tapCandidateRef = useRef<{
+    pointerId: number
+    startX: number
+    startY: number
+    startTime: number
+    activePointers: number
+  } | null>(null)
+
   const dragStateRef = useRef<{
     key: string
     offsetXPct: number
@@ -186,6 +209,7 @@ export function DocumentSignatureCanvas({
   } | null>(null)
 
   const isPdf = sourceMediaType === 'application/pdf'
+  const isTapMode = editable && placementMode === 'tap'
   const effectivePages = Math.max(1, detectedPages, pageCount)
 
   useEffect(() => {
@@ -216,7 +240,7 @@ export function DocumentSignatureCanvas({
     }
   }
 
-  // Step 1: Load PDFDocument once per binary buffer or server URL with embedded fonts + local cmaps/standard_fonts
+  // Step 1: Load PDFDocument once per binary buffer or server URL
   useEffect(() => {
     if (!isPdf || (!sourceData && !sourceUrl)) return
     let cancelled = false
@@ -233,7 +257,6 @@ export function DocumentSignatureCanvas({
       try {
         let bytes: Uint8Array
         if (sourceData && sourceData.byteLength > 0) {
-          // Clone buffer so pdfjs worker transfer never detaches caller's Uint8Array
           bytes = sourceData.slice()
         } else {
           const response = await fetch(sourceUrl, {
@@ -295,7 +318,6 @@ export function DocumentSignatureCanvas({
       const taskToClose = activeLoadingTask
       loadedDoc = null
       activeLoadingTask = null
-      // Always wait for any active canvas render task to cancel/settle BEFORE tearing down pdfjs
       void cancelActiveRender().finally(() => {
         if (docToClose || taskToClose) {
           void safeDestroyPdf(taskToClose, docToClose)
@@ -304,7 +326,7 @@ export function DocumentSignatureCanvas({
     }
   }, [isPdf, sourceData, sourceUrl])
 
-  // Step 2: Render the active page at HiDPI (2x–3x) with serialized renderTask lifecycle
+  // Step 2: Render the active page at HiDPI (2x–3x)
   useEffect(() => {
     if (!isPdf || !pdfDoc) return
     let cancelled = false
@@ -321,7 +343,7 @@ export function DocumentSignatureCanvas({
 
         const baseViewport = page.getViewport({ scale: 1 })
         const stageWidth = stageRef.current?.clientWidth || 720
-        const cssWidth = Math.min(1200, Math.max(320, stageWidth))
+        const cssWidth = Math.min(1400, Math.max(320, stageWidth))
         const cssScale = cssWidth / Math.max(1, baseViewport.width)
         const cssViewport = page.getViewport({ scale: cssScale })
         const dpr = Math.min(
@@ -380,7 +402,26 @@ export function DocumentSignatureCanvas({
   }
 
   function handleStagePointerDown(e: ReactPointerEvent<HTMLDivElement>) {
-    if (!editable || !onMoveBox || !selectedBoxKey) return
+    if (!editable) return
+
+    if (isTapMode) {
+      if (tapCandidateRef.current) {
+        // Multi-touch (pinch-zoom) detected -> cancel tap completely
+        tapCandidateRef.current = null
+        return
+      }
+      tapCandidateRef.current = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        startTime: performance.now(),
+        activePointers: 1,
+      }
+      return
+    }
+
+    // Drag mode click-to-place
+    if (!onMoveBox && !onTapPlace) return
     const target = e.target as HTMLElement
     if (target.closest('[data-sig-box="1"]')) return
     const stage = stageRef.current
@@ -388,15 +429,90 @@ export function DocumentSignatureCanvas({
     const rect = stage.getBoundingClientRect()
     if (rect.width <= 0 || rect.height <= 0) return
 
-    const activeBox = boxes.find((b) => b.key === selectedBoxKey)
-    const boxW = activeBox?.boxWPct ?? 24
-    const boxH = activeBox?.boxHPct ?? 12
-    const rawX = ((e.clientX - rect.left) / rect.width) * 100 - boxW / 2
-    const rawY = ((e.clientY - rect.top) / rect.height) * 100 - boxH / 2
-    onMoveBox(selectedBoxKey, clampPct(rawX, 100 - boxW), clampPct(rawY, 100 - boxH), currentPage)
+    const centerXPct = ((e.clientX - rect.left) / rect.width) * 100
+    const centerYPct = ((e.clientY - rect.top) / rect.height) * 100
+
+    if (onTapPlace) {
+      onTapPlace(clampPct(centerXPct, 100), clampPct(centerYPct, 100), currentPage)
+      return
+    }
+    if (selectedBoxKey && onMoveBox) {
+      const activeBox = boxes.find((b) => b.key === selectedBoxKey)
+      const boxW = activeBox?.boxWPct ?? 24
+      const boxH = activeBox?.boxHPct ?? 12
+      onMoveBox(
+        selectedBoxKey,
+        clampPct(centerXPct - boxW / 2, 100 - boxW),
+        clampPct(centerYPct - boxH / 2, 100 - boxH),
+        currentPage,
+      )
+    }
+  }
+
+  function handleStagePointerMove(e: ReactPointerEvent<HTMLDivElement>) {
+    if (!isTapMode || !tapCandidateRef.current) return
+    if (tapCandidateRef.current.pointerId !== e.pointerId) return
+    const moved = Math.hypot(
+      e.clientX - tapCandidateRef.current.startX,
+      e.clientY - tapCandidateRef.current.startY,
+    )
+    if (moved > 10) {
+      // User is scrolling/panning -> cancel tap candidate
+      tapCandidateRef.current = null
+    }
+  }
+
+  function handleStagePointerUp(e: ReactPointerEvent<HTMLDivElement>) {
+    if (!isTapMode) return
+    const cand = tapCandidateRef.current
+    tapCandidateRef.current = null
+    if (!cand || cand.pointerId !== e.pointerId) return
+
+    const moved = Math.hypot(e.clientX - cand.startX, e.clientY - cand.startY)
+    const elapsed = performance.now() - cand.startTime
+    if (moved > 10 || elapsed > 450) return
+
+    const target = e.target as HTMLElement
+    const boxEl = target.closest('[data-sig-box="1"]') as HTMLElement | null
+    if (boxEl) {
+      const boxKey = boxEl.getAttribute('data-sig-key')
+      if (boxKey) {
+        onSelectBox?.(boxKey)
+        return
+      }
+    }
+
+    const stage = stageRef.current
+    if (!stage) return
+    const rect = stage.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return
+
+    const centerXPct = clampPct(((e.clientX - rect.left) / rect.width) * 100, 100)
+    const centerYPct = clampPct(((e.clientY - rect.top) / rect.height) * 100, 100)
+    if (onTapPlace) {
+      onTapPlace(centerXPct, centerYPct, currentPage)
+    } else if (selectedBoxKey && onMoveBox) {
+      const activeBox = boxes.find((b) => b.key === selectedBoxKey)
+      const boxW = activeBox?.boxWPct ?? 24
+      const boxH = activeBox?.boxHPct ?? 12
+      onMoveBox(
+        selectedBoxKey,
+        clampPct(centerXPct - boxW / 2, 100 - boxW),
+        clampPct(centerYPct - boxH / 2, 100 - boxH),
+        currentPage,
+      )
+    }
+  }
+
+  function handleStagePointerCancel() {
+    tapCandidateRef.current = null
   }
 
   function handleBoxPointerDown(e: ReactPointerEvent<HTMLDivElement>, box: SignatureBoxOverlay) {
+    if (isTapMode) {
+      // Allow free scrolling over boxes; selection happens cleanly on pointerUp tap
+      return
+    }
     e.stopPropagation()
     const target = e.target as HTMLElement
     if (target.closest('[data-sig-resize="1"]')) return
@@ -420,6 +536,7 @@ export function DocumentSignatureCanvas({
   }
 
   function handleBoxPointerMove(e: ReactPointerEvent<HTMLDivElement>) {
+    if (isTapMode) return
     const drag = dragStateRef.current
     if (!drag || !editable || !onMoveBox) return
     const stage = stageRef.current
@@ -439,6 +556,7 @@ export function DocumentSignatureCanvas({
   }
 
   function handleResizePointerDown(e: ReactPointerEvent<HTMLButtonElement>, box: SignatureBoxOverlay) {
+    if (isTapMode) return
     e.stopPropagation()
     onSelectBox?.(box.key)
     if (!editable || !onResizeBox) return
@@ -460,6 +578,7 @@ export function DocumentSignatureCanvas({
   }
 
   function handleResizePointerMove(e: ReactPointerEvent<HTMLButtonElement>) {
+    if (isTapMode) return
     const rz = resizeStateRef.current
     if (!rz || !editable || !onResizeBox) return
     const stage = stageRef.current
@@ -481,11 +600,12 @@ export function DocumentSignatureCanvas({
     resizeStateRef.current = null
   }
 
-  const pageBoxes = boxes.filter((b) => b.coordPage === currentPage)
+  const pageBoxes = boxes.filter((b) => b.coordPage === currentPage && b.placed !== false)
+  const stageWidthPct = Math.round(Math.max(1, Math.min(2.5, zoomScale)) * 100)
 
   return (
     <div className="appr-doc-viewer">
-      {effectivePages > 1 && (
+      {!hidePager && effectivePages > 1 && (
         <div className="appr-doc-pager" role="navigation" aria-label="التنقل بين صفحات الوثيقة">
           <button
             type="button"
@@ -511,17 +631,25 @@ export function DocumentSignatureCanvas({
         </div>
       )}
 
-      {editable && (
+      {editable && !hideTip && (
         <p className="appr-canvas-tip">
-          انقر على أي مكان فوق الورقة لنقل مربع الموقّع المحدد، واسحب المربع للتحريك أو الزاوية السفلية لتغيير الحجم.
+          {isTapMode
+            ? 'مرّر وكبّر الورقة بحرية، ثم اضغط مباشرة على المكان المطلوب لوضع توقيع الموقّع النشط.'
+            : 'انقر على الورقة لوضع توقيع الموقّع النشط، واسحب المربع للتحريك أو الزاوية السفلية لتغيير الحجم.'}
         </p>
       )}
 
       <div
         ref={stageRef}
-        className={`appr-doc-stage${editable ? ' is-editable' : ''}`}
-        style={{ touchAction: editable ? 'none' : 'pan-y' }}
+        className={`appr-doc-stage${editable ? ' is-editable' : ''}${isTapMode ? ' is-tap-mode' : ''}`}
+        style={{
+          touchAction: isTapMode ? 'pan-x pan-y pinch-zoom' : editable ? 'none' : 'pan-y',
+          width: `${stageWidthPct}%`,
+        }}
         onPointerDown={handleStagePointerDown}
+        onPointerMove={handleStagePointerMove}
+        onPointerUp={handleStagePointerUp}
+        onPointerCancel={handleStagePointerCancel}
       >
         {isPdf ? (
           <>
@@ -548,13 +676,14 @@ export function DocumentSignatureCanvas({
             <div
               key={box.key}
               data-sig-box="1"
-              className={`appr-sig-box${statusClass}${isSelected ? ' is-selected' : ''}${editable ? ' is-draggable' : ''}`}
+              data-sig-key={box.key}
+              className={`appr-sig-box${statusClass}${isSelected ? ' is-selected' : ''}${editable && !isTapMode ? ' is-draggable' : ''}`}
               style={{
                 left: `${box.coordXPct}%`,
                 top: `${box.coordYPct}%`,
                 width: `${box.boxWPct}%`,
                 height: `${box.boxHPct}%`,
-                touchAction: 'none',
+                touchAction: isTapMode ? 'pan-x pan-y pinch-zoom' : 'none',
               }}
               onPointerDown={(e) => handleBoxPointerDown(e, box)}
               onPointerMove={handleBoxPointerMove}
@@ -565,7 +694,7 @@ export function DocumentSignatureCanvas({
               <span className="appr-sig-box-badge">{formatNumber(box.stepOrder)}</span>
               <strong className="appr-sig-box-name">{box.signerName}</strong>
               {box.signerRoleLabel && <span className="appr-sig-box-role">{box.signerRoleLabel}</span>}
-              {editable && onResizeBox && (
+              {editable && !isTapMode && onResizeBox && (
                 <button
                   type="button"
                   data-sig-resize="1"

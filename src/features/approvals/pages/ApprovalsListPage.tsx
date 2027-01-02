@@ -1,5 +1,4 @@
-// Approvals Department list page — starts directly with title + count subtitle on right,
-// (+ طلب جديد) + (الرئيسية) aligned cleanly on left in one single row (no repeated welcome or duplicate button).
+// Approvals Department list page — clean header with pending red badge, (+ طلب جديد), and (الرئيسية).
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import type { ModuleKey, Person } from '../../../../shared/projects'
@@ -39,10 +38,17 @@ export function ApprovalsListPage({
     <div className="bento-page appr-page">
       <header className="appr-page-header">
         <div className="appr-page-title-block">
-          <h1 className="appr-page-title">قسم الاعتمادات</h1>
+          <div className="appr-page-title-row">
+            <h1 className="appr-page-title">قسم الاعتمادات</h1>
+            {stats && stats.pendingMine > 0 && (
+              <span className="appr-red-counter-badge" aria-label={`${formatNumber(stats.pendingMine)} طلب بانتظار توقيعك`}>
+                {formatNumber(stats.pendingMine)} بانتظار توقيعك
+              </span>
+            )}
+          </div>
           {stats !== null && (
             <p className="appr-page-subtitle">
-              {formatNumber(stats.total)} {stats.total === 1 ? 'طلب' : 'طلبات'} • {formatNumber(stats.pendingMine)} بانتظار اعتمادك
+              إجمالي {formatNumber(stats.total)} {stats.total === 1 ? 'طلب' : 'طلبات'} في القسم
             </p>
           )}
         </div>

@@ -219,6 +219,32 @@ export function ProjectsPage({
         المشاريع الميدانية
       </h1>
 
+      {/* 0. Automatic Pending Approvals Alert Banner at Top of Home */}
+      {!isDirectoryView && pendingApprovalsCount > 0 && (
+        <section
+          className="appr-home-alert-banner"
+          role="region"
+          aria-label="تنبيه طلبات اعتماد بانتظار توقيعك"
+        >
+          <div className="appr-home-alert-start">
+            <span className="appr-home-alert-icon" aria-hidden="true">
+              <Icon name="bell" />
+            </span>
+            <div className="appr-home-alert-text">
+              <strong>
+                لديك {formatNumber(pendingApprovalsCount)}{' '}
+                {pendingApprovalsCount === 1 ? 'طلب اعتماد ينتظر توقيعك' : 'طلبات اعتماد تنتظر توقيعك'}
+              </strong>
+              <span>راجع الوثائق ووقّعها مباشرة من قسم الاعتمادات</span>
+            </div>
+          </div>
+          <Link className="appr-home-alert-cta" to="/projects/approvals">
+            <Icon name="pen" />
+            <span>مراجعة وتوقيع</span>
+          </Link>
+        </section>
+      )}
+
       {/* 1. Compact Warm-Cream Welcome Strip */}
       <section className="bento-welcome-compact" aria-labelledby="portal-page-title">
         <div className="bento-welcome-compact-start">
@@ -251,7 +277,7 @@ export function ProjectsPage({
         </div>
       </section>
 
-      {/* 2. Quick Actions Section (3 Pastel Soft Bento Cards — Approvals quick card with pending count) */}
+      {/* 2. Quick Actions Section (3 Pastel Soft Bento Cards — Approvals card with clear red counter badge) */}
       {!isDirectoryView && (
         <section className="bento-section" aria-label="الإجراءات السريعة">
           <div className="bento-section-head">
@@ -299,21 +325,31 @@ export function ProjectsPage({
 
             <Link
               to="/projects/approvals"
-              className="bento-action-card bento-action-card--sky bento-action-card--span-mobile"
+              className="bento-action-card bento-action-card--sky bento-action-card--span-mobile appr-quick-entry-card"
             >
               <div className="bento-action-top">
                 <span className="bento-action-icon bento-action-icon--sky" aria-hidden="true">
                   <Icon name="pen" />
                 </span>
-                <span className="bento-action-arrow" aria-hidden="true">
-                  <Icon name="arrowUpRight" />
-                </span>
+                <div className="appr-quick-top-end">
+                  {pendingApprovalsCount > 0 && (
+                    <span
+                      className="appr-red-counter-badge appr-red-counter-badge--circle"
+                      aria-label={`${formatNumber(pendingApprovalsCount)} بانتظار توقيعك`}
+                    >
+                      {formatNumber(pendingApprovalsCount)}
+                    </span>
+                  )}
+                  <span className="bento-action-arrow" aria-hidden="true">
+                    <Icon name="arrowUpRight" />
+                  </span>
+                </div>
               </div>
               <div className="bento-action-body">
                 <div className="appr-quick-card-title-row">
                   <h3>قسم الاعتمادات</h3>
                   {pendingApprovalsCount > 0 && (
-                    <span className="appr-quick-pending-badge">
+                    <span className="appr-red-counter-badge">
                       {formatNumber(pendingApprovalsCount)} بانتظار توقيعك
                     </span>
                   )}

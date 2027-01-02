@@ -1,5 +1,21 @@
 # سجل التغييرات
 
+## إعادة تصميم وتطوير قسم «الاعتمادات» و«استوديو التوقيع عالي الدقة» وإشعارات Web Push (ترحيل `025`) — 2 يناير 2027
+
+- **قاعدة البيانات والترحيل الآمن ([`db/migrations/025_approvals_v2_parallel_push_committees.sql`](db/migrations/025_approvals_v2_parallel_push_committees.sql) — نطاق النواة `001`–`399`):**
+  - إضافة `routing_mode` (`parallel` / `sequential`) على `app.approval_requests` مع حفظ التوافق التام للطلبات السابقة، وتمكين الحذف الناعم لمنشئ الطلب قبل اكتماله ولمدير النظام لحذف الطلبات التجريبية أو الملغاة دون أي صلاحية `DELETE` لـ `masajid_runtime`.
+  - إضافة `job_title` في `app.user_preferences` ودالة `internal.list_approval_signers_v2()` لسحب الصفة الوظيفية المحفوظة تلقائيًا، وإضافة أعمدة استوديو التوقيع الاختيارية على `app.user_signatures`.
+  - إنشاء جداول `app.approval_committees` (اللجان المحفوظة)، و`app.approval_fixed_forms` (سجل النماذج الثابتة)، و`app.push_subscriptions` + `internal.push_config` لإشعارات الدفع الفورية (`Web Push`).
+- **الإشعارات الفورية والتنبيهات والوصول ([`server/services/push/webPushService.ts`](server/services/push/webPushService.ts)، [`public/sw.js`](public/sw.js)، [`src/shared/lib/webPush.ts`](src/shared/lib/webPush.ts)، [`src/features/projects/pages/ProjectsPage.tsx`](src/features/projects/pages/ProjectsPage.tsx)):**
+  - الإبقاء التام على الشريط السفلي للجوال دون أي تغيير، مع إضافة شريط تنبيه تلقائي أعلى الصفحة الرئيسية للطلبات المنتظرة مع زر مباشر «مراجعة وتوقيع»، وإبراز عدّاد أحمر واضح على بطاقة الاعتمادات وبوابة الجمعية وتبويب «بانتظار توقيعي» (التبويب الافتراضي).
+  - تفعيل إشعارات الدفع الفورية (`RFC 8291/8292`) بدون اعتماديات خارجية وإرسال إشعار فوري للموقّعين عند وصول طلب جديد ولصاحب الطلب عند اكتمال التواقيع مع الفتح المباشر للطلب عند الضغط على الإشعار.
+- **استوديو التوقيع عالي الدقة ودمج PDF ([`src/features/signatures/lib/signatureProcessing.ts`](src/features/signatures/lib/signatureProcessing.ts)، [`src/features/signatures/components/SignaturePadModal.tsx`](src/features/signatures/components/SignaturePadModal.tsx)، [`src/app/ProfilePage.tsx`](src/app/ProfilePage.tsx)، [`server/services/approvals/pdfStamper.ts`](server/services/approvals/pdfStamper.ts)):**
+  - استبدال الرسم منخفض الدقة برسم فيكتور ناعم `High-DPI` (`1800×640` بمنحنيات Bezier وتنعيم تلقائي) مع 4 ألوان حبر (أزرق حبر رسمي، أسود، كحلي، أخضر زمردي) و3 سماكات قلم وزر تراجع، وإضافة تبويب «تحميل التوقيع من الصور» مع عزل تلقائي للخلفية البيضاء داخل المتصفح وشريط حساسية وإعادة تلوين.
+  - ترقية [`pdfStamper.ts`](server/services/approvals/pdfStamper.ts) لدمج التواقيع الحِبرية الشفافة عالية الدقة مباشرة في ملف PDF دون إعادة تصغير أو خلفية بيضاء مع الحفاظ الدقيق على الموقع والحجم ودوران الصفحات.
+- **تبسيط شاشة الاعتمادات ومسار الإنشاء وتحديد المواقع بملء الشاشة ([`ApprovalsListWidget.tsx`](src/features/approvals/components/ApprovalsListWidget.tsx)، [`ApprovalEditorPage.tsx`](src/features/approvals/pages/ApprovalEditorPage.tsx)، [`ApprovalDetailPage.tsx`](src/features/approvals/pages/ApprovalDetailPage.tsx)، [`DocumentSignatureCanvas.tsx`](src/features/approvals/components/DocumentSignatureCanvas.tsx)، [`fixedFormRegistry.ts`](src/features/approvals/templates/fixedFormRegistry.ts)):**
+  - تقسيم القسم إلى 3 تبويبات واضحة (`بانتظار توقيعي` [افتراضي]، `طلباتي ومتابعة`، `النماذج الثابتة` ببنية `Registry` مهيأة)، وبطاقات خفيفة بـزر إجراء رئيسي واحد وقائمة نقطية (`⋮`) تشمل «تذكير واتساب» متعدد الموقّعين و«حذف الطلب» مع نافذة تأكيد.
+  - اختيار مسار التوقيع بزرّين (`الجميع معًا (متوازي)` افتراضيًا مقابل `بالترتيب (تسلسلي)`), واستبدال زر «إضافة موقّع» بقائمة اختيار متعددة بالبحث وسحب الصفات الوظيفية واللجان المحفوظة، وفتح خطوة تحديد المواقع بملء الشاشة الكامل مع فصل التمرير/التكبير عن الضغط المباشر والانتقال التلقائي وأزرار الإزاحة الدقيقة وفراغ سفلي كافٍ لأسفل الورقة.
+
 ## إعادة تصميم وتطوير قسم «الاستمارات الهندسية» (الجوال الميداني + وضع الهيكلة الحرة على الكمبيوتر + ترحيل `024`) — 2 يناير 2027
 
 - **قاعدة البيانات والترحيل المتوافق للخلف ([`db/migrations/024_forms_v17_structure_and_report_photos.sql`](db/migrations/024_forms_v17_structure_and_report_photos.sql) — نطاق النواة `001`–`399`):**

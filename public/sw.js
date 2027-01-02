@@ -72,3 +72,71 @@ self.addEventListener('fetch', (event) => {
       .catch(() => caches.match(request)),
   )
 })
+
+// Web Push Notifications for Masajid Approvals
+self.addEventListener('push', (event) => {
+  if (!event.data) return
+  let payload = {
+    title: 'نظام مساجد — قسم الاعتمادات',
+    body: 'لديك إشعار جديد في قسم الاعتمادات.',
+    url: '/approvals',
+    tag: 'masajid-approval',
+  }
+  try {
+    const parsed = event.data.json()
+    if (parsed && typeof parsed === 'object') {
+      payload = {
+        title: typeof parsed.title === 'string' && parsed.title ? parsed.title : payload.title,
+        body: typeof parsed.body === 'string' && parsed.body ? parsed.body : payload.body,
+        url: typeof parsed.url === 'string' && parsed.url.startsWith('/') ? parsed.url : '/approvals',
+        tag: typeof parsed.tag === 'string' && parsed.tag ? parsed.tag : payload.tag,
+      }
+    }
+  } catch {
+    const text = event.data.text()
+    if (text) payload.body = text
+  }
+
+  event.waitUntil(
+    self.registration.showNotification(payload.title, {
+      body: payload.body,
+      icon: '/icons/icon-192.png',
+      badge: '/icons/icon-192.png',
+      dir: 'rtl',
+      lang: 'ar',
+      tag: payload.tag,
+      renotify: true,
+      data: { url: payload.url },
+    }),
+  )
+})
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  const targetPath =
+    event.notification &&
+    event.notification.data &&
+    typeof event.notification.data.url === 'string' &&
+    event.notification.data.url.startsWith('/')
+      ? event.notification.data.url
+      : '/approvals'
+  const targetUrl = new URL(targetPath, self.location.origin).href
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+      for (const client of windowClients) {
+        if (client.url.startsWith(self.location.origin) && 'focus' in client) {
+          if ('navigate' in client) {
+            return client.navigate(targetUrl).then((navigated) => (navigated ? navigated.focus() : client.focus()))
+          }
+          return client.focus()
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl)
+      }
+      return undefined
+    }),
+  )
+})
+

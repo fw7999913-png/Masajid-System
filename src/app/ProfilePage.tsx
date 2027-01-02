@@ -2,7 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import type { OfficialStampInfo } from '../../shared/approvals'
 import type { Person, ProjectRecord } from '../../shared/projects'
-import type { SavedSignatureRecord } from '../../shared/signatures'
+import type {
+  SavedSignatureRecord,
+  SignatureSourceMode,
+  SignatureStrokeWidth,
+  UserPreferencesRecord,
+} from '../../shared/signatures'
 import {
   archiveOfficialStamp,
   getOfficialStampStatus,
@@ -15,6 +20,12 @@ import { api, errorMessage, uploadBinaryEndpoint } from '../shared/lib/api'
 import { formatNumber } from '../shared/lib/formatNumber'
 import { canAccessTrash } from '../shared/lib/moduleAccess'
 import { useNavigationGuard } from '../shared/lib/unsavedGuard'
+import {
+  getWebPushState,
+  subscribeToWebPush,
+  unsubscribeFromWebPush,
+  type PushSupportState,
+} from '../shared/lib/webPush'
 
 function getUserInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean)
@@ -48,8 +59,19 @@ export function ProfilePage({
   const [demoSigDataUrl, setDemoSigDataUrl] = useState<string | null>(null)
   const [sigLoading, setSigLoading] = useState(connected)
   const [sigPadOpen, setSigPadOpen] = useState(false)
+  const [sigInitialTab, setSigInitialTab] = useState<SignatureSourceMode>('draw')
   const [sigNotice, setSigNotice] = useState('')
   const [sigError, setSigError] = useState('')
+
+  // Saved job title (auto-pulled in Approvals signer picker)
+  const [jobTitle, setJobTitle] = useState('')
+  const [jobTitleSaving, setJobTitleSaving] = useState(false)
+  const [jobTitleNotice, setJobTitleNotice] = useState('')
+
+  // Web Push notifications state
+  const [pushState, setPushState] = useState<PushSupportState>('prompt')
+  const [pushBusy, setPushBusy] = useState(false)
+  const [pushNotice, setPushNotice] = useState('')
 
   const canManageOfficialStamp =
     user.accountType !== 'contractor' &&
@@ -70,6 +92,16 @@ export function ProfilePage({
   }, [])
 
   useEffect(() => {
+    let active = true
+    void getWebPushState().then((st) => {
+      if (active) setPushState(st)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
     if (!connected) return
     let active = true
     api<{ signature: SavedSignatureRecord | null }>('me/signature')
@@ -85,6 +117,13 @@ export function ProfilePage({
           setSigLoading(false)
         }
       })
+    api<UserPreferencesRecord>('me/preferences')
+      .then((pref) => {
+        if (active && typeof pref?.jobTitle === 'string') {
+          setJobTitle(pref.jobTitle)
+        }
+      })
+      .catch(() => {})
     if (canManageOfficialStamp) {
       getOfficialStampStatus(connected)
         .then((res) => {
@@ -104,6 +143,41 @@ export function ProfilePage({
       active = false
     }
   }, [connected, canManageOfficialStamp])
+
+  async function handleSaveJobTitle() {
+    setJobTitleSaving(true)
+    setJobTitleNotice('')
+    try {
+      if (connected) {
+        await api('me/preferences', 'PATCH', { jobTitle: jobTitle.trim() })
+      }
+      setJobTitleNotice('تم حفظ الصفة الوظيفية بنجاح وستظهر تلقائيًا في الاعتمادات.')
+    } catch (err) {
+      setJobTitleNotice(errorMessage(err))
+    } finally {
+      setJobTitleSaving(false)
+    }
+  }
+
+  async function handleTogglePush() {
+    setPushBusy(true)
+    setPushNotice('')
+    try {
+      if (pushState === 'subscribed') {
+        await unsubscribeFromWebPush(connected)
+        setPushState('unsubscribed')
+        setPushNotice('تم إيقاف الإشعارات الفورية على هذا الجهاز.')
+      } else {
+        const res = await subscribeToWebPush(connected)
+        setPushState(res.state)
+        setPushNotice(res.message)
+      }
+    } catch (err) {
+      setPushNotice(errorMessage(err))
+    } finally {
+      setPushBusy(false)
+    }
+  }
 
   async function handleUploadOfficialStamp(file: File | null) {
     if (!file) return
@@ -154,7 +228,12 @@ export function ProfilePage({
     }
   }
 
-  async function handleSavePersonalSignature(payload: { blob: Blob }) {
+  async function handleSavePersonalSignature(payload: {
+    blob: Blob
+    inkColor?: string
+    strokeWidth?: SignatureStrokeWidth
+    sourceMode?: SignatureSourceMode
+  }) {
     setSigError('')
     setSigNotice('')
     if (!connected) {
@@ -166,18 +245,25 @@ export function ProfilePage({
       })
       setDemoSigDataUrl(dataUrl)
       setSigPadOpen(false)
-      setSigNotice('تم حفظ التوقيع الشفاف في جلسة المعاينة.')
+      setSigNotice('تم حفظ التوقيع عالي الدقة في جلسة المعاينة.')
       return
     }
+    const headers: Record<string, string> = {
+      'X-Filename': encodeURIComponent('personal-signature.png'),
+    }
+    if (payload.inkColor) headers['X-Ink-Color'] = payload.inkColor
+    if (payload.strokeWidth) headers['X-Stroke-Width'] = payload.strokeWidth
+    if (payload.sourceMode) headers['X-Source-Mode'] = payload.sourceMode
+
     const res = await uploadBinaryEndpoint<{ signature: SavedSignatureRecord }>(
       'me/signature',
       payload.blob,
-      { 'X-Filename': encodeURIComponent('personal-signature.png') },
+      headers,
     )
     setSavedSignature(res.signature)
     setSigRevision((r) => r + 1)
     setSigPadOpen(false)
-    setSigNotice('تم حفظ توقيعك الشخصي الشفاف بنجاح وسيكون جاهزًا في الاعتمادات.')
+    setSigNotice('تم حفظ توقيعك الإلكتروني عالي الدقة بنجاح وسيظهر نقيًا عند طباعة ملفات PDF.')
   }
 
   async function handleArchiveSignature() {
@@ -219,7 +305,7 @@ export function ProfilePage({
           </span>
           <div className="bento-profile-titles">
             <h1 id="profile-user-name">{user.name}</h1>
-            <span className="bento-profile-role-pill">{getUserRoleLabel(user)}</span>
+            <span className="bento-profile-role-pill">{jobTitle.trim() || getUserRoleLabel(user)}</span>
             <span className="bento-profile-org">جمعية عمارة بيوت الله</span>
           </div>
         </div>
@@ -244,18 +330,18 @@ export function ProfilePage({
         </article>
       </section>
 
-      {/* Saved Personal Signature Card («توقيعي المحفوظ») */}
+      {/* High-DPI Signature Studio Card («توقيعي المحفوظ») */}
       <section className="bento-section" aria-labelledby="profile-saved-sig-title">
         <div className="bento-section-head">
           <h2 id="profile-saved-sig-title">توقيعي المحفوظ</h2>
           <span className="bento-status-pill bento-status-pill--live">
-            {hasSavedSig ? 'جاهز للاعتمادات' : 'غير محفوظ بعد'}
+            {hasSavedSig ? 'عالي الدقة • جاهز للاعتمادات' : 'غير محفوظ بعد'}
           </span>
         </div>
 
         <div className="bento-card appr-profile-sig-card">
           <p className="appr-profile-sig-hint">
-            ارسم توقيعك مرة واحدة بخلفية شفافة لاستخدامه مباشرة بضغطة زر عند اعتماد الوثائق والملفات الرسمية.
+            ارسم توقيعك بدقة فائقة مع اختيار لون الحبر وسماكة القلم، أو ارفع صورة توقيعك من الاستوديو لإزالة الخلفية البيضاء تلقائيًا.
           </p>
 
           {sigLoading ? (
@@ -263,7 +349,7 @@ export function ProfilePage({
               <span>جارٍ تحميل التوقيع المحفوظ...</span>
             </div>
           ) : hasSavedSig ? (
-            <div className="appr-profile-sig-preview">
+            <div className="appr-profile-sig-preview appr-profile-sig-preview--checkered">
               <img
                 src={connected ? `/api/me/signature/content?v=${sigRevision}` : (demoSigDataUrl ?? '')}
                 alt={`التوقيع الشخصي المحفوظ لـ ${user.name}`}
@@ -291,15 +377,29 @@ export function ProfilePage({
             <button
               type="button"
               className="bento-new-project-btn"
-              onClick={() => setSigPadOpen(true)}
+              onClick={() => {
+                setSigInitialTab('draw')
+                setSigPadOpen(true)
+              }}
             >
               <Icon name="pen" />
-              <span>{hasSavedSig ? 'تحديث التوقيع' : 'رسم وحفظ توقيعي'}</span>
+              <span>{hasSavedSig ? 'رسم توقيع جديد' : 'رسم وحفظ توقيعي'}</span>
+            </button>
+            <button
+              type="button"
+              className="appr-soft-btn appr-soft-btn--emerald"
+              onClick={() => {
+                setSigInitialTab('upload')
+                setSigPadOpen(true)
+              }}
+            >
+              <Icon name="upload" />
+              <span>تحميل التوقيع من الصور</span>
             </button>
             {hasSavedSig && (
               <button
                 type="button"
-                className="button-secondary"
+                className="appr-soft-btn appr-btn-danger"
                 onClick={handleArchiveSignature}
               >
                 <Icon name="trash" />
@@ -307,6 +407,82 @@ export function ProfilePage({
               </button>
             )}
           </div>
+        </div>
+      </section>
+
+      {/* Instant Push Notifications & Saved Job Title for Approvals */}
+      <section className="bento-section" aria-labelledby="profile-approvals-prefs-title">
+        <div className="bento-section-head">
+          <h2 id="profile-approvals-prefs-title">تفضيلات الاعتمادات والإشعارات</h2>
+        </div>
+
+        <div className="bento-card appr-profile-sig-card">
+          <div className="appr-push-row">
+            <div className="appr-push-info">
+              <span className="bento-profile-row-icon bento-profile-row-icon--emerald" aria-hidden="true">
+                <Icon name="bell" />
+              </span>
+              <div>
+                <strong>إشعارات الاعتمادات الفورية</strong>
+                <span>
+                  {pushState === 'subscribed'
+                    ? 'مفعّلة على هذا الجهاز — يصلك تنبيه فوري فور وصول طلب اعتماد أو اكتماله.'
+                    : pushState === 'denied'
+                      ? 'تم حظر الإشعارات من إعدادات المتصفح. اسمح بها من إعدادات الموقع لإعادة التفعيل.'
+                      : pushState === 'unsupported'
+                        ? 'الإشعارات الفورية تتطلب فتح التطبيق عبر HTTPS أو تثبيته على الشاشة الرئيسية.'
+                        : 'فعّل الإشعارات الفورية ليصلك تنبيه مباشر عند طلب توقيعك أو اكتمال طلباتك.'}
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              className={pushState === 'subscribed' ? 'appr-soft-btn' : 'appr-primary-pill'}
+              disabled={pushBusy || pushState === 'unsupported' || pushState === 'denied'}
+              onClick={() => void handleTogglePush()}
+            >
+              <Icon name="bell" />
+              <span>
+                {pushBusy
+                  ? 'جارٍ التحديث...'
+                  : pushState === 'subscribed'
+                    ? 'إيقاف الإشعارات'
+                    : 'تفعيل الإشعارات'}
+              </span>
+            </button>
+          </div>
+          {pushNotice && (
+            <p className="appr-inline-notice" role="status">
+              {pushNotice}
+            </p>
+          )}
+
+          <div className="appr-job-title-row">
+            <label className="appr-field" style={{ flex: 1 }}>
+              <span>الصفة الوظيفية المحفوظة (تُجلب تلقائيًا في الاعتمادات)</span>
+              <input
+                type="text"
+                maxLength={120}
+                placeholder={getUserRoleLabel(user)}
+                value={jobTitle}
+                onChange={(e) => setJobTitle(e.target.value)}
+              />
+            </label>
+            <button
+              type="button"
+              className="appr-soft-btn appr-soft-btn--emerald"
+              disabled={jobTitleSaving}
+              onClick={() => void handleSaveJobTitle()}
+            >
+              <Icon name="check" />
+              <span>{jobTitleSaving ? 'جارٍ الحفظ...' : 'حفظ الصفة'}</span>
+            </button>
+          </div>
+          {jobTitleNotice && (
+            <p className="appr-inline-notice" role="status">
+              {jobTitleNotice}
+            </p>
+          )}
         </div>
       </section>
 
@@ -471,6 +647,8 @@ export function ProfilePage({
         <SignaturePadModal
           defaultName={user.name}
           personalMode
+          allowImageUpload
+          initialTab={sigInitialTab}
           onCancel={() => setSigPadOpen(false)}
           onSave={handleSavePersonalSignature}
         />
@@ -478,4 +656,3 @@ export function ProfilePage({
     </div>
   )
 }
-

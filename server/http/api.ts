@@ -14,6 +14,7 @@ import { SignaturesService } from '../services/signatures.ts'
 import { ArchiveService } from '../services/archive/archiveService.ts'
 import { TrashConflictError, TrashService } from '../services/trash.ts'
 import { ApprovalConflictError, ApprovalsService } from '../services/approvals/approvalsService.ts'
+import { WebPushService } from '../services/push/webPushService.ts'
 import { WorkspaceService, type BinaryContentResult } from '../services/workspace.ts'
 import { parseReportFormat, ReportsService, type GeneratedReport } from '../services/reports/reportsService.ts'
 import { ForbiddenError, isExternalAccount, requireModuleAccess } from '../domain/authorization.ts'
@@ -206,7 +207,8 @@ export function createApi(
   const archive = new ArchiveService(pool, resolvedStorage)
   const trash = new TrashService(pool, resolvedStorage, options.trashRetentionDays)
   const workspace = new WorkspaceService(pool, resolvedStorage)
-  const approvals = new ApprovalsService(pool, resolvedStorage, policy.primaryOrigin)
+  const webPush = new WebPushService(pool, policy.primaryOrigin)
+  const approvals = new ApprovalsService(pool, resolvedStorage, policy.primaryOrigin, webPush)
 
   return async (req: IncomingMessage, res: ServerResponse) => {
     const requestSecure = isSecureRequest(req, policy.primaryProtocol, forceCookieSecure, trustProxy)
@@ -661,6 +663,9 @@ export function createApi(
           const saved = await signatures.uploadSavedSignature(actor, bytes, {
             declaredMediaType: typeof req.headers['content-type'] === 'string' ? req.headers['content-type'] : undefined,
             originalFilename: decodeHeader(req.headers['x-filename']),
+            inkColor: decodeHeader(req.headers['x-ink-color']),
+            strokeWidth: decodeHeader(req.headers['x-stroke-width']),
+            sourceMode: decodeHeader(req.headers['x-source-mode']),
           })
           return send(201, { signature: saved })
         }
@@ -676,6 +681,19 @@ export function createApi(
       if (reqPath === '/api/me/signature/archive' && method === 'POST') {
         await body(req)
         await signatures.archiveSavedSignature(actor)
+        return send(204)
+      }
+
+      // Web Push Notification Subscription Endpoints
+      if (reqPath === '/api/push/vapid-public-key' && method === 'GET') {
+        return send(200, await webPush.getPublicKey(actor))
+      }
+      if (reqPath === '/api/push/subscribe' && method === 'POST') {
+        const ua = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : ''
+        return send(200, await webPush.saveSubscription(actor, await body(req), ua))
+      }
+      if (reqPath === '/api/push/unsubscribe' && method === 'POST') {
+        await webPush.removeSubscription(actor, await body(req))
         return send(204)
       }
 
@@ -1009,6 +1027,23 @@ export function createApi(
           const filename = decodeHeader(req.headers['x-filename'])
           const moduleKey = parsedUrl.searchParams.get('moduleKey') ?? decodeHeader(req.headers['x-module-key']) ?? 'projects'
           return send(201, await approvals.uploadSourceDocument(actor, user, moduleKey, data, declaredType, filename))
+        }
+        if (reqPath === '/api/approvals/committees') {
+          if (method === 'GET') {
+            return send(200, await approvals.listCommittees(actor, user, parsedUrl.searchParams.get('moduleKey') ?? undefined))
+          }
+          if (method === 'POST') {
+            return send(201, await approvals.createCommittee(actor, user, await body(req)))
+          }
+        }
+        const approvalCommitteeArchive = reqPath.match(/^\/api\/approvals\/committees\/([^/]+)\/archive$/)?.[1]
+        if (approvalCommitteeArchive && method === 'POST') {
+          await body(req)
+          await approvals.archiveCommittee(actor, user, decodeURIComponent(approvalCommitteeArchive))
+          return send(204)
+        }
+        if (reqPath === '/api/approvals/fixed-forms' && method === 'GET') {
+          return send(200, await approvals.listFixedForms(actor, user, parsedUrl.searchParams.get('moduleKey') ?? undefined))
         }
         if (reqPath === '/api/approvals/templates') {
           if (method === 'GET') {

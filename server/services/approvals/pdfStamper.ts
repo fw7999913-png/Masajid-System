@@ -208,8 +208,11 @@ export async function autoTrimTransparentImage(
       if (!hasTransparency) {
         for (let i = 0; i < data.length; i += 4) {
           const r = data[i]!, gCh = data[i + 1]!, b = data[i + 2]!
-          if (r >= 242 && gCh >= 242 && b >= 242) {
+          const lum = 0.299 * r + 0.587 * gCh + 0.114 * b
+          if (lum >= 242) {
             data[i + 3] = 0
+          } else if (lum >= 210) {
+            data[i + 3] = Math.round(((242 - lum) / 32) * 255)
           }
         }
         ctx.putImageData(imgData, 0, 0)
@@ -222,7 +225,7 @@ export async function autoTrimTransparentImage(
       for (let y = 0; y < h; y += 1) {
         for (let x = 0; x < w; x += 1) {
           const alpha = data[(y * w + x) * 4 + 3]!
-          if (alpha > 12) {
+          if (alpha > 10) {
             if (x < minX) minX = x
             if (y < minY) minY = y
             if (x > maxX) maxX = x
@@ -236,7 +239,7 @@ export async function autoTrimTransparentImage(
         return { dataUrl: canvas.toDataURL('image/png'), width: w, height: h }
       }
 
-      const pad = 2
+      const pad = 4
       const tightW = maxX - minX + 1
       const tightH = maxY - minY + 1
       const outW = tightW + pad * 2
@@ -268,7 +271,7 @@ async function renderTransparentHtmlToPng(html: string, widthPx: number, heightP
   const browser = await getPdfBrowser()
   const context = await browser.newContext({
     viewport: { width: widthPx, height: heightPx },
-    deviceScaleFactor: 3,
+    deviceScaleFactor: 4,
     locale: 'ar-SA',
     timezoneId: 'Asia/Riyadh',
   })
@@ -691,8 +694,6 @@ export async function stampApprovalDocument(input: StampDocumentInput): Promise<
     const { width: rawW, height: rawH } = page.getSize()
     const rotation = page.getRotation().angle
 
-    const stampPng = await renderSignatureStampPng(entry)
-    const embeddedStamp = await pdfDoc.embedPng(stampPng)
     const placement = computePdfBoxPlacement(
       rawW,
       rawH,
@@ -703,13 +704,51 @@ export async function stampApprovalDocument(input: StampDocumentInput): Promise<
       entry.boxHPct,
     )
 
-    page.drawImage(embeddedStamp, {
-      x: placement.x,
-      y: placement.y,
-      width: placement.width,
-      height: placement.height,
-      rotate: degrees(placement.rotateDeg),
-    })
+    const hasOfficialStamp = Boolean(entry.officialStampBuffer && entry.officialStampBuffer.length > 0)
+    if (!entry.showStampMeta && !hasOfficialStamp) {
+      // Lossless direct high-DPI PNG embed (zero intermediate viewport downscaling -> razor sharp at any zoom)
+      const trimmedSig = await autoTrimTransparentImage(entry.signaturePngBuffer, entry.signatureMediaType)
+      const embeddedSig = await pdfDoc.embedPng(trimmedSig.buffer)
+      const imgW = Math.max(1, trimmedSig.width)
+      const imgH = Math.max(1, trimmedSig.height)
+      const scale = Math.min(placement.width / imgW, placement.height / imgH)
+      const drawW = imgW * scale
+      const drawH = imgH * scale
+      const dx = (placement.width - drawW) / 2
+      const dy = (placement.height - drawH) / 2
+
+      // Map centered (dx, dy) offset cleanly across PDF page rotations (0/90/180/270)
+      let drawX = placement.x + dx
+      let drawY = placement.y + dy
+      if (placement.rotateDeg === 90) {
+        drawX = placement.x - dy
+        drawY = placement.y + dx
+      } else if (placement.rotateDeg === 180) {
+        drawX = placement.x - dx
+        drawY = placement.y - dy
+      } else if (placement.rotateDeg === 270) {
+        drawX = placement.x + dy
+        drawY = placement.y - dx
+      }
+
+      page.drawImage(embeddedSig, {
+        x: drawX,
+        y: drawY,
+        width: drawW,
+        height: drawH,
+        rotate: degrees(placement.rotateDeg),
+      })
+    } else {
+      const stampPng = await renderSignatureStampPng(entry)
+      const embeddedStamp = await pdfDoc.embedPng(stampPng)
+      page.drawImage(embeddedStamp, {
+        x: placement.x,
+        y: placement.y,
+        width: placement.width,
+        height: placement.height,
+        rotate: degrees(placement.rotateDeg),
+      })
+    }
   }
 
   // 2. Optionally append an independent Arabic signatures summary page at the end (no QR)

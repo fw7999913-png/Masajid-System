@@ -367,6 +367,7 @@ interface MemReq {
   title: string
   description: string
   status: 'draft' | 'pending' | 'approved' | 'returned' | 'rejected'
+  routingMode: 'parallel' | 'sequential'
   sourceStorageKey: string
   sourceMediaType: 'application/pdf' | 'image/png' | 'image/jpeg' | 'image/webp'
   sourceFilename: string
@@ -435,6 +436,7 @@ function createInMemoryApprovalsPool(users: Record<string, { name: string; saved
         if (s.startsWith('INSERT INTO app.approval_requests')) {
           const id = randomUUID()
           const now = new Date().toISOString()
+          const hasRouting = s.includes('routing_mode')
           requests.set(id, {
             id,
             moduleKey: params[0] as MemReq['moduleKey'],
@@ -442,13 +444,14 @@ function createInMemoryApprovalsPool(users: Record<string, { name: string; saved
             title: String(params[2]),
             description: String(params[3]),
             status: params[4] as MemReq['status'],
-            sourceStorageKey: String(params[5]),
-            sourceMediaType: params[6] as MemReq['sourceMediaType'],
-            sourceFilename: String(params[7]),
-            sourceByteSize: Number(params[8]),
-            pageCount: Number(params[9]),
+            routingMode: hasRouting ? (params[5] as MemReq['routingMode']) : 'sequential',
+            sourceStorageKey: String(params[hasRouting ? 6 : 5]),
+            sourceMediaType: params[hasRouting ? 7 : 6] as MemReq['sourceMediaType'],
+            sourceFilename: String(params[hasRouting ? 8 : 7]),
+            sourceByteSize: Number(params[hasRouting ? 9 : 8]),
+            pageCount: Number(params[hasRouting ? 10 : 9]),
             stampedStorageKey: null,
-            appendSignaturePage: Boolean(params[10]),
+            appendSignaturePage: Boolean(params[hasRouting ? 11 : 10]),
             verificationCode: null,
             lockedAt: null,
             returnReason: null,

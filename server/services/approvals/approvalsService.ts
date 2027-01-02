@@ -4,9 +4,13 @@
 import { randomBytes } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import type {
+  ApprovalCommitteeMember,
+  ApprovalCommitteeRecord,
+  ApprovalFixedFormRecord,
   ApprovalListFilter,
   ApprovalRequestDetail,
   ApprovalRequestSummary,
+  ApprovalRoutingMode,
   ApprovalSignatureSource,
   ApprovalSignerCandidate,
   ApprovalSlotInput,
@@ -43,6 +47,7 @@ import {
   validateImageBuffer,
 } from '../../storage/imageValidation.ts'
 import type { StorageAdapter } from '../../storage/storageAdapter.ts'
+import type { WebPushService } from '../push/webPushService.ts'
 import {
   inspectSourceDocument,
   stampApprovalDocument,
@@ -51,6 +56,7 @@ import {
 } from './pdfStamper.ts'
 
 const VALID_MODULES: readonly ModuleKey[] = ['projects', 'inventory', 'management']
+const VALID_ROUTING_MODES: readonly ApprovalRoutingMode[] = ['parallel', 'sequential']
 const VALID_SOURCE_MIMES: readonly ApprovalSourceMediaType[] = [
   'application/pdf',
   'image/png',
@@ -95,6 +101,36 @@ function parseModuleKey(raw: unknown): ModuleKey {
     return raw as ModuleKey
   }
   throw new ValidationError('moduleKey: expected projects, inventory, or management')
+}
+
+function parseRoutingMode(raw: unknown, fallback: ApprovalRoutingMode = 'parallel'): ApprovalRoutingMode {
+  if (raw === undefined || raw === null || raw === '') return fallback
+  if (typeof raw === 'string' && VALID_ROUTING_MODES.includes(raw as ApprovalRoutingMode)) {
+    return raw as ApprovalRoutingMode
+  }
+  throw new ValidationError('routingMode: expected parallel or sequential')
+}
+
+function parseCommitteeMembers(raw: unknown): ApprovalCommitteeMember[] {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > 20) {
+    throw new ValidationError('members: expected between 1 and 20 signers')
+  }
+  const seen = new Set<string>()
+  const out: ApprovalCommitteeMember[] = []
+  for (let idx = 0; idx < raw.length; idx += 1) {
+    const obj = inputObject(raw[idx], ['signerUserId', 'signerRoleLabel'])
+    const signerUserId = uuid(obj.signerUserId, `members[${idx}].signerUserId`)
+    if (seen.has(signerUserId)) continue
+    seen.add(signerUserId)
+    out.push({
+      signerUserId,
+      signerRoleLabel: parseOptionalText(obj.signerRoleLabel, `members[${idx}].signerRoleLabel`, 120),
+    })
+  }
+  if (out.length === 0) {
+    throw new ValidationError('members: expected at least one signer')
+  }
+  return out
 }
 
 function parseFilter(raw: unknown): ApprovalListFilter {
@@ -152,7 +188,7 @@ function parseSourceMediaType(raw: unknown): ApprovalSourceMediaType {
 
 function parseSlots(raw: unknown, pageCount: number): ApprovalSlotInput[] {
   if (!Array.isArray(raw) || raw.length === 0 || raw.length > 20) {
-    throw new ValidationError('steps: expected between 1 and 20 sequential signers')
+    throw new ValidationError('steps: expected between 1 and 20 signers')
   }
   return raw.map((item, idx) => {
     const obj = inputObject(item, [
@@ -239,6 +275,7 @@ interface RawRequestRow {
   title: string
   description: string
   status: ApprovalStatus
+  routingMode?: ApprovalRoutingMode
   sourceStorageKey: string
   sourceMediaType: ApprovalSourceMediaType
   sourceFilename: string
@@ -306,9 +343,28 @@ function buildSummary(
   row: RawRequestRow,
   currentSteps: readonly ApprovalStepRecord[],
   actorId: string,
+  actor?: ModuleAuthorizationActor,
 ): ApprovalRequestSummary {
-  const activeStep = currentSteps.find((s) => s.status === 'active') ?? null
+  const activeSteps = currentSteps.filter((s) => s.status === 'active')
+  const myActiveStep = activeSteps.find((s) => s.signerUserId === actorId) ?? null
+  const primaryActiveStep = myActiveStep ?? activeSteps[0] ?? null
   const approvedSteps = currentSteps.filter((s) => s.status === 'approved').length
+  const remainingSteps = currentSteps.filter((s) => s.status === 'active' || s.status === 'waiting')
+  const remainingSignerNames = remainingSteps.map((s) => s.signerName).filter(Boolean)
+  const activeSignerIds = activeSteps.map((s) => s.signerUserId)
+  const routingMode: ApprovalRoutingMode = row.routingMode === 'parallel' ? 'parallel' : 'sequential'
+
+  const canArchive = actor
+    ? actor.isAdmin || (!row.lockedAt && (row.createdBy === actorId || hasModuleAccess(actor, row.moduleKey, 'dept_manager')))
+    : false
+  const canResubmit = actor
+    ? !row.lockedAt &&
+      (row.status === 'draft' || row.status === 'returned') &&
+      (actor.isAdmin ||
+        hasModuleAccess(actor, row.moduleKey, 'dept_manager') ||
+        (row.createdBy === actorId && hasModuleAccess(actor, row.moduleKey, 'supervisor')))
+    : false
+
   return {
     id: row.id,
     moduleKey: row.moduleKey,
@@ -317,6 +373,7 @@ function buildSummary(
     title: row.title,
     description: row.description,
     status: row.status,
+    routingMode,
     sourceMediaType: row.sourceMediaType,
     sourceFilename: row.sourceFilename,
     sourceByteSize: Number(row.sourceByteSize),
@@ -334,21 +391,45 @@ function buildSummary(
     updatedAt: toIso(row.updatedAt),
     totalSteps: currentSteps.length,
     approvedSteps,
-    currentStepOrder: activeStep ? activeStep.stepOrder : null,
-    currentSignerId: activeStep ? activeStep.signerUserId : null,
-    currentSignerName: activeStep ? activeStep.signerName : null,
-    isMyTurn: Boolean(activeStep && activeStep.signerUserId === actorId && row.status === 'pending'),
+    currentStepOrder: primaryActiveStep ? primaryActiveStep.stepOrder : null,
+    currentSignerId: primaryActiveStep ? primaryActiveStep.signerUserId : null,
+    currentSignerName: primaryActiveStep ? primaryActiveStep.signerName : null,
+    activeSignerIds,
+    remainingSignerNames,
+    isMyTurn: Boolean(myActiveStep && row.status === 'pending'),
+    canArchive,
+    canResubmit,
   }
 }
 
 export class ApprovalsService {
   private readonly pool: Pool
   private readonly storage: StorageAdapter
+  private readonly webPush?: WebPushService
 
-  constructor(pool: Pool, storage: StorageAdapter, _appOrigin = '') {
+  constructor(pool: Pool, storage: StorageAdapter, _appOrigin = '', webPush?: WebPushService) {
     this.pool = pool
     this.storage = storage
+    this.webPush = webPush
     void _appOrigin
+  }
+
+  private firePushNotification(
+    session: TrustedSession,
+    recipientIds: readonly string[],
+    title: string,
+    bodyText: string,
+    requestId: string,
+  ): void {
+    if (!this.webPush || recipientIds.length === 0) return
+    void this.webPush
+      .notifyUsers(session, recipientIds, {
+        title,
+        body: bodyText,
+        url: `/approvals/${encodeURIComponent(requestId)}`,
+        tag: `approval-${requestId}`,
+      })
+      .catch(() => {})
   }
 
   private assertInternal(actor: ModuleAuthorizationActor): void {
@@ -364,6 +445,13 @@ export class ApprovalsService {
     return req.createdBy === userId && hasModuleAccess(actor, req.moduleKey, 'supervisor')
   }
 
+  private canArchiveRequest(actor: ModuleAuthorizationActor, userId: string, req: { createdBy: string; moduleKey: ModuleKey; lockedAt: Date | string | null }): boolean {
+    if (actor.isAdmin) return true
+    if (req.lockedAt) return false
+    if (hasModuleAccess(actor, req.moduleKey, 'dept_manager')) return true
+    return req.createdBy === userId
+  }
+
   async listInternalSigners(
     session: TrustedSession,
     actor: ModuleAuthorizationActor,
@@ -374,15 +462,23 @@ export class ApprovalsService {
         id: string
         displayName: string
         isSystemAdmin: boolean
+        canApplyOfficialStamp: boolean
         moduleAccess: ModuleAccessMap
+        jobTitle: string
       }>(
-        `SELECT id, display_name AS "displayName", is_system_admin AS "isSystemAdmin", module_access AS "moduleAccess"
-         FROM internal.list_approval_signers()`,
+        `SELECT id, display_name AS "displayName",
+                is_system_admin AS "isSystemAdmin",
+                can_apply_official_stamp AS "canApplyOfficialStamp",
+                module_access AS "moduleAccess",
+                job_title AS "jobTitle"
+         FROM internal.list_approval_signers_v2()`,
       )
       return res.rows.map((r) => ({
         id: r.id,
         name: r.displayName,
+        jobTitle: r.jobTitle || '',
         isAdmin: r.isSystemAdmin,
+        canApplyOfficialStamp: r.canApplyOfficialStamp === true,
         moduleAccess: r.moduleAccess,
       }))
     })
@@ -448,6 +544,7 @@ export class ApprovalsService {
       'projectId',
       'title',
       'description',
+      'routingMode',
       'sourceStorageKey',
       'sourceMediaType',
       'sourceFilename',
@@ -465,6 +562,7 @@ export class ApprovalsService {
 
     const title = text(body.title, 'title', 240)
     const description = parseOptionalText(body.description, 'description', 4000)
+    const routingMode = parseRoutingMode(body.routingMode, 'sequential')
     const projectId = body.projectId ? uuid(body.projectId, 'projectId') : null
     const sourceStorageKey = parseStorageKey(body.sourceStorageKey, 'sourceStorageKey')
     const sourceMediaType = parseSourceMediaType(body.sourceMediaType)
@@ -487,10 +585,10 @@ export class ApprovalsService {
     const requestId = await withActor(this.pool, session, async (db) => {
       const inserted = await db.query<{ id: string }>(
         `INSERT INTO app.approval_requests(
-          module_key, project_id, title, description, status,
+          module_key, project_id, title, description, status, routing_mode,
           source_storage_key, source_media_type, source_filename, source_byte_size,
           page_count, append_signature_page, cycle_number
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 1)
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 1)
          RETURNING id`,
         [
           moduleKey,
@@ -498,6 +596,7 @@ export class ApprovalsService {
           title,
           description,
           saveAsDraft ? 'draft' : 'pending',
+          routingMode,
           sourceStorageKey,
           sourceMediaType,
           sourceFilename,
@@ -509,7 +608,8 @@ export class ApprovalsService {
       const id = inserted.rows[0]!.id
 
       for (const slot of slots) {
-        const stepStatus: ApprovalStepStatus = !saveAsDraft && slot.stepOrder === 1 ? 'active' : 'waiting'
+        const isActive = !saveAsDraft && (routingMode === 'parallel' || slot.stepOrder === 1)
+        const stepStatus: ApprovalStepStatus = isActive ? 'active' : 'waiting'
         await db.query(
           `INSERT INTO app.approval_steps(
             request_id, cycle_number, step_order, signer_user_id, signer_role_label,
@@ -531,6 +631,20 @@ export class ApprovalsService {
       }
       return id
     })
+
+    if (!saveAsDraft) {
+      const notifyIds = (routingMode === 'parallel'
+        ? slots.map((s) => s.signerUserId)
+        : [slots[0]!.signerUserId]
+      ).filter((uid) => uid !== session.userId)
+      this.firePushNotification(
+        session,
+        notifyIds,
+        'طلب اعتماد بانتظار توقيعك',
+        `وصل طلب اعتماد جديد: «${title}»`,
+        requestId,
+      )
+    }
 
     return this.getRequestDetail(session, actor, requestId)
   }
@@ -618,6 +732,7 @@ export class ApprovalsService {
       const res = await db.query<RawRequestRow>(
         `SELECT r.id, r.module_key AS "moduleKey", r.project_id AS "projectId",
                 p.name AS "projectName", r.title, r.description, r.status,
+                r.routing_mode AS "routingMode",
                 r.source_storage_key AS "sourceStorageKey",
                 r.source_media_type AS "sourceMediaType",
                 r.source_filename AS "sourceFilename",
@@ -653,7 +768,7 @@ export class ApprovalsService {
         const currentSteps = allSteps
           .filter((s) => Number(s.cycleNumber) === Number(row.cycleNumber))
           .map(mapStepRow)
-        return buildSummary(row, currentSteps, session.userId)
+        return buildSummary(row, currentSteps, session.userId, actor)
       })
 
       if (q) {
@@ -662,7 +777,8 @@ export class ApprovalsService {
             item.title.toLowerCase().includes(q) ||
             item.createdByName.toLowerCase().includes(q) ||
             (item.projectName?.toLowerCase().includes(q) ?? false) ||
-            (item.currentSignerName?.toLowerCase().includes(q) ?? false),
+            (item.currentSignerName?.toLowerCase().includes(q) ?? false) ||
+            (item.remainingSignerNames?.some((n) => n.toLowerCase().includes(q)) ?? false),
         )
       }
 
@@ -689,6 +805,7 @@ export class ApprovalsService {
       const res = await db.query<RawRequestRow>(
         `SELECT r.id, r.module_key AS "moduleKey", r.project_id AS "projectId",
                 p.name AS "projectName", r.title, r.description, r.status,
+                r.routing_mode AS "routingMode",
                 r.source_storage_key AS "sourceStorageKey",
                 r.source_media_type AS "sourceMediaType",
                 r.source_filename AS "sourceFilename",
@@ -719,8 +836,9 @@ export class ApprovalsService {
       const cycle = Number(row.cycleNumber)
       const currentSteps = allSteps.filter((s) => s.cycleNumber === cycle)
       const previousCycleSteps = allSteps.filter((s) => s.cycleNumber < cycle)
-      const summary = buildSummary(row, currentSteps, session.userId)
+      const summary = buildSummary(row, currentSteps, session.userId, actor)
       const canManage = this.canManageRequest(actor, session.userId, row)
+      const canArchive = this.canArchiveRequest(actor, session.userId, row)
 
       return {
         ...summary,
@@ -729,7 +847,7 @@ export class ApprovalsService {
         canSignNow: summary.isMyTurn && !row.lockedAt,
         canEdit: canManage && (row.status === 'draft' || row.status === 'returned'),
         canResubmit: canManage && (row.status === 'draft' || row.status === 'returned'),
-        canArchive: canManage && !row.lockedAt,
+        canArchive,
       }
     })
   }
@@ -745,6 +863,7 @@ export class ApprovalsService {
     const body = inputObject(rawBody, [
       'title',
       'description',
+      'routingMode',
       'projectId',
       'sourceStorageKey',
       'sourceMediaType',
@@ -798,6 +917,10 @@ export class ApprovalsService {
       if (body.description !== undefined) {
         params.push(parseOptionalText(body.description, 'description', 4000))
         updates.push(`description = $${params.length}`)
+      }
+      if (body.routingMode !== undefined) {
+        params.push(parseRoutingMode(body.routingMode, 'parallel'))
+        updates.push(`routing_mode = $${params.length}`)
       }
       if (body.projectId !== undefined) {
         params.push(body.projectId ? uuid(body.projectId, 'projectId') : null)
@@ -886,21 +1009,24 @@ export class ApprovalsService {
     this.assertInternal(actor)
     const requestId = uuid(requestIdRaw, 'requestId')
     const body = rawBody && typeof rawBody === 'object'
-      ? inputObject(rawBody, ['steps', 'appendSignaturePage'])
+      ? inputObject(rawBody, ['steps', 'appendSignaturePage', 'routingMode'])
       : {}
 
-    await withActor(this.pool, session, async (db) => {
+    const pushMeta = await withActor(this.pool, session, async (db) => {
       const existingRes = await db.query<{
         id: string
         moduleKey: ModuleKey
+        title: string
         status: ApprovalStatus
+        routingMode: ApprovalRoutingMode
         lockedAt: Date | string | null
         createdBy: string
         pageCount: number | string
         cycleNumber: number | string
       }>(
-        `SELECT id, module_key AS "moduleKey", status, locked_at AS "lockedAt",
-                created_by AS "createdBy", page_count AS "pageCount", cycle_number AS "cycleNumber"
+        `SELECT id, module_key AS "moduleKey", title, status, routing_mode AS "routingMode",
+                locked_at AS "lockedAt", created_by AS "createdBy",
+                page_count AS "pageCount", cycle_number AS "cycleNumber"
          FROM app.approval_requests
          WHERE id = $1 AND archived_at IS NULL
          FOR UPDATE`,
@@ -920,6 +1046,11 @@ export class ApprovalsService {
           'يمكن إعادة الإرسال فقط للطلبات المسودة أو المُعادة للتعديل.',
         )
       }
+
+      const effectiveRoutingMode =
+        body.routingMode !== undefined
+          ? parseRoutingMode(body.routingMode, existing.routingMode)
+          : existing.routingMode
 
       const currentCycle = Number(existing.cycleNumber)
       const prevStepsRes = await db.query<RawStepRow>(
@@ -968,19 +1099,21 @@ export class ApprovalsService {
       await db.query(
         `UPDATE app.approval_requests
          SET status = 'pending',
+             routing_mode = $3,
              cycle_number = $2,
              stamped_storage_key = NULL,
              return_reason = NULL,
              rejection_reason = NULL
-             ${body.appendSignaturePage !== undefined ? ', append_signature_page = $3' : ''}
+             ${body.appendSignaturePage !== undefined ? ', append_signature_page = $4' : ''}
          WHERE id = $1`,
         body.appendSignaturePage !== undefined
-          ? [requestId, nextCycle, Boolean(body.appendSignaturePage)]
-          : [requestId, nextCycle],
+          ? [requestId, nextCycle, effectiveRoutingMode, Boolean(body.appendSignaturePage)]
+          : [requestId, nextCycle, effectiveRoutingMode],
       )
 
       for (const slot of slots) {
-        const status: ApprovalStepStatus = slot.stepOrder === 1 ? 'active' : 'waiting'
+        const status: ApprovalStepStatus =
+          effectiveRoutingMode === 'parallel' || slot.stepOrder === 1 ? 'active' : 'waiting'
         await db.query(
           `INSERT INTO app.approval_steps(
             request_id, cycle_number, step_order, signer_user_id, signer_role_label,
@@ -1001,7 +1134,25 @@ export class ApprovalsService {
           ],
         )
       }
+
+      return {
+        title: existing.title,
+        routingMode: effectiveRoutingMode,
+        signerIds:
+          effectiveRoutingMode === 'parallel'
+            ? slots.map((s) => s.signerUserId)
+            : [slots[0]!.signerUserId],
+      }
     })
+
+    const notifyIds = pushMeta.signerIds.filter((uid) => uid !== session.userId)
+    this.firePushNotification(
+      session,
+      notifyIds,
+      'طلب اعتماد بانتظار توقيعك',
+      `تمت إعادة إرسال الطلب للتوقيع: «${pushMeta.title}»`,
+      requestId,
+    )
 
     return this.getRequestDetail(session, actor, requestId)
   }
@@ -1029,11 +1180,11 @@ export class ApprovalsService {
       )
       const row = res.rows[0]
       if (!row) throw new NotFoundError('Approval request not found')
-      if (row.lockedAt) {
-        throw new ApprovalConflictError('APPROVAL_LOCKED', 'لا يمكن أرشفة وثيقة معتمدة ومقفولة نهائيًا.')
+      if (row.lockedAt && !actor.isAdmin) {
+        throw new ApprovalConflictError('APPROVAL_LOCKED', 'لا يمكن حذف وثيقة معتمدة ومقفولة نهائيًا.')
       }
-      if (!this.canManageRequest(actor, session.userId, row)) {
-        throw new ForbiddenError('ليست لديك صلاحية أرشفة هذا الطلب.')
+      if (!this.canArchiveRequest(actor, session.userId, row)) {
+        throw new ForbiddenError('ليست لديك صلاحية حذف هذا الطلب.')
       }
       await db.query(
         'UPDATE app.approval_requests SET archived_at = clock_timestamp() WHERE id = $1',
@@ -1100,6 +1251,7 @@ export class ApprovalsService {
         const reqRes = await db.query<RawRequestRow>(
           `SELECT r.id, r.module_key AS "moduleKey", r.project_id AS "projectId",
                   p.name AS "projectName", r.title, r.description, r.status,
+                  r.routing_mode AS "routingMode",
                   r.source_storage_key AS "sourceStorageKey",
                   r.source_media_type AS "sourceMediaType",
                   r.source_filename AS "sourceFilename",
@@ -1149,11 +1301,13 @@ export class ApprovalsService {
            ORDER BY s.step_order ASC`,
           [requestId, Number(reqRow.cycleNumber)],
         )
-        const activeStep = stepsRes.rows.find((s) => s.status === 'active')
-        if (!activeStep || activeStep.signerUserId !== session.userId) {
+        const activeStep = stepsRes.rows.find(
+          (s) => s.status === 'active' && s.signerUserId === session.userId,
+        )
+        if (!activeStep) {
           throw new ApprovalConflictError(
             'NOT_CURRENT_SIGNER',
-            'الدور الحالي للتوقيع مخصص لموقّع آخر.',
+            'الدور الحالي للتوقيع مخصص لموقّع آخر أو تم توقيعك بالفعل.',
           )
         }
 
@@ -1230,10 +1384,18 @@ export class ApprovalsService {
       }
 
       const nowIso = new Date().toISOString()
-      const nextStep = preState.steps.find(
-        (s) => Number(s.stepOrder) > Number(preState.activeStep.stepOrder) && s.status === 'waiting',
+      const routingMode: ApprovalRoutingMode =
+        preState.reqRow.routingMode === 'parallel' ? 'parallel' : 'sequential'
+      const nextStep =
+        routingMode === 'sequential'
+          ? preState.steps.find(
+              (s) => Number(s.stepOrder) > Number(preState.activeStep.stepOrder) && s.status === 'waiting',
+            )
+          : undefined
+      const remainingOtherSteps = preState.steps.filter(
+        (s) => s.id !== preState.activeStep.id && (s.status === 'active' || s.status === 'waiting'),
       )
-      const isFinalStep = !nextStep
+      const isFinalStep = routingMode === 'parallel' ? remainingOtherSteps.length === 0 : !nextStep
       const verificationCode = isFinalStep ? generateVerificationCode() : null
 
       // Collect all approved stamps (previously approved in this cycle + current step)
@@ -1343,6 +1505,45 @@ export class ApprovalsService {
               'تعذّر إتمام التوقيع؛ تغيّرت حالة الخطوة بالفعل.',
             )
           }
+        } else if (routingMode === 'parallel') {
+          const parallelRes = await db.query<{ id: string }>(
+            `WITH step_upd AS (
+               UPDATE app.approval_steps
+               SET status = 'approved',
+                   signature_storage_key = $3,
+                   signature_source = $4,
+                   action_note = $5,
+                   show_stamp_meta = $7,
+                   apply_official_stamp = $8,
+                   acted_at = clock_timestamp()
+               WHERE id = $1
+                 AND request_id = $2
+                 AND signer_user_id = internal.actor()
+                 AND status = 'active'
+               RETURNING id
+             )
+             UPDATE app.approval_requests r
+             SET stamped_storage_key = $6
+             FROM step_upd
+             WHERE r.id = $2 AND r.locked_at IS NULL
+             RETURNING r.id`,
+            [
+              preState.activeStep.id,
+              requestId,
+              signatureStorageKey,
+              signatureSource,
+              note,
+              stampedKey,
+              showStampMeta,
+              applyOfficialStamp,
+            ],
+          )
+          if (parallelRes.rowCount === 0) {
+            throw new ApprovalConflictError(
+              'NOT_CURRENT_SIGNER',
+              'تعذّر إتمام التوقيع؛ تغيّرت حالة الخطوة بالفعل.',
+            )
+          }
         } else {
           const midRes = await db.query<{ id: string }>(
             `WITH step_upd AS (
@@ -1378,7 +1579,7 @@ export class ApprovalsService {
               signatureStorageKey,
               signatureSource,
               note,
-              nextStep.id,
+              nextStep!.id,
               stampedKey,
               showStampMeta,
               applyOfficialStamp,
@@ -1395,6 +1596,25 @@ export class ApprovalsService {
 
       stampedStorageKeyToCleanup = null
       newLiveKeyToCleanup = null
+
+      // Fire-and-forget Web Push notification
+      if (isFinalStep) {
+        this.firePushNotification(
+          session,
+          [preState.reqRow.createdBy],
+          'اكتمل اعتماد الطلب',
+          `اكتملت جميع التواقيع على «${preState.reqRow.title}» وأصبح الملف المعتمد جاهزًا.`,
+          requestId,
+        )
+      } else if (routingMode === 'sequential' && nextStep && nextStep.signerUserId !== session.userId) {
+        this.firePushNotification(
+          session,
+          [nextStep.signerUserId],
+          'طلب اعتماد بانتظار توقيعك',
+          `وصل دورك لتوقيع «${preState.reqRow.title}»`,
+          requestId,
+        )
+      }
     } finally {
       if (stampedStorageKeyToCleanup) {
         await this.storage.delete(stampedStorageKeyToCleanup).catch(() => {})
@@ -1453,7 +1673,7 @@ export class ApprovalsService {
            WHERE s.request_id = $2
              AND s.cycle_number = a.cycle_number
              AND s.id <> a.id
-             AND s.status IN ('approved', 'waiting')
+             AND s.status IN ('approved', 'waiting', 'active')
            RETURNING s.id
          )
          UPDATE app.approval_requests r
@@ -1519,7 +1739,7 @@ export class ApprovalsService {
            WHERE s.request_id = $2
              AND s.cycle_number = a.cycle_number
              AND s.id <> a.id
-             AND s.status = 'waiting'
+             AND s.status IN ('waiting', 'active')
            RETURNING s.id
          )
          UPDATE app.approval_requests r
@@ -2005,4 +2225,193 @@ export class ApprovalsService {
       )
     })
   }
+
+  async listCommittees(
+    session: TrustedSession,
+    actor: ModuleAuthorizationActor,
+    moduleKeyRaw?: unknown,
+  ): Promise<ApprovalCommitteeRecord[]> {
+    this.assertInternal(actor)
+    const moduleKey = moduleKeyRaw ? parseModuleKey(moduleKeyRaw) : null
+    if (moduleKey && !actor.isAdmin) {
+      requireModuleAccess(actor, moduleKey, 'viewer')
+    }
+    return withActor(this.pool, session, async (db) => {
+      const res = await db.query<{
+        id: string
+        moduleKey: ModuleKey
+        name: string
+        routingMode: ApprovalRoutingMode
+        membersJson: ApprovalCommitteeMember[]
+        createdBy: string
+        createdByName: string
+        createdAt: Date | string
+        updatedAt: Date | string
+      }>(
+        `SELECT c.id, c.module_key AS "moduleKey", c.name,
+                c.routing_mode AS "routingMode",
+                c.members_json AS "membersJson",
+                c.created_by AS "createdBy",
+                u.display_name AS "createdByName",
+                c.created_at AS "createdAt",
+                c.updated_at AS "updatedAt"
+         FROM app.approval_committees c
+         JOIN app.users u ON u.id = c.created_by
+         WHERE c.archived_at IS NULL
+           ${moduleKey ? 'AND c.module_key = $1' : ''}
+         ORDER BY c.updated_at DESC, c.created_at DESC
+         LIMIT 100`,
+        moduleKey ? [moduleKey] : [],
+      )
+      return res.rows.map((r) => ({
+        id: r.id,
+        moduleKey: r.moduleKey,
+        name: r.name,
+        routingMode: r.routingMode === 'sequential' ? 'sequential' : 'parallel',
+        members: Array.isArray(r.membersJson) ? r.membersJson : [],
+        createdBy: r.createdBy,
+        createdByName: r.createdByName,
+        createdAt: toIso(r.createdAt),
+        updatedAt: toIso(r.updatedAt),
+      }))
+    })
+  }
+
+  async createCommittee(
+    session: TrustedSession,
+    actor: ModuleAuthorizationActor,
+    rawBody: unknown,
+  ): Promise<ApprovalCommitteeRecord> {
+    this.assertInternal(actor)
+    const body = inputObject(rawBody, ['moduleKey', 'name', 'routingMode', 'members'])
+    const moduleKey = parseModuleKey(body.moduleKey)
+    if (!actor.isAdmin) {
+      requireModuleAccess(actor, moduleKey, 'supervisor')
+    }
+    const name = text(body.name, 'name', 180)
+    const routingMode = parseRoutingMode(body.routingMode, 'parallel')
+    const members = parseCommitteeMembers(body.members)
+
+    return withActor(this.pool, session, async (db) => {
+      const inserted = await db.query<{
+        id: string
+        moduleKey: ModuleKey
+        name: string
+        routingMode: ApprovalRoutingMode
+        membersJson: ApprovalCommitteeMember[]
+        createdBy: string
+        createdAt: Date | string
+        updatedAt: Date | string
+      }>(
+        `INSERT INTO app.approval_committees(module_key, name, routing_mode, members_json)
+         VALUES ($1, $2, $3, $4::jsonb)
+         RETURNING id, module_key AS "moduleKey", name, routing_mode AS "routingMode",
+                   members_json AS "membersJson", created_by AS "createdBy",
+                   created_at AS "createdAt", updated_at AS "updatedAt"`,
+        [moduleKey, name, routingMode, JSON.stringify(members)],
+      )
+      const row = inserted.rows[0]!
+      const userRes = await db.query<{ displayName: string }>(
+        'SELECT display_name AS "displayName" FROM app.users WHERE id = $1',
+        [row.createdBy],
+      )
+      return {
+        id: row.id,
+        moduleKey: row.moduleKey,
+        name: row.name,
+        routingMode: row.routingMode,
+        members: Array.isArray(row.membersJson) ? row.membersJson : [],
+        createdBy: row.createdBy,
+        createdByName: userRes.rows[0]?.displayName ?? '',
+        createdAt: toIso(row.createdAt),
+        updatedAt: toIso(row.updatedAt),
+      }
+    })
+  }
+
+  async archiveCommittee(
+    session: TrustedSession,
+    actor: ModuleAuthorizationActor,
+    committeeIdRaw: unknown,
+  ): Promise<void> {
+    this.assertInternal(actor)
+    const committeeId = uuid(committeeIdRaw, 'committeeId')
+    await withActor(this.pool, session, async (db) => {
+      const existing = await db.query<{ id: string; moduleKey: ModuleKey; createdBy: string }>(
+        `SELECT id, module_key AS "moduleKey", created_by AS "createdBy"
+         FROM app.approval_committees
+         WHERE id = $1 AND archived_at IS NULL`,
+        [committeeId],
+      )
+      const row = existing.rows[0]
+      if (!row) throw new NotFoundError('Approval committee not found')
+      if (!this.canManageRequest(actor, session.userId, { ...row, lockedAt: null })) {
+        throw new ForbiddenError('ليست لديك صلاحية حذف هذه اللجنة.')
+      }
+      await db.query(
+        'UPDATE app.approval_committees SET archived_at = clock_timestamp() WHERE id = $1',
+        [committeeId],
+      )
+    })
+  }
+
+  async listFixedForms(
+    session: TrustedSession,
+    actor: ModuleAuthorizationActor,
+    moduleKeyRaw?: unknown,
+  ): Promise<ApprovalFixedFormRecord[]> {
+    this.assertInternal(actor)
+    const moduleKey = moduleKeyRaw ? parseModuleKey(moduleKeyRaw) : null
+    if (moduleKey && !actor.isAdmin) {
+      requireModuleAccess(actor, moduleKey, 'viewer')
+    }
+    return withActor(this.pool, session, async (db) => {
+      const res = await db.query<{
+        id: string
+        code: string
+        moduleKey: ModuleKey
+        title: string
+        category: string
+        description: string
+        defaultRoutingMode: ApprovalRoutingMode
+        schemaJson: Record<string, unknown>
+        signaturePresets: ApprovalTemplateSlot[]
+        isActive: boolean
+        sortOrder: number | string
+        createdAt: Date | string
+        updatedAt: Date | string
+      }>(
+        `SELECT id, code, module_key AS "moduleKey", title, category, description,
+                default_routing_mode AS "defaultRoutingMode",
+                schema_json AS "schemaJson",
+                signature_presets_json AS "signaturePresets",
+                is_active AS "isActive",
+                sort_order AS "sortOrder",
+                created_at AS "createdAt",
+                updated_at AS "updatedAt"
+         FROM app.approval_fixed_forms
+         WHERE archived_at IS NULL AND is_active = true
+           ${moduleKey ? 'AND module_key = $1' : ''}
+         ORDER BY sort_order ASC, created_at DESC
+         LIMIT 100`,
+        moduleKey ? [moduleKey] : [],
+      )
+      return res.rows.map((r) => ({
+        id: r.id,
+        code: r.code,
+        moduleKey: r.moduleKey,
+        title: r.title,
+        category: r.category,
+        description: r.description,
+        defaultRoutingMode: r.defaultRoutingMode === 'sequential' ? 'sequential' : 'parallel',
+        schemaJson: r.schemaJson && typeof r.schemaJson === 'object' ? r.schemaJson : {},
+        signaturePresets: Array.isArray(r.signaturePresets) ? r.signaturePresets : [],
+        isActive: r.isActive,
+        sortOrder: Number(r.sortOrder),
+        createdAt: toIso(r.createdAt),
+        updatedAt: toIso(r.updatedAt),
+      }))
+    })
+  }
 }
+

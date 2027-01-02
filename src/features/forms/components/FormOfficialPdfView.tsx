@@ -1,3 +1,4 @@
+import { signerRoleLabels, type FormSignatureRecord } from '../../../../shared/signatures'
 import type {
   V17BatchRecord,
   V17FormItem,
@@ -136,6 +137,8 @@ function PdfSubfieldsTable({
 
 export function FormOfficialPdfView({
   project,
+  submissionId,
+  signatures = [],
   form,
   v17,
   activeBatch,
@@ -151,6 +154,8 @@ export function FormOfficialPdfView({
   blankMode,
 }: {
   project: ProjectRecord
+  submissionId?: string | null
+  signatures?: readonly FormSignatureRecord[]
   form: V17FormTemplate
   v17: V17FormPayload
   activeBatch: V17BatchRecord
@@ -542,31 +547,63 @@ export function FormOfficialPdfView({
         )}
 
         {/* Official Signatures & Approval Cards */}
-        <footer className="pdf-signatures-grid">
-          <div className="pdf-signature-card">
-            <h3 className="pdf-signature-role">مشرف المشروع — الاسم والتوقيع</h3>
-            <p className="pdf-signature-name">
-              الاسم: <strong>{blankMode ? '______________________' : (supervisorDisplay || '—')}</strong>
-            </p>
-            <div className="pdf-signature-line" />
-            <div className="pdf-signature-foot">
-              <span>التوقيع</span>
-              <span>التاريخ: <span className="pdf-ltr-token" dir="ltr">{blankMode ? '____ / __ / 2026' : (batchDate ? formatSlashDate(batchDate) : '____ / __ / 2026')}</span></span>
+        {!blankMode && submissionId && signatures.length > 0 ? (
+          <footer className="pdf-signatures-grid">
+            {signatures.map((sig) => (
+              <div key={sig.id} className="pdf-signature-card">
+                <h3 className="pdf-signature-role">
+                  {signerRoleLabels[sig.signerRole]}
+                  {sig.signerTitle ? ` — ${sig.signerTitle}` : ''}
+                </h3>
+                <p className="pdf-signature-name">
+                  الاسم: <strong>{sig.signerName}</strong>
+                </p>
+                <div className="pdf-signature-img-wrap">
+                  <img
+                    className="pdf-signature-img"
+                    src={`/api/projects/${encodeURIComponent(project.id)}/forms/submissions/${encodeURIComponent(submissionId)}/signatures/${encodeURIComponent(sig.id)}/content`}
+                    alt={`توقيع ${sig.signerName}`}
+                  />
+                </div>
+                <div className="pdf-signature-foot">
+                  <span>توقيع إلكتروني معتمد ✓</span>
+                  <span>
+                    التاريخ:{' '}
+                    <span className="pdf-ltr-token" dir="ltr">
+                      {formatSlashDate(sig.createdAt.slice(0, 10))}
+                    </span>
+                  </span>
+                </div>
+              </div>
+            ))}
+          </footer>
+        ) : (
+          <footer className="pdf-signatures-grid">
+            <div className="pdf-signature-card">
+              <h3 className="pdf-signature-role">مشرف المشروع — الاسم والتوقيع</h3>
+              <p className="pdf-signature-name">
+                الاسم: <strong>{blankMode ? '______________________' : (supervisorDisplay || '—')}</strong>
+              </p>
+              <div className="pdf-signature-line" />
+              <div className="pdf-signature-foot">
+                <span>التوقيع</span>
+                <span>التاريخ: <span className="pdf-ltr-token" dir="ltr">{blankMode ? '____ / __ / 2026' : (batchDate ? formatSlashDate(batchDate) : '____ / __ / 2026')}</span></span>
+              </div>
             </div>
-          </div>
 
-          <div className="pdf-signature-card">
-            <h3 className="pdf-signature-role">مدير المشاريع — الاسم والتوقيع</h3>
-            <p className="pdf-signature-name">
-              الاسم: <strong>{blankMode ? '______________________' : (managerDisplay || '______________________')}</strong>
-            </p>
-            <div className="pdf-signature-line" />
-            <div className="pdf-signature-foot">
-              <span>التوقيع والختم</span>
-              <span>التاريخ: <span className="pdf-ltr-token" dir="ltr">____ / __ / 2026</span></span>
+            <div className="pdf-signature-card">
+              <h3 className="pdf-signature-role">مدير المشاريع — الاسم والتوقيع</h3>
+              <p className="pdf-signature-name">
+                الاسم: <strong>{blankMode ? '______________________' : (managerDisplay || '______________________')}</strong>
+              </p>
+              <div className="pdf-signature-line" />
+              <div className="pdf-signature-foot">
+                <span>التوقيع والختم</span>
+                <span>التاريخ: <span className="pdf-ltr-token" dir="ltr">____ / __ / 2026</span></span>
+              </div>
             </div>
-          </div>
-        </footer>
+          </footer>
+        )}
       </article>
 
       {/* Compact Photo Appendix Pages (Active Batch or Consolidated Final Report — 4, 8, or 12 per A4 sheet) */}

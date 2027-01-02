@@ -520,6 +520,21 @@ export function createApi(
         return send(200, await forms.updateProjectCustomization(actor, formCustMatch[1], formCustMatch[2], await body(req, 196608)))
       }
 
+      const formV17StructureMatch = reqPath.match(/^\/api\/projects\/([^/]+)\/forms\/templates\/([^/]+)\/v17-structure$/)
+      if (formV17StructureMatch?.[1] && formV17StructureMatch[2] && method === 'PUT') {
+        return send(200, await forms.saveProjectV17Structure(actor, formV17StructureMatch[1], formV17StructureMatch[2], await body(req, 196608)))
+      }
+
+      const formPropTargetsMatch = reqPath.match(/^\/api\/projects\/([^/]+)\/forms\/templates\/([^/]+)\/propagation-targets$/)
+      if (formPropTargetsMatch?.[1] && formPropTargetsMatch[2] && method === 'GET') {
+        return send(200, await forms.listStructurePropagationTargets(actor, formPropTargetsMatch[1], formPropTargetsMatch[2]))
+      }
+
+      const formPropApplyMatch = reqPath.match(/^\/api\/projects\/([^/]+)\/forms\/templates\/([^/]+)\/propagate-structure$/)
+      if (formPropApplyMatch?.[1] && formPropApplyMatch[2] && method === 'POST') {
+        return send(200, await forms.propagateV17Structure(actor, formPropApplyMatch[1], formPropApplyMatch[2], await body(req, 196608)))
+      }
+
       const formVersionMatch = reqPath.match(/^\/api\/forms\/templates\/([^/]+)\/versions$/)
       if (formVersionMatch?.[1] && method === 'POST') {
         return send(201, await forms.createTemplateVersion(actor, formVersionMatch[1], await body(req, 196608)))
@@ -539,6 +554,14 @@ export function createApi(
         if (method === 'PATCH') {
           return send(200, await forms.updateSubmission(actor, formSubMatch[1], formSubMatch[2], await body(req, 196608)))
         }
+      }
+
+      const formSubFromVisitMatch = reqPath.match(/^\/api\/projects\/([^/]+)\/forms\/submissions\/([^/]+)\/attachments\/from-visit$/)
+      if (formSubFromVisitMatch?.[1] && formSubFromVisitMatch[2] && method === 'POST') {
+        return send(
+          201,
+          await field.attachFromVisitPhotos(actor, formSubFromVisitMatch[1], formSubFromVisitMatch[2], await body(req)),
+        )
       }
 
       const formSubArchiveMatch = reqPath.match(/^\/api\/projects\/([^/]+)\/forms\/submissions\/([^/]+)\/archive$/)

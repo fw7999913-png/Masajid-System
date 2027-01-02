@@ -1372,4 +1372,152 @@ export class FieldService {
       return { attachments: results }
     })
   }
+
+  /**
+   * Copies selected daily-visit/observation photos from the same project into an engineering
+   * form submission (scoped to a specific item & batch, or as general form photos).
+   * Original visit photos remain untouched and independent.
+   */
+  async attachFromVisitPhotos(
+    session: TrustedSession,
+    projectId: string,
+    submissionId: string,
+    input: unknown,
+  ): Promise<{ attachments: AttachmentRecord[] }> {
+    const pid = uuid(projectId, 'projectId')
+    const sid = uuid(submissionId, 'submissionId')
+    const data = inputObject(input, ['attachmentIds', 'formFieldKey', 'formContextKey'])
+
+    if (!Array.isArray(data.attachmentIds) || data.attachmentIds.length === 0) {
+      throw new ValidationError('attachmentIds: اختر صورة واحدة على الأقل.')
+    }
+    const cleanIds = Array.from(
+      new Set(data.attachmentIds.slice(0, 30).map((id, i) => uuid(id, `attachmentIds[${i}]`))),
+    )
+    const formFieldKey =
+      typeof data.formFieldKey === 'string' && data.formFieldKey.trim()
+        ? data.formFieldKey.trim()
+        : null
+    const formContextKey =
+      typeof data.formContextKey === 'string' && data.formContextKey.trim()
+        ? data.formContextKey.trim()
+        : null
+
+    if (formFieldKey && !/^[a-z][a-z0-9_]{0,63}$/.test(formFieldKey)) {
+      throw new ValidationError('formFieldKey: invalid key')
+    }
+    if (formContextKey && !/^[a-zA-Z0-9_-]{1,64}$/.test(formContextKey)) {
+      throw new ValidationError('formContextKey: invalid key')
+    }
+    if ((formFieldKey && !formContextKey) || (!formFieldKey && formContextKey)) {
+      throw new ValidationError('Both formFieldKey and formContextKey are required for field attachments')
+    }
+    const scopeType: AttachmentScope = formFieldKey ? 'form_field' : 'form_submission'
+
+    // 1) Verify permissions and load source attachment metadata
+    const sources = await withActor(this.pool, session, async (db) => {
+      const subRes = await db.query<{ visitId: string | null; allowed: boolean }>(
+        'SELECT visit_id AS "visitId", internal.edits_form_submission(id) AS allowed FROM app.engineering_form_submissions WHERE project_id=$1 AND id=$2 AND archived_at IS NULL',
+        [pid, sid],
+      )
+      if (!subRes.rows[0]) throw new NotFoundError('Form submission not found')
+      requirePermission(subRes.rows[0].allowed === true)
+
+      const srcRes = await db.query<{
+        id: string
+        storageKey: string
+        mediaType: AllowedImageMediaType
+        byteSize: string | number
+        originalFilename: string | null
+        caption: string | null
+      }>(
+        `SELECT id, storage_key AS "storageKey", media_type AS "mediaType", byte_size AS "byteSize",
+                original_filename AS "originalFilename", caption
+         FROM app.attachments
+         WHERE project_id=$1 AND id = ANY($2::uuid[]) AND archived_at IS NULL
+           AND scope_type IN ('visit', 'observation')`,
+        [pid, cleanIds],
+      )
+      return {
+        resolvedVisitId: subRes.rows[0].visitId,
+        rows: srcRes.rows,
+      }
+    })
+
+    if (sources.rows.length === 0) {
+      throw new NotFoundError('لم يُعثر على الصور المحددة في الزيارات اليومية لهذا المشروع.')
+    }
+
+    // 2) Copy binary files to new opaque storage keys so each copy is independent
+    const staged: Array<{
+      storageKey: string
+      mediaType: AllowedImageMediaType
+      byteSize: number
+      originalFilename: string | null
+      caption: string | null
+    }> = []
+
+    try {
+      for (const src of sources.rows) {
+        const bytes = await this.storage.get(src.storageKey)
+        if (!bytes) continue
+        const verified = validateImageBuffer(bytes, src.mediaType)
+        const newKey = createOpaqueStorageKey(verified.extension)
+        await this.storage.put(newKey, bytes)
+        staged.push({
+          storageKey: newKey,
+          mediaType: verified.mediaType,
+          byteSize: verified.byteSize,
+          originalFilename: src.originalFilename,
+          caption: src.caption,
+        })
+      }
+
+      if (staged.length === 0) {
+        throw new NotFoundError('تعذّر قراءة ملفات الصور المحددة من التخزين.')
+      }
+
+      // 3) Insert new attachment records bound to the form submission
+      const insertedList = await withActor(this.pool, session, async (db) => {
+        const out: AttachmentRecord[] = []
+        for (const item of staged) {
+          const ins = await db.query<AttachmentRow>(
+            `INSERT INTO app.attachments(
+              project_id, visit_id, observation_id, form_submission_id, form_field_key, form_context_key,
+              scope_type, photo_role, storage_key, media_type, byte_size, original_filename, caption
+             )
+             VALUES($1, $2, NULL, $3, $4, $5, $6, 'general', $7, $8, $9, $10, $11)
+             RETURNING id, project_id AS "projectId", visit_id AS "visitId", observation_id AS "observationId",
+               form_submission_id AS "formSubmissionId", form_field_key AS "formFieldKey", form_context_key AS "formContextKey",
+               scope_type AS "scopeType", photo_role AS "photoRole", media_type AS "mediaType", byte_size AS "byteSize",
+               original_filename AS "originalFilename", caption, created_by AS "createdBy",
+               created_by_name AS "createdByName", created_at AS "createdAt",
+               internal.edits_form_submission(form_submission_id) AS "canEdit"`,
+            [
+              pid,
+              sources.resolvedVisitId,
+              sid,
+              formFieldKey,
+              formContextKey,
+              scopeType,
+              item.storageKey,
+              item.mediaType,
+              item.byteSize,
+              item.originalFilename,
+              item.caption,
+            ],
+          )
+          out.push(mapAttachment(ins.rows[0]!))
+        }
+        return out
+      })
+
+      return { attachments: insertedList }
+    } catch (err) {
+      for (const item of staged) {
+        await this.storage.delete(item.storageKey).catch(() => {})
+      }
+      throw err
+    }
+  }
 }

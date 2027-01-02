@@ -7,10 +7,7 @@ import {
 } from '../../shared/engineeringFormsCatalog.ts'
 import {
   applyV17Customization,
-  FIRST_EXTRA_ITEM_NUMBER,
-  LAST_EXTRA_ITEM_NUMBER,
-  MAX_CUSTOM_ITEM_TEXT,
-  MAX_EXTRA_ITEMS,
+  compactV17Customization,
 } from '../../shared/v17Customization.ts'
 import type { AllowedImageMediaType, AttachmentRecord, AttachmentScope } from '../../shared/field.ts'
 import type {
@@ -26,9 +23,10 @@ import type {
   ProjectCustomFieldDefinition,
   ProjectFormCustomization,
   ProjectFormsCatalogResponse,
+  StructurePropagationResult,
+  StructurePropagationTarget,
   V17BatchRecord,
   V17DayEntry,
-  V17ExtraItem,
   V17FormCustomization,
   V17FormPayload,
   V17ItemData,
@@ -242,44 +240,22 @@ function validateV17Customization(raw: unknown): V17FormCustomization | undefine
     throw new ValidationError('payload.v17.customization: expected object')
   }
   const src = raw as Record<string, unknown>
-  const out: V17FormCustomization = {}
   if (src.textOverrides !== undefined && src.textOverrides !== null) {
     if (typeof src.textOverrides !== 'object' || Array.isArray(src.textOverrides)) {
       throw new ValidationError('payload.v17.customization.textOverrides: expected object')
     }
-    const clean: Record<string, string> = {}
     for (const [key, value] of Object.entries(src.textOverrides as Record<string, unknown>)) {
       if (!/^\d{1,3}$/.test(key)) throw new ValidationError('payload.v17.customization.textOverrides: invalid item number')
       if (typeof value !== 'string') throw new ValidationError('payload.v17.customization.textOverrides: expected text')
-      const text = value.trim().slice(0, MAX_CUSTOM_ITEM_TEXT)
-      if (text) clean[key] = text
     }
-    if (Object.keys(clean).length > 0) out.textOverrides = clean
   }
-  if (src.extraItems !== undefined && src.extraItems !== null) {
-    if (!Array.isArray(src.extraItems)) {
-      throw new ValidationError('payload.v17.customization.extraItems: expected array')
-    }
-    const seen = new Set<number>()
-    const extras: V17ExtraItem[] = []
-    for (const rawItem of src.extraItems.slice(0, MAX_EXTRA_ITEMS)) {
-      if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) continue
-      const it = rawItem as Record<string, unknown>
-      const number = it.number
-      const sectionIndex = it.sectionIndex
-      const text = typeof it.text === 'string' ? it.text.trim().slice(0, MAX_CUSTOM_ITEM_TEXT) : ''
-      if (
-        typeof number !== 'number' || !Number.isInteger(number) ||
-        number < FIRST_EXTRA_ITEM_NUMBER || number > LAST_EXTRA_ITEM_NUMBER || seen.has(number) ||
-        typeof sectionIndex !== 'number' || !Number.isInteger(sectionIndex) || sectionIndex < 0 || sectionIndex > 99 ||
-        !text
-      ) continue
-      seen.add(number)
-      extras.push({ number, sectionIndex, text })
-    }
-    if (extras.length > 0) out.extraItems = extras
+  if (src.extraItems !== undefined && src.extraItems !== null && !Array.isArray(src.extraItems)) {
+    throw new ValidationError('payload.v17.customization.extraItems: expected array')
   }
-  return Object.keys(out).length > 0 ? out : undefined
+  if (src.extraSections !== undefined && src.extraSections !== null && !Array.isArray(src.extraSections)) {
+    throw new ValidationError('payload.v17.customization.extraSections: expected array')
+  }
+  return compactV17Customization(src as V17FormCustomization)
 }
 
 function validateV17Payload(raw: unknown): V17FormPayload | undefined {
@@ -386,6 +362,13 @@ function validateV17Payload(raw: unknown): V17FormPayload | undefined {
           if (typeof pv === 'string' && pk.length <= 80) cleanCaps[pk] = pv.trim().slice(0, 200)
         }
         if (Object.keys(cleanCaps).length > 0) batch.photoCaptions = cleanCaps
+      }
+      if (Array.isArray(b.reportPhotoKeys)) {
+        batch.reportPhotoKeys = b.reportPhotoKeys
+          .slice(0, 300)
+          .filter((k): k is string => typeof k === 'string')
+          .map((k) => k.trim().slice(0, 120))
+          .filter(Boolean)
       }
       cleanBatches.push(batch)
     }
@@ -783,13 +766,15 @@ export class FormsService {
         latestSubmissionAt: Date | string | null
         hiddenInProject: boolean
         hasCustomization: boolean
+        v17Customization: V17FormCustomization | null
       }>(
         `SELECT t.id, t.code, t.form_number AS "formNumber", t.title, t.category_code AS "categoryCode",
           t.category_label AS "categoryLabel", t.description, t.project_id AS "projectId",
           t.active_version AS "activeVersion", v.id AS "activeVersionId", v.schema_snapshot AS "schemaSnapshot",
           COALESCE(sub.cnt, 0) AS "submissionCount", sub.latest_at AS "latestSubmissionAt",
           COALESCE(c.hidden, false) AS "hiddenInProject",
-          (c.id IS NOT NULL) AS "hasCustomization"
+          (c.id IS NOT NULL) AS "hasCustomization",
+          c.v17_customization AS "v17Customization"
          FROM app.engineering_form_templates t
          JOIN app.engineering_form_template_versions v ON v.template_id = t.id AND v.version = t.active_version
          LEFT JOIN app.project_form_customizations c ON c.project_id = $1 AND c.template_id = t.id
@@ -805,7 +790,8 @@ export class FormsService {
       )
 
       const templates: FormTemplateSummary[] = templateRows.rows.map((r) => {
-        const v17 = getV17FormByCode(r.code)
+        const baseV17 = getV17FormByCode(r.code)
+        const v17 = baseV17 ? applyV17Customization(baseV17, r.v17Customization) : undefined
         const sections = r.schemaSnapshot?.sections ?? []
         const legacyFieldCount = sections.reduce((sum, sec) => sum + (sec.fields?.length ?? 0), 0)
         const v17SectionCount = v17
@@ -831,6 +817,7 @@ export class FormsService {
           latestSubmissionAt: r.latestSubmissionAt ? toIso(r.latestSubmissionAt) : null,
           hiddenInProject: r.hiddenInProject,
           hasCustomization: r.hasCustomization,
+          v17TitleOverride: r.v17Customization?.titleOverride ?? null,
           ...(v17
             ? {
                 weight: v17.weight,
@@ -977,12 +964,14 @@ export class FormsService {
         hiddenFieldKeys: string[]
         fieldLabelOverrides: Record<string, string>
         customFields: ProjectCustomFieldDefinition[]
+        v17Customization: V17FormCustomization | null
         updatedByName: string
         updatedAt: Date | string
       }>(
         `SELECT hidden, hidden_section_keys AS "hiddenSectionKeys", section_order AS "sectionOrder",
           hidden_field_keys AS "hiddenFieldKeys", field_label_overrides AS "fieldLabelOverrides",
-          custom_fields AS "customFields", updated_by_name AS "updatedByName", updated_at AS "updatedAt"
+          custom_fields AS "customFields", v17_customization AS "v17Customization",
+          updated_by_name AS "updatedByName", updated_at AS "updatedAt"
          FROM app.project_form_customizations
          WHERE project_id=$1 AND template_id=$2`,
         [pid, tid],
@@ -998,6 +987,7 @@ export class FormsService {
             hiddenFieldKeys: custRow.hiddenFieldKeys,
             fieldLabelOverrides: custRow.fieldLabelOverrides,
             customFields: custRow.customFields,
+            v17Customization: custRow.v17Customization ?? null,
             updatedByName: custRow.updatedByName,
             updatedAt: toIso(custRow.updatedAt),
           }
@@ -1593,6 +1583,269 @@ export class FormsService {
         throw err
       }
       return (await selectSingleSubmission(db, pid, sid))!
+    })
+  }
+
+  async saveProjectV17Structure(
+    session: TrustedSession,
+    projectId: string,
+    templateId: string,
+    input: unknown,
+  ): Promise<{ v17Customization: V17FormCustomization | null }> {
+    const pid = uuid(projectId, 'projectId')
+    const tid = uuid(templateId, 'templateId')
+    const data = inputObject(input, ['customization'])
+    const clean =
+      data.customization === null || data.customization === undefined
+        ? null
+        : (validateV17Customization(data.customization) ?? null)
+
+    return withActor(this.pool, session, async (db) => {
+      const check = await db.query<{ exists: boolean; allowed: boolean }>(
+        `SELECT EXISTS(SELECT 1 FROM app.projects WHERE id=$1) AS exists,
+                (internal.active_user()
+                 AND internal.account_type() = 'internal'
+                 AND internal.has_module_access('projects', 'supervisor')
+                 AND (internal.is_projects_dept_manager() OR internal.manages($1) OR internal.member_of($1))) AS allowed`,
+        [pid],
+      )
+      if (!check.rows[0]?.exists) throw new NotFoundError('Project not found')
+      requirePermission(check.rows[0]?.allowed === true)
+
+      const tmpl = await db.query<{ id: string }>(
+        'SELECT id FROM app.engineering_form_templates WHERE id=$1 AND archived_at IS NULL AND (project_id IS NULL OR project_id=$2)',
+        [tid, pid],
+      )
+      if (!tmpl.rows[0]) throw new NotFoundError('Form template not found')
+
+      await db.query(
+        `INSERT INTO app.project_form_customizations(project_id, template_id, v17_customization, updated_by)
+         VALUES($1, $2, $3::jsonb, internal.actor())
+         ON CONFLICT (project_id, template_id) DO UPDATE SET
+           v17_customization = EXCLUDED.v17_customization,
+           updated_by = internal.actor()`,
+        [pid, tid, clean ? JSON.stringify(clean) : null],
+      )
+
+      return { v17Customization: clean }
+    })
+  }
+
+  async listStructurePropagationTargets(
+    session: TrustedSession,
+    sourceProjectId: string,
+    templateId: string,
+  ): Promise<StructurePropagationTarget[]> {
+    const sourcePid = uuid(sourceProjectId, 'projectId')
+    const tid = uuid(templateId, 'templateId')
+
+    return withActor(this.pool, session, async (db) => {
+      await assertCanReadProject(db, sourcePid)
+      const tmpl = await db.query<{ id: string }>(
+        'SELECT id FROM app.engineering_form_templates WHERE id=$1 AND archived_at IS NULL',
+        [tid],
+      )
+      if (!tmpl.rows[0]) throw new NotFoundError('Form template not found')
+
+      const rows = await db.query<{
+        projectId: string
+        projectName: string
+        mosqueName: string
+        area: string
+        hasLocked: boolean
+        hasDraft: boolean
+        hasExistingCustomization: boolean
+      }>(
+        `SELECT p.id AS "projectId",
+                p.name AS "projectName",
+                COALESCE(
+                  (SELECT mf.name FROM app.project_mosque_links pml
+                   JOIN app.mosque_files mf ON mf.id = pml.mosque_file_id
+                   JOIN app.workspaces w ON w.id = mf.workspace_id
+                   WHERE pml.project_id = p.id
+                   ORDER BY (w.owner_id = internal.actor()) DESC, mf.created_at ASC
+                   LIMIT 1),
+                  p.name
+                ) AS "mosqueName",
+                COALESCE(
+                  (SELECT mf.area FROM app.project_mosque_links pml
+                   JOIN app.mosque_files mf ON mf.id = pml.mosque_file_id
+                   JOIN app.workspaces w ON w.id = mf.workspace_id
+                   WHERE pml.project_id = p.id
+                   ORDER BY (w.owner_id = internal.actor()) DESC, mf.created_at ASC
+                   LIMIT 1),
+                  ''
+                ) AS "area",
+                EXISTS(
+                  SELECT 1 FROM app.engineering_form_submissions s
+                  WHERE s.project_id = p.id AND s.template_id = $2
+                    AND s.archived_at IS NULL
+                    AND (s.is_locked = true OR s.status = 'completed')
+                ) AS "hasLocked",
+                EXISTS(
+                  SELECT 1 FROM app.engineering_form_submissions s
+                  WHERE s.project_id = p.id AND s.template_id = $2
+                    AND s.archived_at IS NULL
+                    AND s.is_locked = false AND s.status = 'draft'
+                ) AS "hasDraft",
+                EXISTS(
+                  SELECT 1 FROM app.project_form_customizations c
+                  WHERE c.project_id = p.id AND c.template_id = $2
+                    AND c.v17_customization IS NOT NULL
+                ) AS "hasExistingCustomization"
+         FROM app.projects p
+         WHERE p.archived_at IS NULL
+           AND p.id <> $1
+           AND internal.active_user()
+           AND internal.account_type() = 'internal'
+           AND internal.has_module_access('projects', 'supervisor')
+           AND (internal.is_projects_dept_manager() OR internal.manages(p.id) OR internal.member_of(p.id))
+         ORDER BY p.updated_at DESC, p.name ASC`,
+        [sourcePid, tid],
+      )
+
+      return rows.rows.map((r) => {
+        const status: StructurePropagationTarget['status'] = r.hasLocked
+          ? 'locked'
+          : r.hasDraft
+            ? 'draft'
+            : 'not_started'
+        return {
+          projectId: r.projectId,
+          projectName: r.projectName,
+          mosqueName: r.mosqueName || r.projectName,
+          area: r.area || '',
+          status,
+          canApply: !r.hasLocked,
+          ...(r.hasLocked ? { reason: 'معتمدة ومقفولة — محمية تلقائيًا من التعميم' } : {}),
+          hasExistingCustomization: r.hasExistingCustomization,
+        }
+      })
+    })
+  }
+
+  async propagateV17Structure(
+    session: TrustedSession,
+    sourceProjectId: string,
+    templateId: string,
+    input: unknown,
+  ): Promise<StructurePropagationResult> {
+    const sourcePid = uuid(sourceProjectId, 'projectId')
+    const tid = uuid(templateId, 'templateId')
+    const data = inputObject(input, ['targetProjectIds', 'customization'])
+
+    if (!Array.isArray(data.targetProjectIds) || data.targetProjectIds.length === 0) {
+      throw new ValidationError('targetProjectIds: اختر مسجدًا واحدًا على الأقل للتعميم.')
+    }
+    const cleanTargetIds = Array.from(
+      new Set(
+        data.targetProjectIds
+          .slice(0, 100)
+          .map((id, idx) => uuid(id, `targetProjectIds[${idx}]`))
+          .filter((id) => id !== sourcePid),
+      ),
+    )
+    if (cleanTargetIds.length === 0) {
+      throw new ValidationError('targetProjectIds: اختر مسجدًا آخر للتعميم.')
+    }
+
+    const cleanCust =
+      data.customization === null || data.customization === undefined
+        ? null
+        : (validateV17Customization(data.customization) ?? null)
+
+    return withActor(this.pool, session, async (db) => {
+      await assertCanReadProject(db, sourcePid)
+      const tmpl = await db.query<{ id: string }>(
+        'SELECT id FROM app.engineering_form_templates WHERE id=$1 AND archived_at IS NULL',
+        [tid],
+      )
+      if (!tmpl.rows[0]) throw new NotFoundError('Form template not found')
+
+      const appliedProjectIds: string[] = []
+      const skippedLocked: StructurePropagationResult['skippedLocked'] = []
+
+      for (const targetPid of cleanTargetIds) {
+        const proj = await db.query<{ id: string; name: string; allowed: boolean }>(
+          `SELECT id, name,
+                  (internal.active_user()
+                   AND internal.account_type() = 'internal'
+                   AND internal.has_module_access('projects', 'supervisor')
+                   AND (internal.is_projects_dept_manager() OR internal.manages(id) OR internal.member_of(id))) AS allowed
+           FROM app.projects
+           WHERE id=$1 AND archived_at IS NULL`,
+          [targetPid],
+        )
+        const pRow = proj.rows[0]
+        if (!pRow || !pRow.allowed) continue
+
+        // Strict automatic guard: never propagate onto locked/approved forms
+        const lockedCheck = await db.query<{ isLocked: boolean }>(
+          `SELECT EXISTS(
+             SELECT 1 FROM app.engineering_form_submissions
+             WHERE project_id=$1 AND template_id=$2 AND archived_at IS NULL
+               AND (is_locked = true OR status = 'completed')
+           ) AS "isLocked"`,
+          [targetPid, tid],
+        )
+        if (lockedCheck.rows[0]?.isLocked) {
+          skippedLocked.push({
+            projectId: targetPid,
+            projectName: pRow.name,
+            reason: 'الاستمارة معتمدة ومقفولة — محمية تلقائيًا من التعميم',
+          })
+          continue
+        }
+
+        await db.query(
+          `INSERT INTO app.project_form_customizations(project_id, template_id, v17_customization, updated_by)
+           VALUES($1, $2, $3::jsonb, internal.actor())
+           ON CONFLICT (project_id, template_id) DO UPDATE SET
+             v17_customization = EXCLUDED.v17_customization,
+             updated_by = internal.actor()`,
+          [targetPid, tid, cleanCust ? JSON.stringify(cleanCust) : null],
+        )
+
+        // Mirror structure onto any existing unlocked draft submission(s) in that project
+        // while keeping all batch checks, notes, and photos untouched.
+        const draftSubs = await db.query<{ id: string; payload: FormSubmissionPayload }>(
+          `SELECT id, payload
+           FROM app.engineering_form_submissions
+           WHERE project_id=$1 AND template_id=$2 AND archived_at IS NULL
+             AND is_locked = false AND status = 'draft'
+             AND internal.edits_form_submission(id)`,
+          [targetPid, tid],
+        )
+        for (const sub of draftSubs.rows) {
+          const prevPayload = sub.payload ?? { contexts: {} }
+          const prevV17: V17FormPayload = prevPayload.v17
+            ? { ...prevPayload.v17 }
+            : { schemaVersion: 17 }
+          if (cleanCust) {
+            prevV17.customization = cleanCust
+          } else {
+            delete prevV17.customization
+          }
+          const nextPayload: FormSubmissionPayload = {
+            contexts: prevPayload.contexts ?? {},
+            v17: prevV17,
+          }
+          await db.query(
+            `UPDATE app.engineering_form_submissions
+             SET payload = $3::jsonb
+             WHERE project_id=$1 AND id=$2 AND archived_at IS NULL AND is_locked = false`,
+            [targetPid, sub.id, JSON.stringify(nextPayload)],
+          )
+        }
+
+        appliedProjectIds.push(targetPid)
+      }
+
+      return {
+        appliedProjectIds,
+        appliedCount: appliedProjectIds.length,
+        skippedLocked,
+      }
     })
   }
 

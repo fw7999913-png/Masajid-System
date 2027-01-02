@@ -39,6 +39,7 @@ import { AppShell } from './AppShell'
 import { Sidebar } from './Sidebar'
 
 const InventoryModule = lazy(() => import('../features/inv/InventoryModule'))
+const PublicEsignPage = lazy(() => import('../features/inv/components/PublicEsignPage'))
 const SIDEBAR_STORAGE_KEY = 'masajid:sidebar-collapsed'
 
 function ConnectedDetail({ onProjectsChanged }: { user: Person; onProjectsChanged: () => void }) {
@@ -658,11 +659,14 @@ function ConnectedWorkspace({
 }
 
 export function ConnectedApp() {
+  const { pathname } = useLocation()
+  const isPublicInvEsign = pathname.startsWith('/inv/sign/')
   const [user, setUser] = useState<Person | null>()
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
+    if (isPublicInvEsign) return
     const controller = new AbortController()
     const end = () => { setError(''); setUser(null) }
     window.addEventListener('masajid-session-ended', end)
@@ -671,11 +675,21 @@ export function ConnectedApp() {
       (err) => { if (!controller.signal.aborted && !(err instanceof ApiError && err.status === 401)) setError(errorMessage(err)) },
     )
     return () => { window.removeEventListener('masajid-session-ended', end); controller.abort() }
-  }, [attempt])
+  }, [attempt, isPublicInvEsign])
 
   async function logout() {
     try { await api('logout', 'POST', {}); setError(''); setUser(null) }
     catch (err) { if (!(err instanceof ApiError && err.status === 401)) setError(errorMessage(err)) }
+  }
+
+  if (isPublicInvEsign) {
+    return (
+      <Suspense fallback={<div style={{ padding: '2rem', textAlign: 'center' }} role="status">جارٍ تحميل صفحة التوقيع الإلكتروني…</div>}>
+        <Routes>
+          <Route path="/inv/sign/:token" element={<PublicEsignPage />} />
+        </Routes>
+      </Suspense>
+    )
   }
 
   if (user) {

@@ -6,6 +6,8 @@ import type {
   InvConfirmReceiptResponse,
   InvCreateItemPayload,
   InvCreateOperationPayload,
+  InvDirectEsignPayload,
+  InvDirectEsignResponse,
   InvHealthResponse,
   InvItemDto,
   InvItemsListResponse,
@@ -16,6 +18,12 @@ import type {
   InvUpdateOperationPayload,
   InvUserProfile,
 } from '../domain/contracts'
+import type {
+  InvEsignActiveTokenDto,
+  InvOperationEsignStateDto,
+  InvPublicEsignSessionResponse,
+  InvPublicEsignSubmitResponse,
+} from '../domain/esignSchema'
 import type { InvSurveyDto, InvSurveySummaryResponse } from '../domain/surveySchema'
 import type { InvAttachmentType } from '../domain/types'
 
@@ -267,4 +275,85 @@ export function fetchInventorySurveysSummary(
 ): Promise<InvSurveySummaryResponse> {
   const query = year !== undefined ? `?year=${encodeURIComponent(String(year))}` : ''
   return invRequest<InvSurveySummaryResponse>(`surveys/summary${query}`, { signal })
+}
+
+export function submitDirectInventoryEsign(
+  operationId: string,
+  payload: InvDirectEsignPayload,
+): Promise<InvDirectEsignResponse> {
+  return invRequest<InvDirectEsignResponse>(
+    `operations/${encodeURIComponent(operationId)}/esign-direct`,
+    { method: 'POST', body: payload },
+  )
+}
+
+export function generateInventoryEsignToken(
+  operationId: string,
+  ttlHours = 48,
+): Promise<InvEsignActiveTokenDto> {
+  return invRequest<InvEsignActiveTokenDto>(
+    `operations/${encodeURIComponent(operationId)}/esign-token`,
+    { method: 'POST', body: { ttlHours } },
+  )
+}
+
+export function revokeInventoryEsignToken(
+  operationId: string,
+): Promise<{ operationId: string; revokedCount: number }> {
+  return invRequest<{ operationId: string; revokedCount: number }>(
+    `operations/${encodeURIComponent(operationId)}/esign-token/revoke`,
+    { method: 'POST', body: {} },
+  )
+}
+
+export function fetchInventoryOperationEsign(
+  operationId: string,
+  signal?: AbortSignal,
+): Promise<InvOperationEsignStateDto> {
+  return invRequest<InvOperationEsignStateDto>(
+    `operations/${encodeURIComponent(operationId)}/esign`,
+    { signal },
+  )
+}
+
+async function publicEsignRequest<T>(
+  subPath: string,
+  options: { method?: string; body?: unknown; signal?: AbortSignal } = {},
+): Promise<T> {
+  const { method = 'GET', body, signal } = options
+  const normalized = subPath.replace(/^\/+/, '')
+  const response = await fetch(`/api/inventory/public/esign/${normalized}`, {
+    method,
+    signal,
+    cache: 'no-store',
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+
+  if (!response.ok) {
+    const parsed = (await response.json().catch(() => null)) as { message?: string } | null
+    throw new InventoryApiError(
+      response.status,
+      parsed?.message ?? 'تعذّر إتمام الطلب. تحقق من الاتصال وحاول مجدداً.',
+    )
+  }
+
+  return (await response.json()) as T
+}
+
+export function fetchPublicInventoryEsignSession(
+  token: string,
+  signal?: AbortSignal,
+): Promise<InvPublicEsignSessionResponse> {
+  return publicEsignRequest<InvPublicEsignSessionResponse>(encodeURIComponent(token), { signal })
+}
+
+export function submitPublicInventoryEsign(
+  token: string,
+  payload: InvDirectEsignPayload,
+): Promise<InvPublicEsignSubmitResponse> {
+  return publicEsignRequest<InvPublicEsignSubmitResponse>(
+    `${encodeURIComponent(token)}/submit`,
+    { method: 'POST', body: payload },
+  )
 }

@@ -199,6 +199,7 @@ export interface InvOperationDto {
   items: InvOperationItemDto[]
   attachments: InvAttachmentDto[]
   decisionTrail: InvOperationAuditEntryDto[]
+  esign?: import('./esignSchema').InvEsignSignatureSummaryDto | null
 }
 
 export interface InvOperationsListResponse {
@@ -287,6 +288,10 @@ export const INV_AUDIT_ACTION_LABELS: Record<string, string> = {
   operation_restored: 'استرداد إلى الاعتماد',
   operation_receipt_confirmed: 'تأكيد الاستلام وإتمام الصرف',
   receipt_confirmed_manual: 'تأكيد الاستلام الورقي + الاستبيان',
+  receipt_confirmed_esign_direct: 'تأكيد الاستلام بتوقيع إلكتروني مباشر + استبيان',
+  receipt_confirmed_esign_qr: 'تأكيد الاستلام بتوقيع إلكتروني عبر QR + استبيان',
+  esign_token_created: 'توليد رابط وباركود QR للتوقيع الإلكتروني',
+  esign_token_revoked: 'إبطال رابط التوقيع الإلكتروني',
   attachment_uploaded: 'رفع مرفق',
   attachment_archived: 'أرشفة مرفق',
 }
@@ -307,6 +312,21 @@ export interface InvConfirmReceiptPayload {
 export interface InvConfirmReceiptResponse {
   operation: InvOperationDto
   survey: import('./surveySchema').InvSurveyDto
+  refreshBootstrap: true
+}
+
+export interface InvDirectEsignPayload {
+  signerName: string
+  signerPhone?: string | null
+  signerRole?: string | null
+  signatureData: string
+  survey: InvConfirmReceiptPayload['survey']
+}
+
+export interface InvDirectEsignResponse {
+  operation: InvOperationDto
+  survey: import('./surveySchema').InvSurveyDto
+  signature: import('./esignSchema').InvEsignSignatureSummaryDto
   refreshBootstrap: true
 }
 

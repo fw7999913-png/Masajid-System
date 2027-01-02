@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from 'pg'
 import { withActor, type TrustedSession } from '../../data/session.ts'
+import type { InvEsignSignatureSummaryDto } from '../../../src/features/inv/domain/esignSchema.ts'
 import { mapAttachmentRow, type InvAttachmentDto } from './attachments.ts'
 import { resolveInventoryUser } from './permissions.ts'
 import { InvHttpError, type InvYearRow } from './service.ts'
@@ -74,6 +75,7 @@ export interface InvOperationDto {
   items: InvOperationItemDto[]
   attachments: InvAttachmentDto[]
   decisionTrail: InvOperationAuditEntryDto[]
+  esign: InvEsignSignatureSummaryDto | null
 }
 
 export interface InvOperationsListResponse {
@@ -299,11 +301,23 @@ function mapAuditRow(row: RawAuditLogRow): InvOperationAuditEntryDto {
   }
 }
 
+interface RawCompletedEsignRow {
+  id: string
+  operation_id: string
+  signer_name: string | null
+  signer_phone: string | null
+  signer_role: string | null
+  signed_at: Date | string | null
+  used_at: Date | string | null
+  signature_data: string | null
+}
+
 function mapOperationRow(
   row: RawOperationRow,
   items: InvOperationItemDto[],
   attachments: InvAttachmentDto[],
   decisionTrail: InvOperationAuditEntryDto[],
+  esign: InvEsignSignatureSummaryDto | null,
 ): InvOperationDto {
   return {
     id: row.id,
@@ -339,6 +353,7 @@ function mapOperationRow(
     items,
     attachments,
     decisionTrail,
+    esign,
   }
 }
 
@@ -365,7 +380,7 @@ export async function hydrateOperations(
   if (opRows.length === 0) return []
   const opIds = opRows.map((o) => o.id)
 
-  const [itemsRes, attachmentsRes, auditRes] = await Promise.all([
+  const [itemsRes, attachmentsRes, auditRes, esignRes] = await Promise.all([
     client.query<RawOperationItemRow>(
       `
       SELECT
@@ -428,6 +443,26 @@ export async function hydrateOperations(
       `,
       [opIds],
     ),
+    client.query<RawCompletedEsignRow>(
+      `
+      SELECT DISTINCT ON (operation_id)
+        id,
+        operation_id,
+        signer_name,
+        signer_phone,
+        signer_role,
+        signed_at,
+        used_at,
+        signature_data
+      FROM app.inv_esign_tokens
+      WHERE operation_id = ANY($1::uuid[])
+        AND deleted_at IS NULL
+        AND used_at IS NOT NULL
+        AND signature_data IS NOT NULL
+      ORDER BY operation_id, signed_at DESC NULLS LAST, created_at DESC
+      `,
+      [opIds],
+    ),
   ])
 
   const itemsByOp = new Map<string, InvOperationItemDto[]>()
@@ -451,12 +486,25 @@ export async function hydrateOperations(
     trailByOp.set(row.entity_id, list)
   }
 
+  const esignByOp = new Map<string, InvEsignSignatureSummaryDto>()
+  for (const row of esignRes.rows) {
+    esignByOp.set(row.operation_id, {
+      id: row.id,
+      signerName: row.signer_name,
+      signerPhone: row.signer_phone,
+      signerRole: row.signer_role,
+      signedAt: toNullableIsoString(row.signed_at ?? row.used_at),
+      signatureData: row.signature_data,
+    })
+  }
+
   return opRows.map((op) =>
     mapOperationRow(
       op,
       itemsByOp.get(op.id) ?? [],
       attachmentsByOp.get(op.id) ?? [],
       trailByOp.get(op.id) ?? [],
+      esignByOp.get(op.id) ?? null,
     ),
   )
 }

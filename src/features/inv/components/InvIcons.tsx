@@ -28,6 +28,10 @@ export type InvIconName =
   | 'externalLink'
   | 'rotateCcw'
   | 'xCircle'
+  | 'penTool'
+  | 'qrCode'
+  | 'copy'
+  | 'undo'
 
 export function InvIcon({
   name,
@@ -294,6 +298,41 @@ export function InvIcon({
           <circle cx="12" cy="12" r="9" />
           <path d="M15 9l-6 6" />
           <path d="M9 9l6 6" />
+        </svg>
+      )
+    case 'penTool':
+      return (
+        <svg {...common}>
+          <path d="M12 19l7-7 3 3-7 7-3-3z" />
+          <path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z" />
+          <path d="M2 2l7.586 7.586" />
+          <circle cx="11" cy="11" r="2" />
+        </svg>
+      )
+    case 'qrCode':
+      return (
+        <svg {...common}>
+          <rect x="3" y="3" width="6" height="6" rx="1" />
+          <rect x="15" y="3" width="6" height="6" rx="1" />
+          <rect x="3" y="15" width="6" height="6" rx="1" />
+          <path d="M15 15h2v2h-2z" />
+          <path d="M19 15h2v2h-2z" />
+          <path d="M15 19h2v2h-2z" />
+          <path d="M19 19h2v2h-2z" />
+        </svg>
+      )
+    case 'copy':
+      return (
+        <svg {...common}>
+          <rect x="9" y="9" width="13" height="13" rx="2" />
+          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+        </svg>
+      )
+    case 'undo':
+      return (
+        <svg {...common}>
+          <path d="M9 14L4 9l5-5" />
+          <path d="M20 20v-7a4 4 0 0 0-4-4H4" />
         </svg>
       )
   }

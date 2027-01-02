@@ -14,7 +14,7 @@ import { ArchiveService } from '../services/archive/archiveService.ts'
 import { TrashConflictError, TrashService } from '../services/trash.ts'
 import { WorkspaceService, type BinaryContentResult } from '../services/workspace.ts'
 import { parseReportFormat, ReportsService, type GeneratedReport } from '../services/reports/reportsService.ts'
-import { handleInventoryRequest } from '../services/inv/router.ts'
+import { handleInventoryRequest, handlePublicInventoryEsignRequest } from '../services/inv/router.ts'
 import { ForbiddenError } from '../domain/authorization.ts'
 import { NotFoundError } from '../domain/errors.ts'
 import { ValidationError } from '../contracts/validation.ts'
@@ -259,6 +259,7 @@ export function createApi(
         res.setHeader('Set-Cookie', cookie(token, sessions.ttlSeconds))
         return send(204)
       }
+      if (reqPath.startsWith('/api/inventory/public/esign/') && await handlePublicInventoryEsignRequest(pool, { reqPath, method, req, res, send, clientIp: extractClientIp(req, trustProxy) })) return
       const token = req.headers.cookie?.split(';').map(c => c.trim()).find(c => c.startsWith(cookieName + '='))?.slice(cookieName.length + 1)
       const resolvedSession = await sessions.resolveSession(token)
       if (!resolvedSession) throw new HttpError(401, 'سجّل الدخول للمتابعة.')

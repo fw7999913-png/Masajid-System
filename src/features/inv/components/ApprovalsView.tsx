@@ -27,6 +27,8 @@ import {
   type InvSurveyDto,
 } from '../domain/surveySchema'
 import { ConfirmReceiptModal } from './ConfirmReceiptModal'
+import { DirectEsignModal } from './DirectEsignModal'
+import { EsignQrModal } from './EsignQrModal'
 import { InvIcon } from './InvIcons'
 import { OperationEditModal } from './OperationEditModal'
 
@@ -39,9 +41,9 @@ interface ToastMessage {
 }
 
 const RECEIPT_METHOD_LABELS: Record<string, string> = {
-  manual_attachment: 'استلام ورقي (محضر موقّع + استبيان)',
-  electronic_direct: 'توقيع إلكتروني مباشر + استبيان',
-  electronic_qr: 'توقيع إلكتروني عبر QR + استبيان',
+  manual_attachment: 'استلام ورقي + استبيان',
+  electronic_direct: 'توقيع إلكتروني مباشر',
+  electronic_qr: 'توقيع إلكتروني عبر QR',
 }
 
 const ATTACHMENT_TYPE_LABELS: Record<string, string> = {
@@ -100,6 +102,20 @@ function describeAuditEntryExtra(entry: InvOperationAuditEntryDto): string | nul
   if (entry.action === 'receipt_confirmed_manual') {
     return 'تم رفع المحضر الموقّع وحفظ الاستبيان الإلكتروني'
   }
+  if (entry.action === 'receipt_confirmed_esign_direct') {
+    const signer = typeof details.signerName === 'string' ? `الموقّع: ${details.signerName}` : null
+    return signer ? `${signer} — تم حفظ التوقيع المباشر والاستبيان` : 'تم حفظ التوقيع المباشر والاستبيان'
+  }
+  if (entry.action === 'receipt_confirmed_esign_qr') {
+    const signer = typeof details.signerName === 'string' ? `الموقّع: ${details.signerName}` : null
+    return signer ? `${signer} — تم التوقيع عبر رابط QR وإغلاقه تلقائياً` : 'تم التوقيع عبر رابط QR وإغلاقه تلقائياً'
+  }
+  if (entry.action === 'esign_token_created') {
+    return 'تم إنشاء رابط مؤقت وباركود QR لتوقيع الإمام'
+  }
+  if (entry.action === 'esign_token_revoked') {
+    return 'تم إبطال الرابط المفتوح'
+  }
   return null
 }
 
@@ -152,6 +168,8 @@ export function ApprovalsView({
   const [restoreFormError, setRestoreFormError] = useState<string>('')
   const [editTarget, setEditTarget] = useState<InvOperationDto | null>(null)
   const [confirmReceiptTarget, setConfirmReceiptTarget] = useState<InvOperationDto | null>(null)
+  const [directEsignTarget, setDirectEsignTarget] = useState<InvOperationDto | null>(null)
+  const [qrEsignTarget, setQrEsignTarget] = useState<InvOperationDto | null>(null)
 
   // Year items for Edit modal (loaded lazily when edit modal opens or year changes)
   const [yearItems, setYearItems] = useState<InvItemDto[]>([])
@@ -281,6 +299,20 @@ export function ApprovalsView({
       setToast({
         kind: 'ok',
         text: `تم تأكيد استلام العملية ${updatedOp.operationCode} وحفظ الاستبيان الإلكتروني وتحديث الأرصدة والعدّادات بنجاح.`,
+      })
+    },
+    [applyUpdatedOperation],
+  )
+
+  const handleDirectEsignConfirmed = useCallback(
+    (updatedOp: InvOperationDto, savedSurvey: InvSurveyDto) => {
+      setDirectEsignTarget(null)
+      setSurveyCache((prev) => ({ ...prev, [updatedOp.id]: savedSurvey }))
+      setExpandedSurveyIds((prev) => ({ ...prev, [updatedOp.id]: false }))
+      applyUpdatedOperation(updatedOp)
+      setToast({
+        kind: 'ok',
+        text: `تم اعتماد التوقيع الإلكتروني المباشر للعملية ${updatedOp.operationCode} وحفظ الاستبيان وتحديث المخزون بنجاح.`,
       })
     },
     [applyUpdatedOperation],
@@ -826,8 +858,8 @@ export function ApprovalsView({
                         ? 'لم يُخصم الرصيد من المستودع بعد حتى تأكيد الاستلام وإكمال الاستبيان.'
                         : 'صرف خارجي — لا يُخصم من أرصدة المستودع نهائياً عند تأكيد الاستلام.'}
                     </p>
-                    <div className="inv-appr-receipt-cta-grid">
-                      {canConfirmReceipt && (
+                    {canConfirmReceipt && (
+                      <div className="inv-appr-receipt-options">
                         <button
                           type="button"
                           className="inv-btn inv-btn--emerald inv-appr-receipt-btn"
@@ -837,22 +869,38 @@ export function ApprovalsView({
                           <InvIcon name="checkCircle" size={17} />
                           <span>تأكيد تم الاستلام (ورقي + استبيان)</span>
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        className="inv-appr-esign-placeholder"
-                        disabled
-                        title="سيتم تفعيل التوقيع الإلكتروني المباشر وعبر QR في الدفعة 7"
-                      >
-                        <InvIcon name="lock" size={15} />
-                        <span>التوقيع الإلكتروني للإمام (مباشر / QR)</span>
-                        <span className="inv-appr-soon-badge">قريباً — الدفعة 7</span>
-                      </button>
-                    </div>
+
+                        <div className="inv-appr-esign-group" role="group" aria-label="التوقيع الإلكتروني للإمام (اختياري)">
+                          <span className="inv-appr-esign-group-label">
+                            التوقيع الإلكتروني للإمام (اختياري):
+                          </span>
+                          <div className="inv-appr-esign-btn-row">
+                            <button
+                              type="button"
+                              className="inv-btn inv-btn--outline inv-appr-esign-btn"
+                              disabled={isYearClosed || isBusy}
+                              onClick={() => setDirectEsignTarget(op)}
+                            >
+                              <InvIcon name="penTool" size={16} />
+                              <span>توقيع مباشر الآن</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="inv-btn inv-btn--outline inv-appr-esign-btn inv-appr-esign-btn--qr"
+                              disabled={isYearClosed || isBusy}
+                              onClick={() => setQrEsignTarget(op)}
+                            >
+                              <InvIcon name="qrCode" size={16} />
+                              <span>رابط وباركود QR للإمام</span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 
-                {/* Completed Dispense Receipt Summary + Collapsible Survey */}
+                {/* Completed Dispense Receipt Summary + Saved Signature Preview + Collapsible Survey */}
                 {isCompleted && op.opType === 'dispense' && (() => {
                   const signedReceiptAtt = op.attachments.find(
                     (att) => att.attachmentType === 'signed_receipt',
@@ -861,19 +909,29 @@ export function ApprovalsView({
                   const surveyData = surveyCache[op.id]
                   const isSurveyLoading = surveyLoadingId === op.id
                   const surveyErr = surveyErrorMap[op.id]
-                  const methodBadgeText =
-                    op.receiptMethod === 'manual_attachment'
-                      ? 'استلام ورقي + استبيان'
-                      : op.receiptMethod
-                        ? (RECEIPT_METHOD_LABELS[op.receiptMethod] ?? op.receiptMethod)
-                        : 'مكتملة'
+                  const methodBadgeText = op.receiptMethod
+                    ? (RECEIPT_METHOD_LABELS[op.receiptMethod] ?? op.receiptMethod)
+                    : 'مكتملة'
+                  const methodIcon =
+                    op.receiptMethod === 'electronic_qr'
+                      ? 'qrCode'
+                      : op.receiptMethod === 'electronic_direct'
+                        ? 'penTool'
+                        : 'checkCircle'
+                  const savedEsign = op.esign ?? null
 
                   return (
                     <div className="inv-appr-completed-receipt">
                       <div className="inv-appr-completed-receipt-top">
                         <div className="inv-appr-completed-badges">
-                          <span className="inv-receipt-method-badge">
-                            <InvIcon name="checkCircle" size={14} />
+                          <span
+                            className={`inv-receipt-method-badge${
+                              op.receiptMethod === 'electronic_qr' || op.receiptMethod === 'electronic_direct'
+                                ? ' is-electronic'
+                                : ''
+                            }`}
+                          >
+                            <InvIcon name={methodIcon} size={14} />
                             <span>{methodBadgeText}</span>
                           </span>
                           {signedReceiptAtt && (
@@ -902,6 +960,44 @@ export function ApprovalsView({
                           </span>
                         </button>
                       </div>
+
+                      {savedEsign?.signatureData && (
+                        <div className="inv-completed-esign-card" aria-label="معاينة التوقيع الإلكتروني المحفوظ">
+                          <div className="inv-completed-esign-thumb">
+                            <img
+                              src={savedEsign.signatureData}
+                              alt={`توقيع ${savedEsign.signerName ?? 'الإمام'}`}
+                              className="inv-completed-esign-img"
+                            />
+                          </div>
+                          <div className="inv-completed-esign-meta">
+                            <span className="inv-completed-esign-title">
+                              <InvIcon name="penTool" size={13} />
+                              <span>توقيع المستلم المحفوظ (جاهز للطباعة في PDF)</span>
+                            </span>
+                            <div className="inv-completed-esign-details">
+                              {savedEsign.signerName && (
+                                <span>
+                                  الموقّع: <strong>{savedEsign.signerName}</strong>
+                                </span>
+                              )}
+                              {savedEsign.signerRole && (
+                                <span>
+                                  الصفة: <strong>{savedEsign.signerRole}</strong>
+                                </span>
+                              )}
+                              {savedEsign.signedAt && (
+                                <span>
+                                  وقت التوقيع:{' '}
+                                  <strong className="inv-num" dir="ltr">
+                                    {formatInvDateTime(savedEsign.signedAt)}
+                                  </strong>
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      )}
 
                       {surveyOpen && (
                         <div className="inv-appr-survey-panel">
@@ -1449,6 +1545,26 @@ export function ApprovalsView({
           operation={confirmReceiptTarget}
           onClose={() => setConfirmReceiptTarget(null)}
           onConfirmed={handleReceiptConfirmed}
+        />
+      )}
+
+      {/* 6. Direct Electronic Signature + 9-Question Survey Modal (Batch 7) */}
+      {directEsignTarget && (
+        <DirectEsignModal
+          operation={directEsignTarget}
+          onClose={() => setDirectEsignTarget(null)}
+          onSigned={handleDirectEsignConfirmed}
+        />
+      )}
+
+      {/* 7. Temporary Link & Local QR Modal for Imam (Batch 7) */}
+      {qrEsignTarget && (
+        <EsignQrModal
+          operation={qrEsignTarget}
+          onClose={() => {
+            setQrEsignTarget(null)
+            refreshAll()
+          }}
         />
       )}
     </div>

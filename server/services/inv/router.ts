@@ -10,6 +10,11 @@ import {
 } from './approvalsService.ts'
 import { InvAttachmentsService, readInvAttachmentUpload } from './attachments.ts'
 import {
+  InvEsignService,
+  type DirectEsignInput,
+  type PublicEsignSubmitInput,
+} from './esignService.ts'
+import {
   InvOperationsService,
   type InvCreateOperationInput,
   type InvCreateOperationLineInput,
@@ -39,6 +44,15 @@ export interface InventoryRouteContext {
   req?: IncomingMessage
   res?: ServerResponse
   storageDir?: string
+}
+
+export interface PublicInventoryEsignRouteContext {
+  reqPath: string
+  method: string | undefined
+  req: IncomingMessage
+  res: ServerResponse
+  send: (status: number, value?: unknown) => void
+  clientIp?: string | null
 }
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -372,13 +386,10 @@ function parseRestoreOperationBody(raw: unknown): { reason: string | null } {
   }
 }
 
-function parseConfirmReceiptBody(raw: unknown): ConfirmReceiptManualInput {
-  const obj = requireJsonObject(raw)
-  const signedReceiptAttachmentId = parseOptionalUuid(
-    obj.signedReceiptAttachmentId,
-    'معرّف مرفق المحضر الموقّع',
-  )
-  const surveyObj = requireJsonObject(obj.survey)
+const ESIGN_MAX_JSON_BYTES = 1024 * 1024 // 1 MB (accommodates <=500KB PNG base64 + survey JSON)
+
+function parseSurveyObject(raw: unknown): ConfirmReceiptManualInput['survey'] {
+  const surveyObj = requireJsonObject(raw)
   const answersObj = requireJsonObject(surveyObj.answers)
 
   const initiatives: string[] = []
@@ -391,17 +402,77 @@ function parseConfirmReceiptBody(raw: unknown): ConfirmReceiptManualInput {
   }
 
   return {
-    signedReceiptAttachmentId,
-    survey: {
-      initiatives,
-      answers: answersObj,
-      suggestions: parseOptionalNullableText(surveyObj.suggestions, 'المقترحات', 2000) ?? null,
-      adminMessage: parseOptionalNullableText(surveyObj.adminMessage, 'رسالة للإدارة', 2000) ?? null,
-      newsChannel: parseOptionalNullableText(surveyObj.newsChannel, 'وسيلة متابعة الأخبار', 200) ?? null,
-      respondentName: parseOptionalNullableText(surveyObj.respondentName, 'اسم المستفيد', 200) ?? null,
-      respondentPhone: parseOptionalNullableText(surveyObj.respondentPhone, 'جوال المستفيد', 64) ?? null,
-    },
+    initiatives,
+    answers: answersObj,
+    suggestions: parseOptionalNullableText(surveyObj.suggestions, 'المقترحات', 2000) ?? null,
+    adminMessage: parseOptionalNullableText(surveyObj.adminMessage, 'رسالة للإدارة', 2000) ?? null,
+    newsChannel: parseOptionalNullableText(surveyObj.newsChannel, 'وسيلة متابعة الأخبار', 200) ?? null,
+    respondentName: parseOptionalNullableText(surveyObj.respondentName, 'اسم المستفيد', 200) ?? null,
+    respondentPhone: parseOptionalNullableText(surveyObj.respondentPhone, 'جوال المستفيد', 64) ?? null,
   }
+}
+
+function parseConfirmReceiptBody(raw: unknown): ConfirmReceiptManualInput {
+  const obj = requireJsonObject(raw)
+  const signedReceiptAttachmentId = parseOptionalUuid(
+    obj.signedReceiptAttachmentId,
+    'معرّف مرفق المحضر الموقّع',
+  )
+
+  return {
+    signedReceiptAttachmentId,
+    survey: parseSurveyObject(obj.survey),
+  }
+}
+
+function parseEsignSubmitBody(raw: unknown): DirectEsignInput & PublicEsignSubmitInput {
+  const obj = requireJsonObject(raw)
+  return {
+    signerName: typeof obj.signerName === 'string' ? obj.signerName : '',
+    signerPhone: parseOptionalNullableText(obj.signerPhone, 'جوال الموقّع', 64) ?? null,
+    signerRole: parseOptionalNullableText(obj.signerRole, 'صفة الموقّع', 120) ?? null,
+    signatureData: typeof obj.signatureData === 'string' ? obj.signatureData : '',
+    survey: parseSurveyObject(obj.survey),
+  }
+}
+
+function parseGenerateEsignTokenBody(raw: unknown): { ttlHours?: unknown } {
+  if (raw === undefined || raw === null) return {}
+  const obj = requireJsonObject(raw)
+  return { ttlHours: obj.ttlHours }
+}
+
+async function readLargeJsonFromReq(
+  req: IncomingMessage,
+  maxBytes = ESIGN_MAX_JSON_BYTES,
+): Promise<unknown> {
+  if (req.headers['content-type']?.split(';')[0]?.trim() !== 'application/json') {
+    throw new InvHttpError(415, 'يلزم إرسال بيانات JSON.')
+  }
+  const chunks: Buffer[] = []
+  let size = 0
+  for await (const chunk of req) {
+    size += chunk.length
+    if (size > maxBytes) {
+      throw new InvHttpError(413, 'حجم الطلب يتجاوز الحد المسموح (1 MB).')
+    }
+    chunks.push(chunk as Buffer)
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  } catch {
+    throw new InvHttpError(400, 'صيغة JSON غير صالحة.')
+  }
+}
+
+function extractClientIpFromReq(req?: IncomingMessage): string | null {
+  if (!req) return null
+  const forwarded = req.headers['x-forwarded-for']
+  const raw = Array.isArray(forwarded) ? forwarded[0] : forwarded
+  if (typeof raw === 'string' && raw.trim()) {
+    return raw.split(',')[0]?.trim().slice(0, 128) || null
+  }
+  return req.socket?.remoteAddress?.slice(0, 128) ?? null
 }
 
 function resolveInvStorageRoot(ctx: InventoryRouteContext): string {
@@ -424,6 +495,13 @@ async function readJson(ctx: InventoryRouteContext): Promise<unknown> {
     }
     throw error
   }
+}
+
+async function readLargeJson(ctx: InventoryRouteContext): Promise<unknown> {
+  if (ctx.req) {
+    return readLargeJsonFromReq(ctx.req, ESIGN_MAX_JSON_BYTES)
+  }
+  return readJson(ctx)
 }
 
 async function readOptionalJson(ctx: InventoryRouteContext): Promise<unknown> {
@@ -457,6 +535,7 @@ export async function handleInventoryRequest(
   const approvalsService = new InvApprovalsService(pool)
   const attachmentsService = new InvAttachmentsService(pool, resolveInvStorageRoot(ctx))
   const receiptSurveyService = new InvReceiptSurveyService(pool)
+  const esignService = new InvEsignService(pool)
 
   try {
     if (reqPath === '/api/inventory/health' && method === 'GET') {
@@ -588,6 +667,37 @@ export async function handleInventoryRequest(
       return true
     }
 
+    const opEsignDirectMatch = reqPath.match(/^\/api\/inventory\/operations\/([^/]+)\/esign-direct$/)
+    if (opEsignDirectMatch && method === 'POST') {
+      const operationId = parseUuidParam(opEsignDirectMatch[1]!)
+      const input = parseEsignSubmitBody(await readLargeJson(ctx))
+      const clientIp = extractClientIpFromReq(ctx.req)
+      send(200, await esignService.signDirect(actor, operationId, input, clientIp, user.name))
+      return true
+    }
+
+    const opEsignTokenRevokeMatch = reqPath.match(/^\/api\/inventory\/operations\/([^/]+)\/esign-token\/revoke$/)
+    if (opEsignTokenRevokeMatch && method === 'POST') {
+      const operationId = parseUuidParam(opEsignTokenRevokeMatch[1]!)
+      send(200, await esignService.revokeQrToken(actor, operationId, user.name))
+      return true
+    }
+
+    const opEsignTokenMatch = reqPath.match(/^\/api\/inventory\/operations\/([^/]+)\/esign-token$/)
+    if (opEsignTokenMatch && method === 'POST') {
+      const operationId = parseUuidParam(opEsignTokenMatch[1]!)
+      const { ttlHours } = parseGenerateEsignTokenBody(await readOptionalJson(ctx))
+      send(201, await esignService.generateQrToken(actor, operationId, ttlHours, user.name))
+      return true
+    }
+
+    const opEsignMatch = reqPath.match(/^\/api\/inventory\/operations\/([^/]+)\/esign$/)
+    if (opEsignMatch && method === 'GET') {
+      const operationId = parseUuidParam(opEsignMatch[1]!)
+      send(200, await esignService.getOperationEsign(actor, operationId, user.name))
+      return true
+    }
+
     const opSurveyMatch = reqPath.match(/^\/api\/inventory\/operations\/([^/]+)\/survey$/)
     if (opSurveyMatch && method === 'GET') {
       const operationId = parseUuidParam(opSurveyMatch[1]!)
@@ -663,3 +773,61 @@ export async function handleInventoryRequest(
     throw error
   }
 }
+
+/**
+ * Isolated public HTTP router for `/api/inventory/public/esign/...` (NO staff session required).
+ * Protected strictly by unguessable cryptographic tokens and SECURITY DEFINER PostgreSQL functions.
+ */
+export async function handlePublicInventoryEsignRequest(
+  pool: Pool,
+  ctx: PublicInventoryEsignRouteContext,
+): Promise<boolean> {
+  const { reqPath, method, req, res, send } = ctx
+  if (!reqPath.startsWith('/api/inventory/public/esign/')) {
+    return false
+  }
+
+  res.setHeader('Cache-Control', 'no-store')
+  const esignService = new InvEsignService(pool)
+
+  try {
+    const submitMatch = reqPath.match(/^\/api\/inventory\/public\/esign\/([^/]+)\/submit$/)
+    if (submitMatch && method === 'POST') {
+      let token: string
+      try {
+        token = decodeURIComponent(submitMatch[1]!)
+      } catch {
+        throw new InvHttpError(404, 'رابط التوقيع غير صالح أو غير موجود.')
+      }
+      const input = parseEsignSubmitBody(await readLargeJsonFromReq(req, ESIGN_MAX_JSON_BYTES))
+      const clientIp = ctx.clientIp ?? extractClientIpFromReq(req)
+      const result = await esignService.submitPublicEsign(token, input, clientIp)
+      send(200, result)
+      return true
+    }
+
+    const sessionMatch = reqPath.match(/^\/api\/inventory\/public\/esign\/([^/]+)$/)
+    if (sessionMatch && method === 'GET') {
+      let token: string
+      try {
+        token = decodeURIComponent(sessionMatch[1]!)
+      } catch {
+        send(200, { status: 'not_found' })
+        return true
+      }
+      const session = await esignService.getPublicEsignSession(token)
+      send(200, session)
+      return true
+    }
+
+    send(404, { message: 'رابط التوقيع المطلوب غير موجود.' })
+    return true
+  } catch (error) {
+    if (error instanceof InvHttpError) {
+      send(error.status, { message: error.message })
+      return true
+    }
+    throw error
+  }
+}
+

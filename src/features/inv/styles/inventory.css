@@ -3821,3 +3821,833 @@
   }
 }
 
+
+/* ==========================================================================
+   BATCH 7: Electronic Signature (Direct + Local QR + Public Imam Page)
+   ========================================================================== */
+
+/* Awaiting Receipt: Manual + Optional E-Sign Action Group */
+.inv-appr-receipt-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-block-start: 10px;
+}
+
+.inv-appr-esign-group {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 12px;
+  border-radius: var(--inv-radius-md);
+  border: 1px dashed var(--inv-accent-border-strong);
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.inv-appr-esign-group-label {
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: var(--inv-primary);
+}
+
+.inv-appr-esign-btn-row {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+@media (min-width: 640px) {
+  .inv-appr-esign-btn-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.inv-appr-esign-btn {
+  min-block-size: 44px;
+  justify-content: center;
+  border-color: var(--inv-accent-border-strong);
+  color: var(--inv-primary);
+  background: #ffffff;
+  font-weight: 800;
+}
+
+.inv-appr-esign-btn:hover:not(:disabled) {
+  background: var(--inv-accent-soft);
+  border-color: var(--inv-primary);
+}
+
+.inv-appr-esign-btn--qr {
+  border-color: var(--inv-sky-border);
+  color: var(--inv-sky-text);
+}
+
+.inv-appr-esign-btn--qr:hover:not(:disabled) {
+  background: var(--inv-sky-soft);
+  border-color: #0284c7;
+}
+
+/* Completed Operation: Saved Signature Preview Card */
+.inv-receipt-method-badge.is-electronic {
+  background: var(--inv-sky-soft);
+  border: 1px solid var(--inv-sky-border);
+  color: var(--inv-sky-text);
+}
+
+.inv-completed-esign-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--inv-radius-md);
+  border: 1px solid var(--inv-accent-border);
+  background: #ffffff;
+}
+
+@media (min-width: 640px) {
+  .inv-completed-esign-card {
+    flex-direction: row;
+    align-items: center;
+  }
+}
+
+.inv-completed-esign-thumb {
+  inline-size: 100%;
+  max-inline-size: 210px;
+  block-size: 76px;
+  border-radius: var(--inv-radius-sm);
+  border: 1px dashed var(--inv-border-input);
+  background: #f8fafc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 10px;
+  flex-shrink: 0;
+}
+
+.inv-completed-esign-img {
+  max-inline-size: 100%;
+  max-block-size: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.inv-completed-esign-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-inline-size: 0;
+  flex: 1;
+}
+
+.inv-completed-esign-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: var(--inv-primary);
+}
+
+.inv-completed-esign-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 0.76rem;
+  color: var(--inv-text-secondary);
+}
+
+/* SignaturePad Component */
+.inv-sigpad-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.inv-sigpad-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.inv-sigpad-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--inv-text);
+}
+
+.inv-sigpad-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.inv-sigpad-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.inv-sigpad-status.is-ready {
+  background: var(--inv-accent-mid);
+  color: var(--inv-primary);
+}
+
+.inv-sigpad-status.is-empty {
+  background: var(--inv-amber-soft);
+  border: 1px solid var(--inv-amber-border);
+  color: var(--inv-amber-text);
+}
+
+.inv-sigpad-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-block-size: 36px;
+  padding: 4px 10px;
+  border-radius: var(--inv-radius-sm);
+  border: 1px solid var(--inv-border-input);
+  background: #ffffff;
+  color: var(--inv-text-secondary);
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.inv-sigpad-btn:hover:not(:disabled) {
+  background: var(--inv-surface-soft);
+  border-color: var(--inv-primary);
+  color: var(--inv-primary);
+}
+
+.inv-sigpad-btn--danger:hover:not(:disabled) {
+  background: var(--inv-rose-soft);
+  border-color: var(--inv-rose-border);
+  color: var(--inv-rose-text);
+}
+
+.inv-sigpad-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.inv-sigpad-stage {
+  position: relative;
+  inline-size: 100%;
+  border-radius: var(--inv-radius-md);
+  border: 2px dashed var(--inv-border-input);
+  background: #ffffff;
+  overflow: hidden;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.inv-sigpad-wrap.is-signed .inv-sigpad-stage {
+  border-style: solid;
+  border-color: var(--inv-accent-border-strong);
+  box-shadow: inset 0 0 0 1px rgba(5, 150, 105, 0.08);
+}
+
+.inv-sigpad-canvas {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.inv-sigpad-baseline {
+  position: absolute;
+  inset-inline: 20px;
+  inset-block-end: 34px;
+  border-block-end: 1px dashed #cbd5e1;
+  pointer-events: none;
+}
+
+.inv-sigpad-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--inv-subtle);
+  font-size: 0.82rem;
+  font-weight: 700;
+  pointer-events: none;
+  text-align: center;
+  padding: 12px;
+}
+
+/* Direct Esign Signer Grid & Items Summary */
+.inv-esign-signer-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+@media (min-width: 640px) {
+  .inv-esign-signer-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.inv-esign-items-summary {
+  border-radius: var(--inv-radius-md);
+  border: 1px solid var(--inv-border);
+  background: #ffffff;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.inv-esign-items-summary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  color: var(--inv-text);
+}
+
+.inv-esign-items-ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.inv-esign-items-li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--inv-radius-sm);
+  background: var(--inv-surface-soft);
+  font-size: 0.78rem;
+}
+
+.inv-esign-item-name {
+  font-weight: 700;
+  color: var(--inv-text);
+}
+
+.inv-esign-item-qty {
+  font-weight: 800;
+  color: var(--inv-primary);
+  white-space: nowrap;
+}
+
+/* QR Esign Modal */
+.inv-qr-modal {
+  max-inline-size: 540px;
+  inline-size: 100%;
+}
+
+.inv-qr-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.inv-qr-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 20px 12px;
+  text-align: center;
+  color: var(--inv-muted);
+}
+
+.inv-qr-skeleton-box {
+  inline-size: 210px;
+  block-size: 210px;
+  border-radius: var(--inv-radius-lg);
+  background: var(--inv-surface-subtle);
+}
+
+.inv-qr-stage-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 16px;
+  border-radius: var(--inv-radius-lg);
+  border: 1px solid var(--inv-accent-border);
+  background: linear-gradient(180deg, #ecfdf5 0%, #ffffff 55%);
+  text-align: center;
+}
+
+.inv-qr-svg-frame {
+  inline-size: min(240px, 72vw);
+  block-size: min(240px, 72vw);
+  padding: 12px;
+  border-radius: var(--inv-radius-lg);
+  background: #ffffff;
+  border: 1px solid var(--inv-border);
+  box-shadow: var(--inv-shadow-sm);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.inv-qr-svg-frame svg {
+  inline-size: 100%;
+  block-size: 100%;
+  display: block;
+}
+
+.inv-qr-stage-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+}
+
+.inv-qr-scan-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--inv-primary-dark);
+}
+
+.inv-qr-expiry-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: var(--inv-amber-soft);
+  border: 1px solid var(--inv-amber-border);
+  color: var(--inv-amber-text);
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.inv-qr-link-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.inv-qr-link-label {
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: var(--inv-text-secondary);
+}
+
+.inv-qr-link-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+@media (min-width: 520px) {
+  .inv-qr-link-row {
+    flex-direction: row;
+    align-items: stretch;
+  }
+}
+
+.inv-qr-url-input {
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: 44px;
+  padding: 8px 12px;
+  border-radius: var(--inv-radius-md);
+  border: 1px solid var(--inv-border-input);
+  background: var(--inv-surface-soft);
+  color: var(--inv-text);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.inv-qr-notice-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 13px;
+  border-radius: var(--inv-radius-md);
+  background: var(--inv-accent-soft);
+  border: 1px solid var(--inv-accent-border);
+  color: var(--inv-primary-dark);
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.inv-qr-notice-box p {
+  margin: 0;
+}
+
+.inv-qr-revoked-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 24px 16px;
+  text-align: center;
+  color: var(--inv-text-secondary);
+}
+
+.inv-qr-revoked-state h3 {
+  margin: 0;
+  font-size: 0.96rem;
+  color: var(--inv-text);
+}
+
+.inv-qr-revoked-state p {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--inv-muted);
+}
+
+.inv-qr-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.inv-qr-footer-manage {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ==========================================================================
+   Standalone Public E-Sign Page (/inv/sign/:token) — Mobile-First Imam Flow
+   ========================================================================== */
+
+.inv-public-esign-shell {
+  min-block-size: 100dvh;
+  background: linear-gradient(180deg, #ecfdf5 0%, #f1f5f9 260px);
+}
+
+.inv-public-header {
+  background: linear-gradient(135deg, #064e3b 0%, #065f46 65%, #047857 100%);
+  color: #ffffff;
+  padding: 16px;
+  box-shadow: var(--inv-shadow-bar);
+}
+
+.inv-public-header-inner {
+  max-inline-size: 720px;
+  margin-inline: auto;
+}
+
+.inv-public-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.inv-public-brand-icon {
+  inline-size: 44px;
+  block-size: 44px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.inv-public-brand h1 {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 900;
+  line-height: 1.35;
+  color: #ffffff;
+}
+
+.inv-public-brand p {
+  margin: 2px 0 0;
+  font-size: 0.76rem;
+  color: #d1fae5;
+  font-weight: 600;
+}
+
+.inv-public-main {
+  inline-size: 100%;
+  max-inline-size: 720px;
+  margin-inline: auto;
+  padding: 16px 14px 36px;
+}
+
+.inv-public-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.inv-public-card {
+  background: #ffffff;
+  border: 1px solid var(--inv-border);
+  border-radius: var(--inv-radius-lg);
+  padding: 16px;
+  box-shadow: var(--inv-shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.inv-public-op-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.inv-public-eyebrow {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--inv-primary);
+  margin-block-end: 2px;
+}
+
+.inv-public-op-head h2 {
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 900;
+  color: var(--inv-text);
+}
+
+.inv-public-info-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--inv-radius-md);
+  background: var(--inv-surface-soft);
+  border: 1px solid var(--inv-border);
+}
+
+.inv-public-info-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-inline-size: 0;
+}
+
+.inv-public-info-item span {
+  font-size: 0.72rem;
+  color: var(--inv-muted);
+  font-weight: 700;
+}
+
+.inv-public-info-item strong {
+  font-size: 0.84rem;
+  color: var(--inv-text);
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.inv-public-items-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.inv-public-items-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.inv-public-items-head h3 {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 900;
+  color: var(--inv-text);
+}
+
+.inv-public-items-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.inv-public-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--inv-radius-md);
+  border: 1px solid var(--inv-border);
+  background: #ffffff;
+}
+
+.inv-public-item-main {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-inline-size: 0;
+}
+
+.inv-public-item-name {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--inv-text);
+}
+
+.inv-public-item-cat {
+  font-size: 0.72rem;
+  color: var(--inv-muted);
+}
+
+.inv-public-item-qty {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: var(--inv-radius-sm);
+  background: var(--inv-accent-soft);
+  border: 1px solid var(--inv-accent-border);
+  color: var(--inv-primary);
+  font-size: 0.82rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.inv-public-submit-card {
+  background: #ffffff;
+  border: 1px solid var(--inv-accent-border);
+  border-radius: var(--inv-radius-lg);
+  padding: 14px;
+  box-shadow: var(--inv-shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.inv-public-submit-card .inv-receipt-disabled-reason {
+  margin: 0;
+  text-align: center;
+}
+
+.inv-public-submit-btn {
+  inline-size: 100%;
+  min-block-size: 50px;
+  justify-content: center;
+  font-size: 0.92rem;
+  font-weight: 900;
+}
+
+/* Public Status Screens (Used / Success / Expired / Revoked / Invalid) */
+.inv-public-state {
+  align-items: center;
+  text-align: center;
+  padding: 28px 20px;
+}
+
+.inv-public-state h2 {
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 900;
+  color: var(--inv-text);
+}
+
+.inv-public-state p {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.6;
+  color: var(--inv-text-secondary);
+}
+
+.inv-public-state--success {
+  border-color: var(--inv-accent-border-strong);
+  background: linear-gradient(180deg, #ecfdf5 0%, #ffffff 48%);
+}
+
+.inv-public-state--warn {
+  border-color: var(--inv-amber-border);
+  background: linear-gradient(180deg, #fffbeb 0%, #ffffff 55%);
+}
+
+.inv-public-state-icon {
+  inline-size: 64px;
+  block-size: 64px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.inv-public-state-icon.is-emerald {
+  background: var(--inv-accent-mid);
+  color: var(--inv-primary);
+}
+
+.inv-public-state-icon.is-amber {
+  background: var(--inv-amber-mid);
+  color: var(--inv-amber-text);
+}
+
+.inv-public-state-icon.is-rose {
+  background: var(--inv-rose-mid);
+  color: var(--inv-rose-text);
+}
+
+.inv-public-closed-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--inv-primary);
+  color: #ffffff !important;
+  font-size: 0.78rem !important;
+  font-weight: 800;
+}
+
+.inv-public-receipt-meta {
+  inline-size: 100%;
+  max-inline-size: 420px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 12px 14px;
+  border-radius: var(--inv-radius-md);
+  background: var(--inv-surface-soft);
+  border: 1px solid var(--inv-border);
+  font-size: 0.82rem;
+  text-align: start;
+}
+
+.inv-public-thanks {
+  font-size: 0.78rem !important;
+  color: var(--inv-muted) !important;
+}
+
+.inv-public-contact-note {
+  padding: 10px 14px;
+  border-radius: var(--inv-radius-md);
+  background: var(--inv-surface-soft);
+  border: 1px solid var(--inv-border);
+}

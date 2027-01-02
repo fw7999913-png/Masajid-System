@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   approveInventoryOperation,
   fetchInventoryItems,
+  fetchInventoryOperationSurvey,
   fetchInventoryOperations,
   getInventoryAttachmentFileUrl,
   getInventoryErrorMessage,
@@ -20,6 +21,12 @@ import {
   type InvOperationAuditEntryDto,
   type InvOperationDto,
 } from '../domain/contracts'
+import {
+  INV_SURVEY_QUESTIONS,
+  INV_SURVEY_SOURCE_LABELS,
+  type InvSurveyDto,
+} from '../domain/surveySchema'
+import { ConfirmReceiptModal } from './ConfirmReceiptModal'
 import { InvIcon } from './InvIcons'
 import { OperationEditModal } from './OperationEditModal'
 
@@ -90,6 +97,9 @@ function describeAuditEntryExtra(entry: InvOperationAuditEntryDto): string | nul
     }
     return 'انتقل إلى «بانتظار الاستلام» دون خصم رصيد'
   }
+  if (entry.action === 'receipt_confirmed_manual') {
+    return 'تم رفع المحضر الموقّع وحفظ الاستبيان الإلكتروني'
+  }
   return null
 }
 
@@ -109,6 +119,7 @@ export function ApprovalsView({
   const yearLabel = String(yearNumber)
   const isYearClosed = Boolean(activeYear?.is_closed)
   const canApprove = user.permissions.canApprove
+  const canConfirmReceipt = user.permissions.canConfirmReceipt
 
   const [operations, setOperations] = useState<InvOperationDto[]>([])
   const [loading, setLoading] = useState<boolean>(true)
@@ -120,8 +131,12 @@ export function ApprovalsView({
   const [typeFilter, setTypeFilter] = useState<TypeFilterKey>('all')
   const [searchQuery, setSearchQuery] = useState<string>('')
 
-  // Expanded decision-trail cards
+  // Expanded decision-trail cards & survey summaries
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({})
+  const [expandedSurveyIds, setExpandedSurveyIds] = useState<Record<string, boolean>>({})
+  const [surveyCache, setSurveyCache] = useState<Record<string, InvSurveyDto | null>>({})
+  const [surveyLoadingId, setSurveyLoadingId] = useState<string | null>(null)
+  const [surveyErrorMap, setSurveyErrorMap] = useState<Record<string, string>>({})
 
   // Action feedback
   const [toast, setToast] = useState<ToastMessage | null>(null)
@@ -136,6 +151,7 @@ export function ApprovalsView({
   const [restoreReason, setRestoreReason] = useState<string>('')
   const [restoreFormError, setRestoreFormError] = useState<string>('')
   const [editTarget, setEditTarget] = useState<InvOperationDto | null>(null)
+  const [confirmReceiptTarget, setConfirmReceiptTarget] = useState<InvOperationDto | null>(null)
 
   // Year items for Edit modal (loaded lazily when edit modal opens or year changes)
   const [yearItems, setYearItems] = useState<InvItemDto[]>([])
@@ -235,6 +251,40 @@ export function ApprovalsView({
   const toggleExpand = useCallback((opId: string) => {
     setExpandedIds((prev) => ({ ...prev, [opId]: !prev[opId] }))
   }, [])
+
+  const toggleSurveyExpand = useCallback(
+    async (opId: string) => {
+      const nextOpen = !expandedSurveyIds[opId]
+      setExpandedSurveyIds((prev) => ({ ...prev, [opId]: nextOpen }))
+      if (!nextOpen) return
+      if (Object.prototype.hasOwnProperty.call(surveyCache, opId)) return
+      setSurveyLoadingId(opId)
+      setSurveyErrorMap((prev) => ({ ...prev, [opId]: '' }))
+      try {
+        const res = await fetchInventoryOperationSurvey(opId)
+        setSurveyCache((prev) => ({ ...prev, [opId]: res.survey }))
+      } catch (err) {
+        setSurveyErrorMap((prev) => ({ ...prev, [opId]: getInventoryErrorMessage(err) }))
+      } finally {
+        setSurveyLoadingId((curr) => (curr === opId ? null : curr))
+      }
+    },
+    [expandedSurveyIds, surveyCache],
+  )
+
+  const handleReceiptConfirmed = useCallback(
+    (updatedOp: InvOperationDto, savedSurvey: InvSurveyDto) => {
+      setConfirmReceiptTarget(null)
+      setSurveyCache((prev) => ({ ...prev, [updatedOp.id]: savedSurvey }))
+      setExpandedSurveyIds((prev) => ({ ...prev, [updatedOp.id]: false }))
+      applyUpdatedOperation(updatedOp)
+      setToast({
+        kind: 'ok',
+        text: `تم تأكيد استلام العملية ${updatedOp.operationCode} وحفظ الاستبيان الإلكتروني وتحديث الأرصدة والعدّادات بنجاح.`,
+      })
+    },
+    [applyUpdatedOperation],
+  )
 
   // Real counts for filter bar
   const filterCounts = useMemo(() => {
@@ -764,24 +814,187 @@ export function ApprovalsView({
                   </div>
                 )}
 
-                {/* Receipt Readiness Box for Awaiting Receipt */}
-                {isAwaitingReceipt && (
+                {/* Receipt Action Box for Awaiting Receipt (Dispense) */}
+                {isAwaitingReceipt && op.opType === 'dispense' && (
                   <div className="inv-appr-receipt-ready">
                     <div className="inv-appr-receipt-ready-head">
                       <InvIcon name="clock" size={16} />
-                      <strong>مقبول من المدير — بانتظار تأكيد الاستلام (الدفعتان 6 و7)</strong>
+                      <strong>مقبول من المدير — بانتظار تأكيد الاستلام</strong>
                     </div>
                     <p>
-                      تأكيد الاستلام الورقي (رفع المحضر الموقّع + استبيان رضا المستفيد) سيُفعَّل في
-                      الدفعة <strong className="inv-num">6</strong>، والتوقيع الإلكتروني الاختياري
-                      المباشر أو عبر رمز QR مع الاستبيان سيُفعَّل في الدفعة{' '}
-                      <strong className="inv-num">7</strong>.
                       {op.dispenseScope === 'internal'
-                        ? ' (لم يُخصم الرصيد من المستودع بعد حتى تأكيد الاستلام).'
-                        : ' (صرف خارجي — لا يُخصم من أرصدة المستودع نهائياً).'}
+                        ? 'لم يُخصم الرصيد من المستودع بعد حتى تأكيد الاستلام وإكمال الاستبيان.'
+                        : 'صرف خارجي — لا يُخصم من أرصدة المستودع نهائياً عند تأكيد الاستلام.'}
                     </p>
+                    <div className="inv-appr-receipt-cta-grid">
+                      {canConfirmReceipt && (
+                        <button
+                          type="button"
+                          className="inv-btn inv-btn--emerald inv-appr-receipt-btn"
+                          disabled={isYearClosed || isBusy}
+                          onClick={() => setConfirmReceiptTarget(op)}
+                        >
+                          <InvIcon name="checkCircle" size={17} />
+                          <span>تأكيد تم الاستلام (ورقي + استبيان)</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="inv-appr-esign-placeholder"
+                        disabled
+                        title="سيتم تفعيل التوقيع الإلكتروني المباشر وعبر QR في الدفعة 7"
+                      >
+                        <InvIcon name="lock" size={15} />
+                        <span>التوقيع الإلكتروني للإمام (مباشر / QR)</span>
+                        <span className="inv-appr-soon-badge">قريباً — الدفعة 7</span>
+                      </button>
+                    </div>
                   </div>
                 )}
+
+                {/* Completed Dispense Receipt Summary + Collapsible Survey */}
+                {isCompleted && op.opType === 'dispense' && (() => {
+                  const signedReceiptAtt = op.attachments.find(
+                    (att) => att.attachmentType === 'signed_receipt',
+                  )
+                  const surveyOpen = Boolean(expandedSurveyIds[op.id])
+                  const surveyData = surveyCache[op.id]
+                  const isSurveyLoading = surveyLoadingId === op.id
+                  const surveyErr = surveyErrorMap[op.id]
+                  const methodBadgeText =
+                    op.receiptMethod === 'manual_attachment'
+                      ? 'استلام ورقي + استبيان'
+                      : op.receiptMethod
+                        ? (RECEIPT_METHOD_LABELS[op.receiptMethod] ?? op.receiptMethod)
+                        : 'مكتملة'
+
+                  return (
+                    <div className="inv-appr-completed-receipt">
+                      <div className="inv-appr-completed-receipt-top">
+                        <div className="inv-appr-completed-badges">
+                          <span className="inv-receipt-method-badge">
+                            <InvIcon name="checkCircle" size={14} />
+                            <span>{methodBadgeText}</span>
+                          </span>
+                          {signedReceiptAtt && (
+                            <a
+                              href={getInventoryAttachmentFileUrl(signedReceiptAtt.id)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inv-ops-att-link"
+                              title={`معاينة ${signedReceiptAtt.fileName}`}
+                            >
+                              <InvIcon name="paperclip" size={13} />
+                              <span>معاينة المحضر الموقّع</span>
+                              <InvIcon name="externalLink" size={12} />
+                            </a>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          className="inv-appr-survey-toggle"
+                          aria-expanded={surveyOpen}
+                          onClick={() => void toggleSurveyExpand(op.id)}
+                        >
+                          <span>ملخص الاستبيان الإلكتروني</span>
+                          <span className={`inv-ops-chevron${surveyOpen ? ' is-open' : ''}`}>
+                            <InvIcon name="chevronDown" size={15} />
+                          </span>
+                        </button>
+                      </div>
+
+                      {surveyOpen && (
+                        <div className="inv-appr-survey-panel">
+                          {isSurveyLoading && (
+                            <p className="inv-ops-muted-msg">جارٍ تحميل بيانات الاستبيان…</p>
+                          )}
+                          {!isSurveyLoading && surveyErr && (
+                            <div className="inv-form-error" role="alert">
+                              {surveyErr}
+                            </div>
+                          )}
+                          {!isSurveyLoading && !surveyErr && surveyData === null && (
+                            <p className="inv-ops-muted-msg">
+                              لا يوجد استبيان محفوظ لهذه العملية.
+                            </p>
+                          )}
+                          {!isSurveyLoading && !surveyErr && surveyData && (
+                            <div className="inv-appr-survey-content">
+                              <div className="inv-appr-survey-meta">
+                                <span>
+                                  المصدر:{' '}
+                                  <strong>
+                                    {INV_SURVEY_SOURCE_LABELS[surveyData.submissionSource] ??
+                                      surveyData.submissionSource}
+                                  </strong>
+                                </span>
+                                {surveyData.respondentName && (
+                                  <span>
+                                    المستفيد: <strong>{surveyData.respondentName}</strong>
+                                  </span>
+                                )}
+                                {surveyData.respondentPhone && (
+                                  <span>
+                                    الجوال:{' '}
+                                    <strong className="inv-num" dir="ltr">
+                                      {surveyData.respondentPhone}
+                                    </strong>
+                                  </span>
+                                )}
+                                {surveyData.newsChannel && (
+                                  <span>
+                                    وسيلة الأخبار: <strong>{surveyData.newsChannel}</strong>
+                                  </span>
+                                )}
+                              </div>
+
+                              {surveyData.initiatives.length > 0 && (
+                                <div className="inv-appr-survey-initiatives">
+                                  <span className="inv-appr-meta-label">المبادرات:</span>
+                                  {surveyData.initiatives.map((init) => (
+                                    <span key={init} className="inv-survey-summary-chip">
+                                      {init}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+
+                              <div className="inv-appr-survey-grid">
+                                {INV_SURVEY_QUESTIONS.map((q) => {
+                                  const ans = surveyData.answers[q.key]
+                                  return (
+                                    <div key={q.key} className="inv-appr-survey-row">
+                                      <span className="inv-survey-q-num inv-num">{q.index}</span>
+                                      <span className="inv-appr-survey-q-text">{q.textAr}</span>
+                                      <span className={`inv-appr-survey-ans inv-appr-survey-ans--${ans?.optionKey ?? 'none'}`}>
+                                        {ans?.optionLabel ?? '—'}
+                                      </span>
+                                    </div>
+                                  )
+                                })}
+                              </div>
+
+                              {(surveyData.suggestions || surveyData.adminMessage) && (
+                                <div className="inv-appr-survey-notes">
+                                  {surveyData.suggestions && (
+                                    <div>
+                                      <strong>المقترحات:</strong> {surveyData.suggestions}
+                                    </div>
+                                  )}
+                                  {surveyData.adminMessage && (
+                                    <div>
+                                      <strong>رسالة للإدارة:</strong> {surveyData.adminMessage}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })()}
 
                 {/* Action Bar strictly scoped by Status & Permissions */}
                 <div className="inv-appr-actions-bar">
@@ -1227,6 +1440,15 @@ export function ApprovalsView({
           itemsLoading={yearItemsLoading}
           onClose={() => setEditTarget(null)}
           onSaved={handleOperationEdited}
+        />
+      )}
+
+      {/* 5. Confirm Manual Receipt + 9-Question Survey Modal (Batch 6) */}
+      {confirmReceiptTarget && (
+        <ConfirmReceiptModal
+          operation={confirmReceiptTarget}
+          onClose={() => setConfirmReceiptTarget(null)}
+          onConfirmed={handleReceiptConfirmed}
         />
       )}
     </div>

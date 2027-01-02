@@ -286,8 +286,28 @@ export const INV_AUDIT_ACTION_LABELS: Record<string, string> = {
   operation_edited: 'تعديل بيانات أو بنود الطلب',
   operation_restored: 'استرداد إلى الاعتماد',
   operation_receipt_confirmed: 'تأكيد الاستلام وإتمام الصرف',
+  receipt_confirmed_manual: 'تأكيد الاستلام الورقي + الاستبيان',
   attachment_uploaded: 'رفع مرفق',
   attachment_archived: 'أرشفة مرفق',
+}
+
+export interface InvConfirmReceiptPayload {
+  signedReceiptAttachmentId?: string | null
+  survey: {
+    initiatives?: string[]
+    answers: Record<string, { optionKey: string; optionLabel: string; count: 1 } | string>
+    suggestions?: string | null
+    adminMessage?: string | null
+    newsChannel?: string | null
+    respondentName?: string | null
+    respondentPhone?: string | null
+  }
+}
+
+export interface InvConfirmReceiptResponse {
+  operation: InvOperationDto
+  survey: import('./surveySchema').InvSurveyDto
+  refreshBootstrap: true
 }
 
 export type InvTabKey = 'board' | 'operations' | 'approvals' | 'forms' | 'log' | 'excel'

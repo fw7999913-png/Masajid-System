@@ -17,6 +17,10 @@ import {
   type InvOpType,
 } from './operationsService.ts'
 import {
+  InvReceiptSurveyService,
+  type ConfirmReceiptManualInput,
+} from './receiptSurveyService.ts'
+import {
   InvHttpError,
   InventoryService,
   type InvAdjustItemInput,
@@ -368,6 +372,38 @@ function parseRestoreOperationBody(raw: unknown): { reason: string | null } {
   }
 }
 
+function parseConfirmReceiptBody(raw: unknown): ConfirmReceiptManualInput {
+  const obj = requireJsonObject(raw)
+  const signedReceiptAttachmentId = parseOptionalUuid(
+    obj.signedReceiptAttachmentId,
+    'معرّف مرفق المحضر الموقّع',
+  )
+  const surveyObj = requireJsonObject(obj.survey)
+  const answersObj = requireJsonObject(surveyObj.answers)
+
+  const initiatives: string[] = []
+  if (Array.isArray(surveyObj.initiatives)) {
+    for (const item of surveyObj.initiatives) {
+      if (typeof item === 'string' && item.trim()) {
+        initiatives.push(item.trim().slice(0, 100))
+      }
+    }
+  }
+
+  return {
+    signedReceiptAttachmentId,
+    survey: {
+      initiatives,
+      answers: answersObj,
+      suggestions: parseOptionalNullableText(surveyObj.suggestions, 'المقترحات', 2000) ?? null,
+      adminMessage: parseOptionalNullableText(surveyObj.adminMessage, 'رسالة للإدارة', 2000) ?? null,
+      newsChannel: parseOptionalNullableText(surveyObj.newsChannel, 'وسيلة متابعة الأخبار', 200) ?? null,
+      respondentName: parseOptionalNullableText(surveyObj.respondentName, 'اسم المستفيد', 200) ?? null,
+      respondentPhone: parseOptionalNullableText(surveyObj.respondentPhone, 'جوال المستفيد', 64) ?? null,
+    },
+  }
+}
+
 function resolveInvStorageRoot(ctx: InventoryRouteContext): string {
   if (ctx.storageDir && ctx.storageDir.trim()) {
     return path.resolve(ctx.storageDir)
@@ -420,6 +456,7 @@ export async function handleInventoryRequest(
   const operationsService = new InvOperationsService(pool)
   const approvalsService = new InvApprovalsService(pool)
   const attachmentsService = new InvAttachmentsService(pool, resolveInvStorageRoot(ctx))
+  const receiptSurveyService = new InvReceiptSurveyService(pool)
 
   try {
     if (reqPath === '/api/inventory/health' && method === 'GET') {
@@ -540,6 +577,27 @@ export async function handleInventoryRequest(
       const operationId = parseUuidParam(opRestoreMatch[1]!)
       const { reason } = parseRestoreOperationBody(await readOptionalJson(ctx))
       send(200, await approvalsService.restoreOperation(actor, operationId, reason, user.name))
+      return true
+    }
+
+    const opConfirmReceiptMatch = reqPath.match(/^\/api\/inventory\/operations\/([^/]+)\/confirm-receipt$/)
+    if (opConfirmReceiptMatch && method === 'POST') {
+      const operationId = parseUuidParam(opConfirmReceiptMatch[1]!)
+      const input = parseConfirmReceiptBody(await readJson(ctx))
+      send(200, await receiptSurveyService.confirmManualReceipt(actor, operationId, input, user.name))
+      return true
+    }
+
+    const opSurveyMatch = reqPath.match(/^\/api\/inventory\/operations\/([^/]+)\/survey$/)
+    if (opSurveyMatch && method === 'GET') {
+      const operationId = parseUuidParam(opSurveyMatch[1]!)
+      send(200, await receiptSurveyService.getOperationSurvey(actor, operationId, user.name))
+      return true
+    }
+
+    if (reqPath === '/api/inventory/surveys/summary' && method === 'GET') {
+      const yearNumber = parseOptionalYearParam(parsedUrl.searchParams.get('year')) ?? 2026
+      send(200, await receiptSurveyService.getSurveysSummary(actor, yearNumber, user.name))
       return true
     }
 

@@ -2,6 +2,8 @@ import type {
   InvAdjustItemPayload,
   InvAttachmentDto,
   InvBootstrapResponse,
+  InvConfirmReceiptPayload,
+  InvConfirmReceiptResponse,
   InvCreateItemPayload,
   InvCreateOperationPayload,
   InvHealthResponse,
@@ -14,6 +16,7 @@ import type {
   InvUpdateOperationPayload,
   InvUserProfile,
 } from '../domain/contracts'
+import type { InvSurveyDto, InvSurveySummaryResponse } from '../domain/surveySchema'
 import type { InvAttachmentType } from '../domain/types'
 
 export class InventoryApiError extends Error {
@@ -236,4 +239,32 @@ export function archiveInventoryAttachment(
 export function getInventoryAttachmentFileUrl(attachmentId: string, download = false): string {
   const base = `/api/inventory/attachments/${encodeURIComponent(attachmentId)}/file`
   return download ? `${base}?download=1` : base
+}
+
+export function confirmInventoryReceipt(
+  operationId: string,
+  payload: InvConfirmReceiptPayload,
+): Promise<InvConfirmReceiptResponse> {
+  return invRequest<InvConfirmReceiptResponse>(
+    `operations/${encodeURIComponent(operationId)}/confirm-receipt`,
+    { method: 'POST', body: payload },
+  )
+}
+
+export function fetchInventoryOperationSurvey(
+  operationId: string,
+  signal?: AbortSignal,
+): Promise<{ survey: InvSurveyDto | null }> {
+  return invRequest<{ survey: InvSurveyDto | null }>(
+    `operations/${encodeURIComponent(operationId)}/survey`,
+    { signal },
+  )
+}
+
+export function fetchInventorySurveysSummary(
+  year?: number,
+  signal?: AbortSignal,
+): Promise<InvSurveySummaryResponse> {
+  const query = year !== undefined ? `?year=${encodeURIComponent(String(year))}` : ''
+  return invRequest<InvSurveySummaryResponse>(`surveys/summary${query}`, { signal })
 }

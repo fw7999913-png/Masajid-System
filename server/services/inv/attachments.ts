@@ -408,9 +408,6 @@ export class InvAttachmentsService {
 
     return withActor(this.pool, session, async (client) => {
       const actor = await resolveInventoryUser(client, session.userId, fallbackDisplayName)
-      if (!actor.permissions.canCreateOperations) {
-        throw new InvHttpError(403, 'ليست لديك صلاحية رفع مرفقات لعمليات المخزون.')
-      }
 
       const opRes = await client.query<{
         id: string
@@ -447,6 +444,18 @@ export class InvAttachmentsService {
       }
 
       const attachmentType = payload.attachmentType
+      const isSignedReceiptForAwaitingDispense =
+        attachmentType === 'signed_receipt'
+        && opRow.op_type === 'dispense'
+        && opRow.status === 'awaiting_receipt'
+
+      if (isSignedReceiptForAwaitingDispense) {
+        if (!actor.permissions.canConfirmReceipt) {
+          throw new InvHttpError(403, 'ليست لديك صلاحية رفع محضر الاستلام الموقّع.')
+        }
+      } else if (!actor.permissions.canCreateOperations) {
+        throw new InvHttpError(403, 'ليست لديك صلاحية رفع مرفقات لعمليات المخزون.')
+      }
       const relativePath = buildInvRelativePath(
         Number(opRow.year_number),
         opRow.operation_code,

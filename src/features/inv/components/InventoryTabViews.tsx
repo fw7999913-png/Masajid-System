@@ -5,6 +5,7 @@ import {
   type InvTabKey,
 } from '../domain/contracts'
 import { ApprovalsView } from './ApprovalsView'
+import { HistoryView } from './HistoryView'
 import { InventoryBoardView } from './InventoryBoardView'
 import { InvIcon } from './InvIcons'
 import { OfficialFormsView } from './OfficialFormsView'
@@ -16,12 +17,16 @@ export function InventoryTabView({
   onRefreshBootstrap,
   onOpenOfficialForm,
   initialFormOperation,
+  onSelectYear,
+  onOpenCloseYearModal,
 }: {
   tab: InvTabKey
   bootstrap: InvBootstrapResponse
   onRefreshBootstrap?: () => void
   onOpenOfficialForm?: (operation: InvOperationDto) => void
   initialFormOperation?: InvOperationDto | null
+  onSelectYear?: (yearNumber: number) => void
+  onOpenCloseYearModal?: (yearNumber: number) => void
 }) {
   const { activeYear, counts } = bootstrap
   const rawYear = activeYear?.year_number
@@ -32,11 +37,12 @@ export function InventoryTabView({
 
   switch (tab) {
     case 'board':
-      return <InventoryBoardView bootstrap={bootstrap} />
+      return <InventoryBoardView key={yearLabel} bootstrap={bootstrap} />
 
     case 'operations':
       return (
         <OperationsView
+          key={yearLabel}
           bootstrap={bootstrap}
           onOperationCreated={onRefreshBootstrap}
         />
@@ -45,6 +51,7 @@ export function InventoryTabView({
     case 'approvals':
       return (
         <ApprovalsView
+          key={yearLabel}
           bootstrap={bootstrap}
           onRefreshBootstrap={onRefreshBootstrap}
           onOpenOfficialForm={onOpenOfficialForm}
@@ -62,40 +69,13 @@ export function InventoryTabView({
 
     case 'log':
       return (
-        <>
-          <section className="inv-bento-hero" aria-label="سجل عمليات المخزون">
-            <div className="inv-bento-hero-text">
-              <h1>السجل</h1>
-              <p>
-                أرشيف عمليات الصرف والتوريد والمرفقات واستبيانات رضا المستفيد للسنة المالية{' '}
-                <strong className="inv-num">{yearLabel}</strong>.
-              </p>
-            </div>
-            <div className="inv-hero-meta">
-              <span className="inv-status-pill inv-status-pill--neutral">
-                المكتملة: <strong className="inv-num">{formatInvNumber(counts.completedCount)}</strong>
-              </span>
-              <span className="inv-status-pill inv-status-pill--neutral">
-                الاستبيانات: <strong className="inv-num">{formatInvNumber(counts.surveysCount)}</strong>
-              </span>
-            </div>
-          </section>
-
-          <section className="inv-bento-card">
-            <div className="inv-empty-box">
-              <span className="inv-empty-icon">
-                <InvIcon name="log" size={24} />
-              </span>
-              <h3>
-                السجل فارغ حالياً (<span className="inv-num">{formatInvNumber(counts.completedCount)}</span> عملية مكتملة)
-              </h3>
-              <p>
-                تُعرض هنا جميع العمليات المعتمدة والمستلمة، وعدد الاستبيانات المرتبطة بها حالياً{' '}
-                <strong className="inv-num">{formatInvNumber(counts.surveysCount)}</strong>.
-              </p>
-            </div>
-          </section>
-        </>
+        <HistoryView
+          key={yearLabel}
+          bootstrap={bootstrap}
+          onSelectYear={onSelectYear}
+          onOpenOfficialForm={onOpenOfficialForm}
+          onOpenCloseYearModal={onOpenCloseYearModal}
+        />
       )
 
     case 'excel':

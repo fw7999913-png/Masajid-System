@@ -1,7 +1,9 @@
 import type {
   InvAdjustItemPayload,
   InvAttachmentDto,
+  InvAuditLogsResponse,
   InvBootstrapResponse,
+  InvCloseRolloverResponse,
   InvConfirmReceiptPayload,
   InvConfirmReceiptResponse,
   InvCreateItemPayload,
@@ -9,6 +11,7 @@ import type {
   InvDirectEsignPayload,
   InvDirectEsignResponse,
   InvHealthResponse,
+  InvHistoryResponse,
   InvItemDto,
   InvItemsListResponse,
   InvOperationDto,
@@ -17,6 +20,7 @@ import type {
   InvUpdateItemPayload,
   InvUpdateOperationPayload,
   InvUserProfile,
+  InvYearsListResponse,
 } from '../domain/contracts'
 import type {
   InvEsignActiveTokenDto,
@@ -26,6 +30,7 @@ import type {
 } from '../domain/esignSchema'
 import type { InvSurveyDto, InvSurveySummaryResponse } from '../domain/surveySchema'
 import type { InvAttachmentType } from '../domain/types'
+import type { InvHistoryFilters, InvYearClosePreviewDto } from '../domain/yearArchive'
 
 export class InventoryApiError extends Error {
   readonly status: number
@@ -357,3 +362,55 @@ export function submitPublicInventoryEsign(
     { method: 'POST', body: payload },
   )
 }
+
+export function fetchInventoryHistory(
+  params: InvHistoryFilters & { year?: number },
+  signal?: AbortSignal,
+): Promise<InvHistoryResponse> {
+  const query = new URLSearchParams()
+  if (params.year !== undefined) query.set('year', String(params.year))
+  if (params.search?.trim()) query.set('search', params.search.trim())
+  if (params.opType && params.opType !== 'all') query.set('opType', params.opType)
+  if (params.dispenseScope && params.dispenseScope !== 'all') query.set('dispenseScope', params.dispenseScope)
+  if (params.status && params.status !== 'all') query.set('status', params.status)
+  if (params.receiptMethod && params.receiptMethod !== 'all') query.set('receiptMethod', params.receiptMethod)
+  if (params.dateFrom?.trim()) query.set('dateFrom', params.dateFrom.trim())
+  if (params.dateTo?.trim()) query.set('dateTo', params.dateTo.trim())
+  if (params.category && params.category !== 'all') query.set('category', params.category)
+  const suffix = query.toString() ? `?${query.toString()}` : ''
+  return invRequest<InvHistoryResponse>(`history${suffix}`, { signal })
+}
+
+export function fetchInventoryAuditLogs(
+  params: { year?: number; action?: string; search?: string; limit?: number },
+  signal?: AbortSignal,
+): Promise<InvAuditLogsResponse> {
+  const query = new URLSearchParams()
+  if (params.year !== undefined) query.set('year', String(params.year))
+  if (params.action && params.action !== 'all') query.set('action', params.action)
+  if (params.search?.trim()) query.set('search', params.search.trim())
+  if (params.limit !== undefined) query.set('limit', String(params.limit))
+  const suffix = query.toString() ? `?${query.toString()}` : ''
+  return invRequest<InvAuditLogsResponse>(`audit-logs${suffix}`, { signal })
+}
+
+export function fetchInventoryYears(signal?: AbortSignal): Promise<InvYearsListResponse> {
+  return invRequest<InvYearsListResponse>('years', { signal })
+}
+
+export function fetchYearClosePreview(
+  year: number,
+  signal?: AbortSignal,
+): Promise<InvYearClosePreviewDto> {
+  return invRequest<InvYearClosePreviewDto>(`years/${encodeURIComponent(String(year))}/close-preview`, {
+    signal,
+  })
+}
+
+export function closeAndRolloverInventoryYear(year: number): Promise<InvCloseRolloverResponse> {
+  return invRequest<InvCloseRolloverResponse>(
+    `years/${encodeURIComponent(String(year))}/close-and-rollover`,
+    { method: 'POST', body: {} },
+  )
+}
+

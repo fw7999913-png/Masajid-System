@@ -387,8 +387,8 @@ export class InventoryService {
         (options.yearNumber !== undefined
           ? years.find((y) => y.year_number === options.yearNumber)
           : undefined)
-        ?? years.find((y) => y.year_number === 2026)
         ?? years.find((y) => !y.is_closed)
+        ?? years.find((y) => y.year_number === 2026)
         ?? years[0]
         ?? null
 

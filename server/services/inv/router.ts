@@ -25,6 +25,8 @@ import {
   InvReceiptSurveyService,
   type ConfirmReceiptManualInput,
 } from './receiptSurveyService.ts'
+import { InvHistoryYearsService } from './historyYearsService.ts'
+import type { InvHistoryFilters } from '../../../src/features/inv/domain/yearArchive.ts'
 import {
   InvHttpError,
   InventoryService,
@@ -536,6 +538,7 @@ export async function handleInventoryRequest(
   const attachmentsService = new InvAttachmentsService(pool, resolveInvStorageRoot(ctx))
   const receiptSurveyService = new InvReceiptSurveyService(pool)
   const esignService = new InvEsignService(pool)
+  const historyYearsService = new InvHistoryYearsService(pool)
 
   try {
     if (reqPath === '/api/inventory/health' && method === 'GET') {
@@ -551,6 +554,102 @@ export async function handleInventoryRequest(
     if (reqPath === '/api/inventory/bootstrap' && method === 'GET') {
       const yearNumber = parseOptionalYearParam(parsedUrl.searchParams.get('year'))
       send(200, await service.getBootstrap(actor, { yearNumber, fallbackDisplayName: user.name }))
+      return true
+    }
+
+    // ---- History, Audit Logs & Fiscal Years ----
+    if (reqPath === '/api/inventory/history' && method === 'GET') {
+      const yearNumber = parseOptionalYearParam(parsedUrl.searchParams.get('year'))
+      const rawOpType = parsedUrl.searchParams.get('opType')?.trim()
+      const rawScope = parsedUrl.searchParams.get('dispenseScope')?.trim()
+      const rawStatus = parsedUrl.searchParams.get('status')?.trim()
+      const rawReceipt = parsedUrl.searchParams.get('receiptMethod')?.trim()
+      const rawDateFrom = parsedUrl.searchParams.get('dateFrom')
+      const rawDateTo = parsedUrl.searchParams.get('dateTo')
+
+      const filters: InvHistoryFilters = {
+        search: parsedUrl.searchParams.get('search') ?? undefined,
+        opType:
+          rawOpType === 'dispense' || rawOpType === 'supply' || rawOpType === 'all'
+            ? rawOpType
+            : undefined,
+        dispenseScope:
+          rawScope === 'internal' || rawScope === 'external' || rawScope === 'all'
+            ? rawScope
+            : undefined,
+        status:
+          rawStatus === 'completed'
+          || rawStatus === 'rejected'
+          || rawStatus === 'awaiting_receipt'
+          || rawStatus === 'pending_approval'
+          || rawStatus === 'pending_edit_approval'
+          || rawStatus === 'all'
+            ? rawStatus
+            : undefined,
+        receiptMethod:
+          rawReceipt === 'manual_attachment'
+          || rawReceipt === 'electronic_direct'
+          || rawReceipt === 'electronic_qr'
+          || rawReceipt === 'all'
+            ? rawReceipt
+            : undefined,
+        dateFrom: rawDateFrom ? (parseOptionalIsoDate(rawDateFrom, 'من تاريخ') ?? undefined) : undefined,
+        dateTo: rawDateTo ? (parseOptionalIsoDate(rawDateTo, 'إلى تاريخ') ?? undefined) : undefined,
+        category: parsedUrl.searchParams.get('category') ?? undefined,
+      }
+
+      send(
+        200,
+        await historyYearsService.getHistory(actor, {
+          yearNumber,
+          filters,
+          fallbackDisplayName: user.name,
+        }),
+      )
+      return true
+    }
+
+    if (reqPath === '/api/inventory/audit-logs' && method === 'GET') {
+      const yearNumber = parseOptionalYearParam(parsedUrl.searchParams.get('year'))
+      const action = parsedUrl.searchParams.get('action') ?? undefined
+      const search = parsedUrl.searchParams.get('search') ?? undefined
+      const limitRaw = parsedUrl.searchParams.get('limit')
+      const limit = limitRaw && /^\d+$/.test(limitRaw) ? Number(limitRaw) : undefined
+      send(
+        200,
+        await historyYearsService.listAuditLogs(actor, {
+          yearNumber,
+          action,
+          search,
+          limit,
+          fallbackDisplayName: user.name,
+        }),
+      )
+      return true
+    }
+
+    if (reqPath === '/api/inventory/years' && method === 'GET') {
+      send(200, await historyYearsService.listYears(actor, user.name))
+      return true
+    }
+
+    const yearClosePreviewMatch = reqPath.match(/^\/api\/inventory\/years\/([^/]+)\/close-preview$/)
+    if (yearClosePreviewMatch && method === 'GET') {
+      const targetYear = parseOptionalYearParam(yearClosePreviewMatch[1]!)
+      if (targetYear === undefined) {
+        throw new InvHttpError(400, 'السنة المالية المطلوبة غير صالحة.')
+      }
+      send(200, await historyYearsService.getYearClosePreview(actor, targetYear, user.name))
+      return true
+    }
+
+    const yearCloseRolloverMatch = reqPath.match(/^\/api\/inventory\/years\/([^/]+)\/close-and-rollover$/)
+    if (yearCloseRolloverMatch && method === 'POST') {
+      const targetYear = parseOptionalYearParam(yearCloseRolloverMatch[1]!)
+      if (targetYear === undefined) {
+        throw new InvHttpError(400, 'السنة المالية المطلوبة غير صالحة.')
+      }
+      send(200, await historyYearsService.closeAndRolloverYear(actor, targetYear, user.name))
       return true
     }
 

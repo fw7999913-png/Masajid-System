@@ -4,11 +4,13 @@ import associationLogo from '../../assets/association-logo.png'
 import { fetchInventoryBootstrap, getInventoryErrorMessage } from './api/inventoryApi'
 import { InvIcon } from './components/InvIcons'
 import { InventoryTabView } from './components/InventoryTabViews'
+import { YearCloseModal } from './components/YearCloseModal'
 import {
   formatInvNumber,
   INV_TABS,
   resolveInvTabFromPathname,
   type InvBootstrapResponse,
+  type InvCloseRolloverResponse,
   type InvOperationDto,
   type InvTabKey,
 } from './domain/contracts'
@@ -43,6 +45,8 @@ export default function InventoryModule({ fallbackUser }: InventoryModuleProps) 
   const [error, setError] = useState<string>('')
   const [reloadTick, setReloadTick] = useState<number>(0)
   const [pendingFormOperation, setPendingFormOperation] = useState<InvOperationDto | null>(null)
+  const [closeModalYear, setCloseModalYear] = useState<number | null>(null)
+  const [rolloverBanner, setRolloverBanner] = useState<string>('')
 
   const activeTabDef = INV_TABS.find((t) => t.key === activeTab) ?? INV_TABS[0]!
 
@@ -88,6 +92,13 @@ export default function InventoryModule({ fallbackUser }: InventoryModuleProps) 
     setReloadTick((t) => t + 1)
   }, [])
 
+  const handleSelectYear = useCallback((yearNumber: number) => {
+    const normalized = normalizeFiscalYear(yearNumber)
+    if (normalized !== null) {
+      setSelectedYear(normalized)
+    }
+  }, [])
+
   const handleOpenOfficialForm = useCallback(
     (operation: InvOperationDto) => {
       const templateKey = resolveOfficialFormKeyForOperation(operation)
@@ -101,9 +112,21 @@ export default function InventoryModule({ fallbackUser }: InventoryModuleProps) 
     [navigate],
   )
 
+  const handleRolloverSuccess = useCallback((result: InvCloseRolloverResponse) => {
+    setCloseModalYear(null)
+    const closedNum = result.closedYear.year_number
+    const nextNum = result.nextYear.year_number
+    setRolloverBanner(
+      `تم إغلاق سنة ${closedNum} نهائياً وترحيل ${formatInvNumber(result.rolledOverItemsCount)} صنفاً (مجموع الأرصدة ${formatInvNumber(result.totalClosingBalance)}) إلى سنة ${nextNum} بنجاح.`,
+    )
+    setSelectedYear(nextNum)
+    setReloadTick((t) => t + 1)
+  }, [])
+
   const displayName = bootstrap?.user.fullName || fallbackUser?.name || 'المستخدم الحالي'
   const roleLabel = bootstrap?.user.roleLabelAr ?? ''
   const invRole = bootstrap?.user.invRole ?? 'keeper'
+  const canManageYears = Boolean(bootstrap?.user.permissions.canManageYears)
 
   const validYears = (bootstrap?.years ?? [])
     .map((y) => {
@@ -117,6 +140,12 @@ export default function InventoryModule({ fallbackUser }: InventoryModuleProps) 
     ?? normalizeFiscalYear(bootstrap?.activeYear?.year_number)
     ?? validYears[0]?.year_number
     ?? DEFAULT_FISCAL_YEAR
+
+  const isCurrentYearClosed = Boolean(bootstrap?.activeYear?.is_closed)
+  const latestOpenYear = validYears.find((y) => !y.is_closed) ?? null
+  const showCloseYearBtn = Boolean(
+    bootstrap && canManageYears && bootstrap.activeYear && !isCurrentYearClosed,
+  )
 
   function getTabCount(tabKey: InvTabKey): number | null {
     if (!bootstrap) return null
@@ -185,6 +214,20 @@ export default function InventoryModule({ fallbackUser }: InventoryModuleProps) 
               </select>
             </label>
 
+            {/* Golden Close Year & Rollover Button (canManageYears only, open year only) */}
+            {showCloseYearBtn && (
+              <button
+                type="button"
+                className="inv-close-year-btn"
+                onClick={() => setCloseModalYear(currentYearNumber)}
+              >
+                <span>
+                  إغلاق <span className="inv-num">{currentYearNumber}</span> والترحيل لـ{' '}
+                  <span className="inv-num">{currentYearNumber + 1}</span> →
+                </span>
+              </button>
+            )}
+
             {/* Return to Association Portal */}
             <Link
               to="/"
@@ -197,6 +240,50 @@ export default function InventoryModule({ fallbackUser }: InventoryModuleProps) 
           </div>
         </div>
       </header>
+
+      {/* Closed Year Archive Banner */}
+      {isCurrentYearClosed && (
+        <div className="inv-archive-banner" role="status" aria-live="polite">
+          <div className="inv-archive-banner-inner">
+            <div className="inv-archive-banner-text">
+              <InvIcon name="lock" size={16} />
+              <span>
+                أرشيف سنة <strong className="inv-num">{currentYearNumber}</strong> (مغلقة) — وضع
+                القراءة والطباعة والتصدير فقط
+              </span>
+            </div>
+            {latestOpenYear && latestOpenYear.year_number !== currentYearNumber && (
+              <button
+                type="button"
+                className="inv-archive-banner-btn"
+                onClick={() => handleSelectYear(latestOpenYear.year_number)}
+              >
+                العودة للسنة المفتوحة ({latestOpenYear.year_number})
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Rollover Success Notice */}
+      {rolloverBanner && (
+        <div className="inv-rollover-banner" role="status" aria-live="polite">
+          <div className="inv-rollover-banner-inner">
+            <div className="inv-rollover-banner-text">
+              <InvIcon name="checkCircle" size={17} />
+              <span>{rolloverBanner}</span>
+            </div>
+            <button
+              type="button"
+              className="inv-rollover-banner-close"
+              onClick={() => setRolloverBanner('')}
+              aria-label="إخفاء التنبيه"
+            >
+              <InvIcon name="close" size={15} />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Main Responsive Workspace */}
       <div className="inv-body">
@@ -255,6 +342,8 @@ export default function InventoryModule({ fallbackUser }: InventoryModuleProps) 
               onRefreshBootstrap={handleRetry}
               onOpenOfficialForm={handleOpenOfficialForm}
               initialFormOperation={pendingFormOperation}
+              onSelectYear={handleSelectYear}
+              onOpenCloseYearModal={(yr) => setCloseModalYear(yr)}
             />
           ) : null}
         </main>
@@ -287,6 +376,19 @@ export default function InventoryModule({ fallbackUser }: InventoryModuleProps) 
           })}
         </ul>
       </nav>
+
+      {/* Fiscal Year Close & Rollover Modal */}
+      {closeModalYear !== null && (
+        <YearCloseModal
+          open={true}
+          yearNumber={closeModalYear}
+          onClose={() => setCloseModalYear(null)}
+          onSuccess={handleRolloverSuccess}
+          onGoToApprovals={() => {
+            void navigate('/inv/approvals')
+          }}
+        />
+      )}
     </div>
   )
 }

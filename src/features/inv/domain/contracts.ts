@@ -281,6 +281,10 @@ export const INV_OPERATION_STATUS_LABELS: Record<InvOperationStatus, string> = {
 }
 
 export const INV_AUDIT_ACTION_LABELS: Record<string, string> = {
+  item_created: 'إضافة صنف جديد للجرد',
+  item_updated: 'تعديل بيانات صنف',
+  item_adjusted: 'تسوية جردية (عجز / زيادة)',
+  item_archived: 'أرشفة صنف',
   operation_created: 'إنشاء الطلب',
   operation_approved: 'اعتماد المدير',
   operation_rejected: 'رفض الطلب',
@@ -294,6 +298,71 @@ export const INV_AUDIT_ACTION_LABELS: Record<string, string> = {
   esign_token_revoked: 'إبطال رابط التوقيع الإلكتروني',
   attachment_uploaded: 'رفع مرفق',
   attachment_archived: 'أرشفة مرفق',
+  year_closed_and_rolled_over: 'إغلاق السنة المالية والترحيل للسنة التالية',
+}
+
+export const INV_RECEIPT_METHOD_LABELS: Record<string, string> = {
+  manual_attachment: 'مرفق ورقي موقّع',
+  electronic_direct: 'توقيع إلكتروني مباشر',
+  electronic_qr: 'توقيع إلكتروني عبر QR',
+}
+
+export interface InvHistoryOperationDto extends InvOperationDto {
+  survey: import('./yearArchive').InvHistorySurveySummaryDto | null
+}
+
+export interface InvHistoryResponse {
+  year: InvYear | null
+  operations: InvHistoryOperationDto[]
+  totalCount: number
+  filteredCount: number
+  summary: import('./yearArchive').InvHistorySummaryDto
+}
+
+export interface InvAuditLogEntryDto {
+  id: string
+  entityType: string
+  entityId: string
+  action: string
+  actorId: string | null
+  actorName: string | null
+  actorRole: string | null
+  details: Record<string, unknown>
+  createdAt: string
+}
+
+export interface InvAuditLogsResponse {
+  year: InvYear | null
+  logs: InvAuditLogEntryDto[]
+  totalCount: number
+}
+
+export interface InvYearSummaryDto {
+  id: string
+  year: number
+  isClosed: boolean
+  closedAt: string | null
+  closedBy: string | null
+  closedByName: string | null
+  createdAt: string
+  itemsCount: number
+  activeItemsCount: number
+  completedOpsCount: number
+  openOpsCount: number
+  surveysCount: number
+}
+
+export interface InvYearsListResponse {
+  years: InvYearSummaryDto[]
+}
+
+export interface InvCloseRolloverResponse {
+  closedYear: InvYear
+  nextYear: InvYear
+  rolledOverItemsCount: number
+  skippedExistingCount: number
+  totalClosingBalance: number
+  refreshBootstrap: true
 }
 
 export interface InvConfirmReceiptPayload {

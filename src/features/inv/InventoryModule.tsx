@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link, useLocation } from 'react-router'
+import { Link, useLocation, useNavigate } from 'react-router'
 import associationLogo from '../../assets/association-logo.png'
 import { fetchInventoryBootstrap, getInventoryErrorMessage } from './api/inventoryApi'
 import { InvIcon } from './components/InvIcons'
@@ -9,8 +9,10 @@ import {
   INV_TABS,
   resolveInvTabFromPathname,
   type InvBootstrapResponse,
+  type InvOperationDto,
   type InvTabKey,
 } from './domain/contracts'
+import { resolveOfficialFormKeyForOperation } from './domain/officialForms'
 import './styles/inventory.css'
 
 const DEFAULT_FISCAL_YEAR = 2026
@@ -32,6 +34,7 @@ export interface InventoryModuleProps {
 
 export default function InventoryModule({ fallbackUser }: InventoryModuleProps) {
   const { pathname } = useLocation()
+  const navigate = useNavigate()
   const activeTab: InvTabKey = resolveInvTabFromPathname(pathname)
 
   const [selectedYear, setSelectedYear] = useState<number | undefined>(undefined)
@@ -39,6 +42,7 @@ export default function InventoryModule({ fallbackUser }: InventoryModuleProps) 
   const [loading, setLoading] = useState<boolean>(true)
   const [error, setError] = useState<string>('')
   const [reloadTick, setReloadTick] = useState<number>(0)
+  const [pendingFormOperation, setPendingFormOperation] = useState<InvOperationDto | null>(null)
 
   const activeTabDef = INV_TABS.find((t) => t.key === activeTab) ?? INV_TABS[0]!
 
@@ -83,6 +87,19 @@ export default function InventoryModule({ fallbackUser }: InventoryModuleProps) 
   const handleRetry = useCallback(() => {
     setReloadTick((t) => t + 1)
   }, [])
+
+  const handleOpenOfficialForm = useCallback(
+    (operation: InvOperationDto) => {
+      const templateKey = resolveOfficialFormKeyForOperation(operation)
+      setPendingFormOperation(operation)
+      const params = new URLSearchParams({
+        op: operation.id,
+        template: templateKey,
+      })
+      void navigate(`/inv/forms?${params.toString()}`)
+    },
+    [navigate],
+  )
 
   const displayName = bootstrap?.user.fullName || fallbackUser?.name || 'المستخدم الحالي'
   const roleLabel = bootstrap?.user.roleLabelAr ?? ''
@@ -236,6 +253,8 @@ export default function InventoryModule({ fallbackUser }: InventoryModuleProps) 
               tab={activeTab}
               bootstrap={bootstrap}
               onRefreshBootstrap={handleRetry}
+              onOpenOfficialForm={handleOpenOfficialForm}
+              initialFormOperation={pendingFormOperation}
             />
           ) : null}
         </main>

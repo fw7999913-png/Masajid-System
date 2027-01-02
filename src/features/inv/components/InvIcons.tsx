@@ -32,6 +32,7 @@ export type InvIconName =
   | 'qrCode'
   | 'copy'
   | 'undo'
+  | 'printer'
 
 export function InvIcon({
   name,
@@ -333,6 +334,14 @@ export function InvIcon({
         <svg {...common}>
           <path d="M9 14L4 9l5-5" />
           <path d="M20 20v-7a4 4 0 0 0-4-4H4" />
+        </svg>
+      )
+    case 'printer':
+      return (
+        <svg {...common}>
+          <polyline points="6 9 6 2 18 2 18 9" />
+          <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+          <rect x="6" y="14" width="12" height="8" />
         </svg>
       )
   }

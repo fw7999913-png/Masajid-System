@@ -4651,3 +4651,895 @@
   background: var(--inv-surface-soft);
   border: 1px solid var(--inv-border);
 }
+
+/* ==========================================================================
+   Batch 8 — Official Forms (PDF) Control Card & Authentic A4 Reference Sheet
+   Matched 100% to inventory_preview.html (Wave Header + #005c4b Footer)
+   ========================================================================== */
+
+.inv-appr-print-btn {
+  box-shadow: 0 2px 6px rgba(6, 95, 70, 0.22);
+}
+
+.inv-pdf-ref-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-inline-size: 0;
+}
+
+.inv-pdf-ctrl-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px !important;
+  min-inline-size: 0;
+}
+
+.inv-pdf-ctrl-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.inv-pdf-ctrl-heading h1 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 900;
+  color: var(--inv-text);
+  line-height: 1.35;
+}
+
+.inv-pdf-ctrl-heading p {
+  margin: 3px 0 0;
+  font-size: 0.76rem;
+  color: var(--inv-muted);
+  font-weight: 600;
+}
+
+.inv-pdf-ctrl-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.inv-pdf-tool-btn {
+  appearance: none;
+  font-family: inherit;
+  border: none;
+  border-radius: 12px;
+  padding: 8px 13px;
+  min-block-size: 38px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.inv-pdf-tool-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.inv-pdf-tool-btn--slate {
+  background: #f1f5f9;
+  color: #1e293b;
+}
+
+.inv-pdf-tool-btn--slate:hover:not(:disabled) {
+  background: #e2e8f0;
+}
+
+.inv-pdf-tool-btn--amber {
+  background: #fef3c7;
+  color: #78350f;
+}
+
+.inv-pdf-tool-btn--amber:hover:not(:disabled) {
+  background: #fde68a;
+}
+
+.inv-pdf-tool-btn--amber-active {
+  background: #d97706;
+  color: #ffffff;
+}
+
+.inv-pdf-tool-btn--muted {
+  background: #f1f5f9;
+  color: #475569;
+  font-weight: 700;
+}
+
+.inv-pdf-tool-btn--muted:hover:not(:disabled) {
+  background: #e2e8f0;
+}
+
+.inv-pdf-edit-banner {
+  border-radius: 12px;
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  padding: 9px 14px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #78350f;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.inv-pdf-edit-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.inv-pdf-mini-btn {
+  appearance: none;
+  font-family: inherit;
+  border: none;
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.inv-pdf-mini-btn--emerald {
+  background: #065f46;
+}
+
+.inv-pdf-mini-btn--amber {
+  background: #d97706;
+}
+
+/* Main Select + Stacked Download Buttons Row */
+.inv-pdf-ctrl-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: start;
+}
+
+.inv-pdf-select-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-inline-size: 0;
+}
+
+.inv-pdf-select-label {
+  display: block;
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #475569;
+}
+
+.inv-pdf-select {
+  inline-size: 100%;
+  min-block-size: 44px;
+  padding: 9px 14px;
+  border-radius: 12px;
+  border: 1.5px solid #065f46;
+  background: #ffffff;
+  color: #0f172a;
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 800;
+  outline: none;
+  cursor: pointer;
+}
+
+.inv-pdf-select:focus {
+  box-shadow: 0 0 0 3px rgba(6, 95, 70, 0.14);
+}
+
+.inv-pdf-op-linker {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 2px;
+}
+
+.inv-pdf-op-linker-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.inv-pdf-op-select {
+  flex: 1 1 280px;
+  min-block-size: 40px;
+  padding: 7px 12px;
+  border-radius: 12px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0f172a;
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  outline: none;
+}
+
+.inv-pdf-op-select:focus {
+  border-color: #065f46;
+  background: #ffffff;
+}
+
+.inv-pdf-op-esign-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  border: 1px solid #6ee7b7;
+  color: #065f46;
+  font-size: 0.74rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.inv-pdf-download-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: stretch;
+  min-inline-size: 190px;
+}
+
+.inv-pdf-dl-btn {
+  appearance: none;
+  font-family: inherit;
+  border: none;
+  border-radius: 12px;
+  padding: 9px 16px;
+  min-block-size: 40px;
+  font-size: 0.78rem;
+  font-weight: 900;
+  color: #ffffff;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.14);
+  transition: background 0.14s ease, transform 0.1s ease;
+}
+
+.inv-pdf-dl-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.inv-pdf-dl-btn--primary {
+  background: #065f46;
+}
+
+.inv-pdf-dl-btn--primary:hover:not(:disabled) {
+  background: #047857;
+}
+
+.inv-pdf-dl-btn--blank {
+  background: #d97706;
+}
+
+.inv-pdf-dl-btn--blank:hover:not(:disabled) {
+  background: #b45309;
+}
+
+/* 10 Quick-Switch Pills */
+.inv-pdf-quick-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid #f1f5f9;
+}
+
+.inv-pdf-pill {
+  appearance: none;
+  font-family: inherit;
+  border: none;
+  border-radius: 12px;
+  padding: 7px 12px;
+  min-block-size: 34px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  background: #f1f5f9;
+  color: #334155;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.inv-pdf-pill:hover {
+  background: #e2e8f0;
+}
+
+.inv-pdf-pill.is-active {
+  background: #065f46;
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(6, 95, 70, 0.24);
+}
+
+/* 12-Page Quick Jump Row */
+.inv-pdf-page-jump {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.73rem;
+  font-weight: 700;
+  color: #475569;
+}
+
+.inv-pdf-jump-label {
+  font-weight: 800;
+  color: #334155;
+}
+
+.inv-pdf-jump-btn {
+  appearance: none;
+  font-family: inherit;
+  border: none;
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: #f1f5f9;
+  color: #334155;
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+
+.inv-pdf-jump-btn:hover {
+  background: #e2e8f0;
+}
+
+/* Committee Modal Members */
+.inv-pdf-comm-members {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.inv-pdf-comm-member-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.inv-pdf-comm-member-row input {
+  flex: 1;
+}
+
+/* ==========================================================================
+   Authentic A4 Preview Sheet (Matched to image_2.png & inventory_preview.html)
+   ========================================================================== */
+
+.inv-a4-ref-viewport {
+  inline-size: 100%;
+  display: flex;
+  justify-content: center;
+  overflow: hidden;
+  padding-block: 4px 24px;
+}
+
+.inv-a4-ref-scalebox {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.inv-a4-ref-stack {
+  inline-size: 794px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+}
+
+.inv-a4-ref-pair {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.inv-a4-ref-sheet {
+  inline-size: 794px;
+  block-size: 1123px;
+  background: #ffffff;
+  color: #000000;
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  position: relative;
+  overflow: hidden;
+  direction: rtl;
+}
+
+/* Curved SVG Wave Letterhead */
+.inv-a4-wave-header {
+  position: relative;
+  inline-size: 100%;
+  block-size: 156px;
+  flex-shrink: 0;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.inv-a4-wave-svg {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  display: block;
+}
+
+.inv-a4-wave-logo {
+  position: absolute;
+  inset-block-start: 14px;
+  inset-inline-start: 34px;
+  block-size: 106px;
+  display: flex;
+  align-items: center;
+  z-index: 2;
+}
+
+.inv-a4-wave-logo-img {
+  block-size: 100%;
+  inline-size: auto;
+  object-fit: contain;
+  display: block;
+  mix-blend-mode: multiply;
+}
+
+/* Body */
+.inv-a4-ref-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 10px 36px 8px;
+  overflow: hidden;
+}
+
+.inv-a4-ref-body--decision {
+  padding: 20px 46px 14px;
+}
+
+.inv-a4-ref-body--handover {
+  padding: 8px 32px 8px;
+}
+
+.inv-a4-ref-title {
+  text-align: center;
+  font-size: 19px;
+  font-weight: 900;
+  line-height: 1.45;
+  color: #000000;
+  border-bottom: 2px solid #065f46;
+  padding-bottom: 8px;
+  margin: 0 0 12px 0;
+}
+
+.inv-a4-ref-greet-right {
+  font-size: 17px;
+  font-weight: 800;
+  margin: 18px 0 10px;
+}
+
+.inv-a4-ref-greet-center {
+  font-size: 17px;
+  font-weight: 800;
+  text-align: center;
+  margin-bottom: 20px;
+}
+
+.inv-a4-ref-decision-text {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 2;
+  text-align: justify;
+  margin: 0 0 24px;
+}
+
+.inv-a4-ref-mosque-banner {
+  text-align: center;
+  font-size: 14px;
+  font-weight: 800;
+  color: #065f46;
+  background: #ecfdf5;
+  border: 1.5px solid #a7f3d0;
+  border-radius: 8px;
+  padding: 5px 10px;
+  margin: 4px 0;
+}
+
+.inv-a4-ref-handover-intro {
+  margin: 6px 0 8px;
+  font-size: 13px;
+  line-height: 1.75;
+  text-align: justify;
+  font-weight: 600;
+}
+
+/* Official Tables */
+.inv-a4-ref-table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  color: #000000;
+}
+
+.inv-a4-ref-table th,
+.inv-a4-ref-table td {
+  border: 1.2px solid #111111;
+  text-align: center;
+  vertical-align: middle;
+  line-height: 1.4;
+  word-wrap: break-word;
+}
+
+.inv-a4-ref-table th {
+  background: #eefaf3;
+  font-weight: 800;
+  color: #000000;
+}
+
+.inv-a4-ref-table td.is-bold {
+  font-weight: 800;
+}
+
+.inv-a4-ref-table td.is-semibold {
+  font-weight: 700;
+}
+
+.inv-a4-ref-table--sparse th {
+  padding: 10px 6px;
+  font-size: 14px;
+}
+
+.inv-a4-ref-table--sparse td {
+  padding: 10px 6px;
+  font-size: 13.5px;
+}
+
+.inv-a4-ref-table--medium th {
+  padding: 7px 5px;
+  font-size: 13px;
+}
+
+.inv-a4-ref-table--medium td {
+  padding: 6.5px 5px;
+  font-size: 12.5px;
+}
+
+.inv-a4-ref-table--dense th {
+  padding: 4.5px 4px;
+  font-size: 11px;
+}
+
+.inv-a4-ref-table--dense td {
+  padding: 3.5px 4px;
+  font-size: 10.6px;
+  line-height: 1.28;
+}
+
+.inv-a4-ref-empty-row {
+  color: #64748b;
+  font-weight: 700;
+  padding: 14px !important;
+}
+
+.inv-a4-ref-ceo-wrap {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.inv-a4-ref-ceo-box {
+  text-align: center;
+  min-inline-size: 210px;
+  font-size: 15px;
+}
+
+.inv-a4-ref-ceo-title {
+  font-weight: 900;
+  color: #065f46;
+}
+
+.inv-a4-ref-ceo-name {
+  font-weight: 800;
+  margin-top: 2px;
+}
+
+.inv-a4-comm-sigs {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding-top: 12px;
+  border-top: 1px solid #e2e8f0;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.inv-a4-comm-sigs.is-compact {
+  padding-top: 8px;
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.inv-a4-comm-heading {
+  font-weight: 900;
+}
+
+.inv-a4-comm-chair {
+  text-align: center;
+  min-inline-size: 170px;
+}
+
+/* Handover Signatures Card */
+.inv-a4-ref-sig-card {
+  border: 1.5px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 10px 18px;
+  background: #f8fafc;
+  font-size: 12.5px;
+  line-height: 1.9;
+}
+
+.inv-a4-ref-sig-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.inv-a4-ref-sig-heading {
+  font-weight: 800;
+  color: #065f46;
+}
+
+.inv-a4-ref-sig-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.inv-a4-ref-sig-field > span {
+  white-space: nowrap;
+}
+
+.inv-a4-ref-input {
+  border: none;
+  border-bottom: 1px dashed #94a3b8;
+  background: transparent;
+  text-align: center;
+  font-family: inherit;
+  font-weight: 700;
+  color: #000000;
+  outline: none;
+  padding: 1px 4px;
+  font-size: inherit;
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.inv-a4-ref-input:focus {
+  border-bottom-color: #065f46;
+  background: #ecfdf5;
+}
+
+.inv-a4-ref-input--reg {
+  flex: 0 0 180px;
+}
+
+.inv-a4-ref-sig-esign-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.inv-a4-ref-esign-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1px solid #a7f3d0;
+}
+
+.inv-a4-ref-esign-badge {
+  background: #ecfdf5;
+  color: #065f46;
+  border: 1px solid #6ee7b7;
+  border-radius: 999px;
+  padding: 1px 7px;
+  font-size: 9.5px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.inv-a4-ref-esign-img {
+  max-block-size: 38px;
+  max-inline-size: 120px;
+  object-fit: contain;
+  display: inline-block;
+}
+
+.inv-a4-ref-esign-time {
+  font-size: 9.5px;
+  color: #065f46;
+  font-weight: 800;
+}
+
+.inv-a4-ref-reg-line {
+  margin-top: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #334155;
+}
+
+.inv-a4-ref-del-row {
+  margin-inline-end: 4px;
+  color: #be123c;
+  background: #ffe4e6;
+  border: none;
+  border-radius: 4px;
+  padding: 0 4px;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.is-editable {
+  background: #ecfdf5 !important;
+  outline: 1.5px dashed #047857;
+  outline-offset: -2px;
+  cursor: text;
+  border-radius: 3px;
+}
+
+/* Survey Page 2 */
+.inv-a4-ref-survey-intro {
+  font-size: 12.5px;
+  line-height: 1.7;
+  text-align: center;
+  font-weight: 600;
+  margin: 0 0 8px;
+}
+
+.inv-a4-ref-survey-sub {
+  font-size: 12.5px;
+  font-weight: 800;
+  margin-bottom: 4px;
+}
+
+.inv-a4-ref-survey-q {
+  text-align: right !important;
+  padding: 5.5px 8px !important;
+  font-weight: 700;
+  font-size: 11.8px !important;
+}
+
+.inv-a4-ref-survey-cell {
+  block-size: 26px;
+  cursor: pointer;
+  font-weight: 900;
+  font-size: 15px !important;
+  color: #065f46;
+  user-select: none;
+}
+
+.inv-a4-ref-survey-cell:hover {
+  background: #ecfdf5;
+}
+
+.inv-a4-ref-survey-notes {
+  font-size: 12.5px;
+  line-height: 1.95;
+  font-weight: 700;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.inv-a4-ref-survey-resp {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-top: 4px;
+}
+
+/* Fixed Dark-Green Footer Bar (#005c4b) — Matched to image_2.png */
+.inv-a4-dg-footer-wrap {
+  padding: 0 28px 18px;
+  flex-shrink: 0;
+}
+
+.inv-a4-dg-footer {
+  background: #005c4b;
+  color: #d8f3ec;
+  block-size: 56px;
+  padding-inline: 24px;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.inv-a4-dg-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.inv-a4-dg-col--right {
+  align-items: flex-start;
+}
+
+.inv-a4-dg-col--center {
+  text-align: center;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.inv-a4-dg-col--left {
+  align-items: flex-end;
+}
+
+.inv-a4-dg-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #e2f7f1;
+}
+
+/* Responsive Breakpoints */
+@media (max-width: 900px) {
+  .inv-pdf-ctrl-main {
+    grid-template-columns: 1fr;
+  }
+
+  .inv-pdf-download-col {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .inv-pdf-dl-btn {
+    flex: 1 1 160px;
+  }
+}
+
+@media (max-width: 600px) {
+  .inv-pdf-ctrl-card {
+    padding: 12px 14px !important;
+  }
+
+  .inv-pdf-ctrl-tools {
+    inline-size: 100%;
+  }
+
+  .inv-pdf-tool-btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}
+
+

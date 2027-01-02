@@ -1,21 +1,27 @@
 import {
   formatInvNumber,
   type InvBootstrapResponse,
+  type InvOperationDto,
   type InvTabKey,
 } from '../domain/contracts'
 import { ApprovalsView } from './ApprovalsView'
 import { InventoryBoardView } from './InventoryBoardView'
 import { InvIcon } from './InvIcons'
+import { OfficialFormsView } from './OfficialFormsView'
 import { OperationsView } from './OperationsView'
 
 export function InventoryTabView({
   tab,
   bootstrap,
   onRefreshBootstrap,
+  onOpenOfficialForm,
+  initialFormOperation,
 }: {
   tab: InvTabKey
   bootstrap: InvBootstrapResponse
   onRefreshBootstrap?: () => void
+  onOpenOfficialForm?: (operation: InvOperationDto) => void
+  initialFormOperation?: InvOperationDto | null
 }) {
   const { activeYear, counts } = bootstrap
   const rawYear = activeYear?.year_number
@@ -41,37 +47,17 @@ export function InventoryTabView({
         <ApprovalsView
           bootstrap={bootstrap}
           onRefreshBootstrap={onRefreshBootstrap}
+          onOpenOfficialForm={onOpenOfficialForm}
         />
       )
 
     case 'forms':
       return (
-        <>
-          <section className="inv-bento-hero" aria-label="الاستمارات الرسمية PDF">
-            <div className="inv-bento-hero-text">
-              <h1>الاستمارات الرسمية (PDF)</h1>
-              <p>إصدار وطباعة القوالب الرسمية المعتمدة لجمعية عمارة بيوت الله بصيغة PDF.</p>
-            </div>
-            <div className="inv-hero-meta">
-              <span className="inv-status-pill inv-status-pill--neutral">
-                السنة المالية <strong className="inv-num">{yearLabel}</strong>
-              </span>
-            </div>
-          </section>
-
-          <section className="inv-bento-card">
-            <div className="inv-empty-box">
-              <span className="inv-empty-icon">
-                <InvIcon name="forms" size={24} />
-              </span>
-              <h3>قوالب الاستمارات الرسمية (PDF) جاهزة للربط</h3>
-              <p>
-                سيُفعَّل في الدفعات القادمة توليد وطباعة محاضر التسليم والاستلام وإقرارات التوريد واستمارات
-                الأقسام الستة مع التوقيع الإلكتروني ورمز QR.
-              </p>
-            </div>
-          </section>
-        </>
+        <OfficialFormsView
+          key={yearLabel}
+          bootstrap={bootstrap}
+          initialOperation={initialFormOperation}
+        />
       )
 
     case 'log':

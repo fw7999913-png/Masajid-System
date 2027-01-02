@@ -122,9 +122,11 @@ function describeAuditEntryExtra(entry: InvOperationAuditEntryDto): string | nul
 export function ApprovalsView({
   bootstrap,
   onRefreshBootstrap,
+  onOpenOfficialForm,
 }: {
   bootstrap: InvBootstrapResponse
   onRefreshBootstrap?: () => void
+  onOpenOfficialForm?: (operation: InvOperationDto) => void
 }) {
   const { user, activeYear, categories } = bootstrap
   const rawYear = activeYear?.year_number
@@ -1163,6 +1165,18 @@ export function ApprovalsView({
                           <span>رفض ✕</span>
                         </button>
                       </>
+                    )}
+
+                    {(isAwaitingReceipt || isCompleted) && onOpenOfficialForm && (
+                      <button
+                        type="button"
+                        className="inv-btn inv-btn--emerald inv-appr-print-btn"
+                        disabled={isBusy}
+                        onClick={() => onOpenOfficialForm(op)}
+                      >
+                        <InvIcon name="forms" size={15} />
+                        <span>فتح محضر التسليم</span>
+                      </button>
                     )}
 
                     {(isRejected || isCompleted) && canApprove && (

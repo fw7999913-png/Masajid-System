@@ -6,7 +6,7 @@ import { hashPassword, validatePasswordStrength, verifyPassword } from './passwo
 export class InvalidLogin extends Error {}
 export class RateLimited extends Error {
   readonly retryAfterSeconds: number
-  constructor(retryAfterSeconds = 900) {
+  constructor(retryAfterSeconds = 600) {
     super('Too many login attempts')
     this.retryAfterSeconds = Math.max(1, Math.round(retryAfterSeconds))
   }
@@ -110,9 +110,9 @@ export class Sessions {
 
   constructor(pool: Pool, options: SessionOptions = {}) {
     this.pool = pool
-    this.maxAccountAttempts = options.maxAccountAttempts ?? 12
-    this.maxIpAttempts = options.maxIpAttempts ?? 60
-    this.windowSeconds = options.windowSeconds ?? 900
+    this.maxAccountAttempts = options.maxAccountAttempts ?? 5
+    this.maxIpAttempts = options.maxIpAttempts ?? 5
+    this.windowSeconds = options.windowSeconds ?? 600
     this.rateLimitDisabled = options.rateLimitDisabled ?? process.env.MASAJID_DISABLE_LOGIN_RATE_LIMIT === '1'
     this.sessionTtlDays = options.sessionTtlDays ?? parseSessionTtlDays(process.env.SESSION_TTL_DAYS)
     this.ttlSeconds = this.sessionTtlDays * 86_400
@@ -127,7 +127,7 @@ export class Sessions {
     )
     const row = result.rows[0]
     if (!row?.allowed) {
-      throw new RateLimited(this.windowSeconds)
+      throw new RateLimited(row?.retry_after_seconds ?? this.windowSeconds)
     }
   }
 
@@ -142,7 +142,8 @@ export class Sessions {
       throw new ValidationError('Invalid credentials format')
     }
     const name = login.trim().toLowerCase()
-    await this.attempt('ip:' + digest(address).toString('hex'), this.maxIpAttempts)
+    const ipBucket = 'ip:' + digest(address).toString('hex')
+    await this.attempt(ipBucket, this.maxIpAttempts)
     if (!validLogin.test(name)) throw new InvalidLogin()
     const bucket = 'account:' + digest(name).toString('hex')
     await this.attempt(bucket, this.maxAccountAttempts)
@@ -155,8 +156,9 @@ export class Sessions {
       [credential.user_id, credential.password_hash, digest(token), bucket, this.ttlSeconds],
     )
     if (!issued.rows[0]?.ok) throw new InvalidLogin()
-    // Clear account failure counter upon clean login so legitimate users never accumulate stale penalties.
+    // Clear account and IP failure counters upon clean login so legitimate users never accumulate stale penalties.
     await this.pool.query('SELECT internal.clear_login_limit($1)', [bucket])
+    await this.pool.query('SELECT internal.clear_login_limit($1)', [ipBucket])
     return token
   }
 

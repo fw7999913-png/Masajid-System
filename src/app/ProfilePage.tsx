@@ -582,7 +582,7 @@ export function ProfilePage({
             <span className="bento-profile-row-icon bento-profile-row-icon--emerald" aria-hidden="true">
               <Icon name="user" />
             </span>
-            <span className="bento-profile-row-title">بيانات الحساب وكلمة المرور</span>
+            <span className="bento-profile-row-title">بيانات الحساب ورمز الدخول (4 أرقام)</span>
             <span className="bento-profile-row-arrow" aria-hidden="true">←</span>
           </Link>
 

@@ -138,8 +138,8 @@ export function validateProductionConfig(env: NodeJS.ProcessEnv = process.env): 
     backupDir: path.resolve((env.BACKUP_DIR ?? '').trim() || 'backups'),
     sessionTtlDays,
     trashRetentionDays,
-    loginMaxAccountAttempts: parsePositiveInt(env.LOGIN_MAX_ATTEMPTS_ACCOUNT, 12, 'LOGIN_MAX_ATTEMPTS_ACCOUNT'),
-    loginMaxIpAttempts: parsePositiveInt(env.LOGIN_MAX_ATTEMPTS_IP, 60, 'LOGIN_MAX_ATTEMPTS_IP'),
-    loginWindowSeconds: parsePositiveInt(env.LOGIN_WINDOW_SECONDS, 900, 'LOGIN_WINDOW_SECONDS'),
+    loginMaxAccountAttempts: parsePositiveInt(env.LOGIN_MAX_ATTEMPTS_ACCOUNT, 5, 'LOGIN_MAX_ATTEMPTS_ACCOUNT'),
+    loginMaxIpAttempts: parsePositiveInt(env.LOGIN_MAX_ATTEMPTS_IP, 5, 'LOGIN_MAX_ATTEMPTS_IP'),
+    loginWindowSeconds: parsePositiveInt(env.LOGIN_WINDOW_SECONDS, 600, 'LOGIN_WINDOW_SECONDS'),
   }
 }

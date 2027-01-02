@@ -24,20 +24,22 @@ export function Login({ onLogin }: { onLogin: (user: Person) => void }) {
       <img className="login-logo" src={associationLogo} alt="شعار جمعية عمارة بيوت الله" width={92} height={92} />
       <p className="eyebrow">جمعية عمارة بيوت الله — نظام مساجد</p>
       <h1>تسجيل الدخول</h1>
-      <p className="muted-line">أدخل اسم الدخول وكلمة المرور للوصول إلى المشاريع والمتابعة الميدانية.</p>
+      <p className="muted-line">أدخل اسم الدخول ورمز الدخول (4 أرقام) للوصول إلى المشاريع والمتابعة الميدانية.</p>
     </div>
     <label>
       اسم الدخول
       <input name="login" dir="ltr" autoComplete="username" placeholder="مثال: admin أو supervisor1" required maxLength={64} />
     </label>
     <div className="field-group">
-      <label htmlFor="login-password">كلمة المرور</label>
+      <label htmlFor="login-password">رمز الدخول (4 أرقام)</label>
       <div className="password-input-wrap">
         <input
           id="login-password"
           name="password"
           type={showPassword ? 'text' : 'password'}
           dir="ltr"
+          inputMode="numeric"
+          pattern="[0-9]*"
           autoComplete="current-password"
           required
         />

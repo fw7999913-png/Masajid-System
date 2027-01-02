@@ -103,12 +103,12 @@ export function AccountSettingsPage({ userName }: { userName: string }) {
     event.preventDefault()
     setPwError('')
     setPwNotice('')
-    if (newPassword.length < 10) {
-      setPwError('يجب أن تتكون كلمة المرور الجديدة من 10 أحرف على الأقل.')
+    if (!/^[0-9]{4}$/.test(newPassword)) {
+      setPwError('يجب أن يتكون رمز الدخول الجديد من 4 أرقام فقط (0-9).')
       return
     }
     if (newPassword !== confirmPassword) {
-      setPwError('كلمتا المرور الجديدتان غير متطابقتين.')
+      setPwError('رمزا الدخول الجديدان غير متطابقين.')
       return
     }
     setPwBusy(true)
@@ -117,7 +117,7 @@ export function AccountSettingsPage({ userName }: { userName: string }) {
       setCurrentPassword('')
       setNewPassword('')
       setConfirmPassword('')
-      setPwNotice('تم تغيير كلمة المرور بنجاح وإغلاق الجلسات الأخرى المفتوحة بحسابك تلقائيًا.')
+      setPwNotice('تم تغيير رمز الدخول (4 أرقام) بنجاح وإغلاق الجلسات الأخرى المفتوحة بحسابك تلقائيًا.')
     } catch (err) {
       setPwError(errorMessage(err))
     } finally {
@@ -228,19 +228,21 @@ export function AccountSettingsPage({ userName }: { userName: string }) {
             </section>
 
             <section className="detail-panel" aria-labelledby="pw-change-title">
-              <h2 id="pw-change-title">تغيير كلمة المرور</h2>
+              <h2 id="pw-change-title">تغيير رمز الدخول (4 أرقام)</h2>
               <p className="muted-line">
-                اختر كلمة مرور قوية من 10 أحرف على الأقل تتضمن حروفًا وأرقامًا. عند التغيير تبقى جلستك الحالية فعالة وتُغلق أي جلسات أخرى على أجهزة ثانية.
+                اختر رمز دخول سريع مكون من 4 أرقام فقط (0-9). عند التغيير تبقى جلستك الحالية فعالة وتُغلق أي جلسات أخرى على أجهزة ثانية.
               </p>
               {pwNotice && <p className="success-banner" role="status">{pwNotice}</p>}
               {pwError && <p className="field-error" role="alert">{pwError}</p>}
               <form className="project-form" onSubmit={(e) => void handleChangePassword(e)}>
                 <div className="field-group">
-                  <label htmlFor="cur-pw">كلمة المرور الحالية</label>
+                  <label htmlFor="cur-pw">رمز الدخول الحالي</label>
                   <input
                     id="cur-pw"
                     type="password"
                     dir="ltr"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
                     autoComplete="current-password"
                     required
                     value={currentPassword}
@@ -249,35 +251,43 @@ export function AccountSettingsPage({ userName }: { userName: string }) {
                 </div>
                 <div className="form-grid-two">
                   <div className="field-group">
-                    <label htmlFor="new-pw">كلمة المرور الجديدة</label>
+                    <label htmlFor="new-pw">رمز الدخول الجديد (4 أرقام)</label>
                     <input
                       id="new-pw"
                       type="password"
                       dir="ltr"
+                      inputMode="numeric"
+                      pattern="[0-9]{4}"
                       autoComplete="new-password"
+                      placeholder="0000"
                       required
-                      minLength={10}
+                      minLength={4}
+                      maxLength={4}
                       value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
+                      onChange={(e) => setNewPassword(e.target.value.replace(/\D/g, '').slice(0, 4))}
                     />
                   </div>
                   <div className="field-group">
-                    <label htmlFor="confirm-pw">تأكيد كلمة المرور الجديدة</label>
+                    <label htmlFor="confirm-pw">تأكيد رمز الدخول (4 أرقام)</label>
                     <input
                       id="confirm-pw"
                       type="password"
                       dir="ltr"
+                      inputMode="numeric"
+                      pattern="[0-9]{4}"
                       autoComplete="new-password"
+                      placeholder="0000"
                       required
-                      minLength={10}
+                      minLength={4}
+                      maxLength={4}
                       value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      onChange={(e) => setConfirmPassword(e.target.value.replace(/\D/g, '').slice(0, 4))}
                     />
                   </div>
                 </div>
                 <div className="button-row">
                   <button type="submit" className="button-link" disabled={pwBusy}>
-                    {pwBusy ? 'جارٍ التحديث…' : 'تحديث كلمة المرور'}
+                    {pwBusy ? 'جارٍ التحديث…' : 'تحديث رمز الدخول'}
                   </button>
                 </div>
               </form>

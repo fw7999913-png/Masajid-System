@@ -41,8 +41,8 @@ const OP_LABELS: Record<string, string> = {
   DELETE: 'حذف',
   SOFT_DELETE: 'حذف ناعم',
   RESTORE: 'استعادة من السلة',
-  PASSWORD_CHANGE: 'تغيير كلمة مرور',
-  PASSWORD_RESET: 'إعادة تعيين كلمة مرور',
+  PASSWORD_CHANGE: 'تغيير رمز الدخول',
+  PASSWORD_RESET: 'إعادة تعيين رمز الدخول',
 }
 
 function formatBytes(bytes: number): string {
@@ -292,7 +292,7 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
       setResetTarget(null)
       setResetPassword('')
       await refreshAll()
-      setNotice(`تمت إعادة تعيين كلمة مرور «${name}» وإغلاق جميع جلساته السابقة.`)
+      setNotice(`تمت إعادة تعيين رمز الدخول للمستخدم «${name}» وإغلاق جميع جلساته السابقة.`)
     } catch (err) {
       setError(errorMessage(err))
     } finally {
@@ -461,7 +461,7 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
                             disabled={userBusy || !u.login}
                             onClick={() => { setError(''); setResetTarget(u); setResetPassword('') }}
                           >
-                            إعادة تعيين كلمة المرور
+                            إعادة تعيين رمز الدخول
                           </button>
                           <button
                             type="button"
@@ -771,15 +771,20 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
                   )}
 
                   <div className="field-group">
-                    <label htmlFor="admin-new-pw">كلمة المرور المبدئية (10+ أحرف وأرقام)</label>
+                    <label htmlFor="admin-new-pw">رمز الدخول (4 أرقام)</label>
                     <input
                       id="admin-new-pw"
                       type="password"
                       dir="ltr"
+                      inputMode="numeric"
+                      pattern="[0-9]{4}"
+                      autoComplete="new-password"
+                      placeholder="0000"
                       required
-                      minLength={10}
+                      minLength={4}
+                      maxLength={4}
                       value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
+                      onChange={(e) => setNewPassword(e.target.value.replace(/\D/g, '').slice(0, 4))}
                     />
                   </div>
                   {error && <p className="field-error" role="alert">{error}</p>}
@@ -794,30 +799,35 @@ export function AdminPage({ currentUserId }: { currentUserId: string }) {
                 </form>
               </SlideOverDrawer>
 
-              {/* Slide-Over Drawer: Reset User Password */}
+              {/* Slide-Over Drawer: Reset User PIN */}
               <SlideOverDrawer
                 open={Boolean(resetTarget)}
-                title={resetTarget ? `إعادة تعيين كلمة مرور: ${resetTarget.displayName}` : 'إعادة تعيين كلمة المرور'}
+                title={resetTarget ? `إعادة تعيين رمز الدخول: ${resetTarget.displayName}` : 'إعادة تعيين رمز الدخول'}
                 subtitle={resetTarget?.login ? `الحساب: ${resetTarget.login}` : undefined}
                 onClose={() => { setResetTarget(null); setResetPassword('') }}
               >
                 {resetTarget && (
                   <form className="project-form inline-edit-form" onSubmit={(e) => void handleResetPassword(e)}>
                     <div className="field-group">
-                      <label htmlFor="admin-reset-pw">كلمة المرور الجديدة (10+ أحرف وأرقام)</label>
+                      <label htmlFor="admin-reset-pw">رمز الدخول الجديد (4 أرقام)</label>
                       <input
                         id="admin-reset-pw"
                         type="password"
                         dir="ltr"
+                        inputMode="numeric"
+                        pattern="[0-9]{4}"
+                        autoComplete="new-password"
+                        placeholder="0000"
                         required
-                        minLength={10}
+                        minLength={4}
+                        maxLength={4}
                         value={resetPassword}
-                        onChange={(e) => setResetPassword(e.target.value)}
+                        onChange={(e) => setResetPassword(e.target.value.replace(/\D/g, '').slice(0, 4))}
                       />
                     </div>
                     {error && <p className="field-error" role="alert">{error}</p>}
                     <div className="form-actions">
-                      <button type="submit" className="button-link" disabled={userBusy}>حفظ كلمة المرور الجديدة</button>
+                      <button type="submit" className="button-link" disabled={userBusy}>حفظ رمز الدخول الجديد</button>
                       <button type="button" className="button-secondary" onClick={() => { setResetTarget(null); setResetPassword('') }}>
                         إلغاء
                       </button>

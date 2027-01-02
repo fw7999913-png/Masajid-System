@@ -119,12 +119,11 @@ function publicError(error: unknown, method?: string, reqPath?: string): [number
   }
   if (error instanceof UnsupportedMediaError) return [415, 'صيغة الملف غير مدعومة. يُسمح فقط بصور JPEG أو PNG أو WebP.']
   if (error instanceof RateLimited) {
-    const mins = Math.max(1, Math.ceil(error.retryAfterSeconds / 60))
-    return [429, `محاولات تسجيل دخول فاشلة كثيرة. أعد المحاولة بعد ${mins} دقيقة.`]
+    return [429, 'تم تجاوز عدد المحاولات المسموح بها، يرجى المحاولة بعد 10 دقائق.']
   }
   if (error instanceof InvalidLogin) {
-    if (reqPath === '/api/me/password') return [401, 'كلمة المرور الحالية غير صحيحة.']
-    return [401, 'اسم الدخول أو كلمة المرور غير صحيحة.']
+    if (reqPath === '/api/me/password') return [401, 'رمز الدخول الحالي غير صحيح.']
+    return [401, 'اسم الدخول أو رمز الدخول غير صحيح.']
   }
   const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined
   if (error instanceof ForbiddenError || code === '42501') return [403, 'ليست لديك صلاحية لهذه العملية.']
@@ -133,17 +132,17 @@ function publicError(error: unknown, method?: string, reqPath?: string): [number
       return [400, error.message.slice('passwordStrength:'.length)]
     }
     if (error instanceof ValidationError && error.message === 'New password must differ from current password') {
-      return [400, 'يجب أن تختلف كلمة المرور الجديدة عن كلمة المرور الحالية.']
+      return [400, 'يجب أن يختلف رمز الدخول الجديد عن الرمز الحالي.']
     }
     if (reqPath === '/api/projects' && method === 'POST') return [400, 'تحقق من الحقول وارتباط ملف المسجد بكل مشرف محدد.']
-    if ((reqPath === '/api/login' || reqPath === '/api/auth/login') && method === 'POST') return [400, 'تحقق من صيغة اسم الدخول وكلمة المرور.']
-    if (reqPath === '/api/me/password' && method === 'POST') return [400, 'تحقق من كلمة المرور الحالية والجديدة.']
+    if ((reqPath === '/api/login' || reqPath === '/api/auth/login') && method === 'POST') return [400, 'تحقق من صيغة اسم الدخول ورمز الدخول (4 أرقام).']
+    if (reqPath === '/api/me/password' && method === 'POST') return [400, 'تحقق من رمز الدخول الحالي والجديد (4 أرقام).']
     if (reqPath?.startsWith('/api/admin/users')) {
       if (String(code) === '23505') return [409, 'اسم الدخول مستخدم مسبقًا. اختر اسم دخول آخر.']
       if (error && typeof error === 'object' && 'message' in error && String(error.message).includes('deactivate own account')) {
         return [400, 'لا يمكنك تعطيل حسابك الشخصي أثناء تسجيل الدخول.']
       }
-      return [400, 'تحقق من بيانات الحساب (اسم الدخول بالأحرف الإنجليزية والأرقام وكلمة مرور من 10 أحرف فأكثر).']
+      return [400, 'تحقق من بيانات الحساب (اسم الدخول بالأحرف الإنجليزية والأرقام ورمز الدخول (4 أرقام)).']
     }
     if (reqPath?.startsWith('/api/admin/audit-logs')) return [400, 'تحقق من معايير تصفية سجل التدقيق.']
     if (reqPath?.match(/^\/api\/projects\/[^/]+$/)) {

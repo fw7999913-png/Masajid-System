@@ -1,5 +1,15 @@
 # سجل التغييرات
 
+## دعم رمز الدخول السريع (4 أرقام) وحماية محاولات الدخول — 2 يناير 2027
+
+- **قواعد التحقق والتشفير ([`server/auth/password.ts`](server/auth/password.ts)، [`server/auth/sessions.ts`](server/auth/sessions.ts)):**
+  - تحديث التحقق عند إنشاء حساب جديد أو إعادة تعيين الرمز من المدير أو تغييره من البروفايل ليقبل **4 أرقام فقط (`0-9`)** مع الإبقاء التام على تشفير Argon2id الآمن في قاعدة البيانات.
+  - الإبقاء على قبول كلمات المرور القديمة المخزّنة مسبقًا أثناء تسجيل الدخول وتغيير الرمز لتجنب قفل أي حساب حالي.
+- **حماية ضد التخمين (Rate Limiting — [`server/auth/sessions.ts`](server/auth/sessions.ts)، [`server/config/productionConfig.ts`](server/config/productionConfig.ts)، [`server/http/api.ts`](server/http/api.ts)، [`.env.example`](.env.example)):**
+  - خفض الحد الافتراضي إلى 5 محاولات فاشلة لنفس الحساب أو عنوان IP خلال نافذة حظر مدتها 10 دقائق (`600` ثانية) مع رسالة واضحة وتصفير العدادات عند الدخول الناجح.
+- **واجهات الدخول والإدارة والبروفايل ([`src/features/auth/Login.tsx`](src/features/auth/Login.tsx)، [`src/features/admin/pages/AdminPage.tsx`](src/features/admin/pages/AdminPage.tsx)، [`src/features/signatures/pages/AccountSettingsPage.tsx`](src/features/signatures/pages/AccountSettingsPage.tsx)، [`src/app/ProfilePage.tsx`](src/app/ProfilePage.tsx)):**
+  - تحديث النصوص إلى «رمز الدخول (4 أرقام)» وتفعيل لوحة الأرقام على الجوال (`inputMode="numeric"` و`pattern="[0-9]*"`) مع إبقاء زر إظهار/إخفاء الرمز وعدم استخدام أي إيموجي.
+
 ## إعادة تصميم وتطوير قسم «الاعتمادات» و«استوديو التوقيع عالي الدقة» وإشعارات Web Push (ترحيل `025`) — 2 يناير 2027
 
 - **قاعدة البيانات والترحيل الآمن ([`db/migrations/025_approvals_v2_parallel_push_committees.sql`](db/migrations/025_approvals_v2_parallel_push_committees.sql) — نطاق النواة `001`–`399`):**
